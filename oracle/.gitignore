@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+.venv/
+__pycache__/
+.camas/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

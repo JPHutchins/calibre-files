@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+version = 1
+
+[[annotations]]
+path = ["flake.lock", "uv.lock", "wire_oracle/py.typed", "fixtures/**"]
+SPDX-FileCopyrightText = "2026 JP Hutchins"
+SPDX-License-Identifier = "GPL-3.0-or-later"
