@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+[package]
+name = "calibre-files-book"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+quick-xml = "0.42"
+rawzip = "=0.5.3"
+serde.workspace = true
+sha2 = "0.11"
+unicode-normalization.workspace = true
+uuid = { version = "1.29", default-features = false, features = ["v5", "serde"] }
+
+[dev-dependencies]
+rstest.workspace = true
+serde_json = "1.0.154"
+stats_alloc = "0.1.10"
+
+[lints]
+workspace = true
