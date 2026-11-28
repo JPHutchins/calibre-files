@@ -12,6 +12,9 @@ rust-version = "1.100"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/JPHutchins/calibre-files"
 
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 
