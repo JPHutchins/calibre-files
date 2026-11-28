@@ -27,7 +27,7 @@ module-root = ""
 
 [tool.mypy]
 strict = true
-files = ["wire_oracle", "tasks.py"]
+files = ["wire_oracle", "calibre", "tasks.py"]
 
 [[tool.mypy.overrides]]
 module = ["calibre.*"]
