@@ -28,6 +28,7 @@ sessions = Sequential(
 		for session in SESSIONS
 		for variant in VARIANTS
 	),
+	*(Task(f"uv run python -m wire_oracle.discovery check --variant {variant}") for variant in VARIANTS),
 )
 probes = Sequential(
 	*(
@@ -40,6 +41,10 @@ record_sessions = Sequential(
 	*(
 		Task(f"uv run python -m wire_oracle.sessions record {session} --variant {variant}", mutates=True)
 		for session in SESSIONS
+		for variant in VARIANTS
+	),
+	*(
+		Task(f"uv run python -m wire_oracle.discovery record --variant {variant}", mutates=True)
 		for variant in VARIANTS
 	),
 )
