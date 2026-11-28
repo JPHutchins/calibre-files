@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+"""Every check for calibre-files, local and CI."""
+
+import os
+import shlex
+import sys
+from pathlib import Path
+
+from camas import Claude, Config, Pipe, Task
+
+if "CALIBRE_FILES_DEV_SHELL" not in os.environ and not any(
+	arg.startswith("--github-matrix") for arg in sys.argv
+):
+	sys.exit("calibre-files: run camas inside the dev shell, e.g. `nix develop -c camas <task>`")
+
+TARGET_DIR = Path(__file__).parent / "target"
+
+
+def cargo(cmd: str, cell: str) -> Task:
+	return Task(cmd, env={"CARGO_TARGET_DIR": f"{TARGET_DIR / cell}"})
+
+
+fmt = Task("cargo fmt --all", mutates=True)
+fmt_check = Task("cargo fmt --all --check")
+clippy = cargo("cargo clippy --workspace --all-targets --locked -- -D warnings", "clippy")
+test = cargo("cargo test --workspace --locked", "test")
+deny = Task("cargo deny check")
+reuse = Task("reuse lint")
+nix_fmt = Task("treefmt", mutates=True)
+nix_fmt_check = Task("treefmt --ci")
+tasks_fix = Task("uv run ruff check --fix --exit-zero tasks.py", mutates=True) + Task(
+	"uv run ruff format tasks.py", mutates=True
+)
+tasks_check = (
+	Task("uv run ruff format --check tasks.py") | Task("uv run ruff check tasks.py") | Task("uv run mypy")
+)
+build_windows = Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}") + Pipe(
+	"nix run .#default", f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}"
+)
+flake = Task("nix flake check")
+fix = fmt | nix_fmt | tasks_fix
+check = fmt_check | nix_fmt_check | clippy | test | deny | reuse | tasks_check
+ci = check | build_windows | flake
+all = fix + check
+
+_ = Config(default_task=all, github_task=ci, agent=Claude(fix=fix, check=check))
