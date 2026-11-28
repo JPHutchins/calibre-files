@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+name: Save the local-only binary cache
+description: Saves the local-only Nix binary cache.
+
+inputs:
+  roots:
+    description: Installable whose plan the entry holds.
+    required: true
+  cache-matched-key:
+    description: The cache-matched-key output of the nix action.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      if: github.ref_type == 'branch' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      shell: bash
+      env:
+        ROOTS: ${{ inputs.roots }}
+        MATCHED_KEY: ${{ inputs.cache-matched-key }}
+      run: nix run .#nixcache-prepare -- "$RUNNER_TEMP/nixcache" "nixcache-$RUNNER_OS-$GITHUB_REF_NAME" "$MATCHED_KEY" "$ROOTS" >> "$GITHUB_OUTPUT"
+
+    - if: steps.prepare.outputs.changed == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nixcache
+        key: ${{ steps.prepare.outputs.key }}
+
+    - name: Delete this branch's superseded entries
+      if: steps.prepare.outputs.changed == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEEP: ${{ steps.prepare.outputs.key }}
+      run: |
+        gh cache list --ref "$GITHUB_REF" --key "$KEEP" --json key --jq '.[].key' | grep -xF "$KEEP" > /dev/null \
+          || { echo "::error::$KEEP was not saved; keeping this branch's other entries"; exit 1; }
+        gh cache list --ref "$GITHUB_REF" --key "nixcache-$RUNNER_OS-" --limit 100 --json id,key \
+          --jq '.[] | select(.key != env.KEEP) | .id' \
+          | while read -r id; do gh cache delete "$id"; done
