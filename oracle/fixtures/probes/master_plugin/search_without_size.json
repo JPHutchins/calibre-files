@@ -1,0 +1,356 @@
+{
+ "probe": "search_without_size",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "book_in_inbox",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "found_by_title",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "found_by_author",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "password_hash": "",
+   "device_information": {
+    "kind": "OK"
+   },
+   "set_calibre_device_info": {
+    "kind": "OK"
+   },
+   "send_book": [
+    {
+     "kind": "OK"
+    }
+   ],
+   "listed": [],
+   "listed_titles": [],
+   "eject": {
+    "kind": "OK"
+   }
+  }
+ ],
+ "sessions": [
+  {
+   "name": "search_without_size",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.13392800065048505,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.13392800065048505,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50.23330500080192,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 50.23330500080192,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "xps": 3,
+        "azw": 3,
+        "djvu": 4,
+        "pdb": 3,
+        "docx": 4,
+        "prc": 3,
+        "rtf": 3,
+        "epub": 4,
+        "txt": 3,
+        "fb2": 3,
+        "xhtml": 5,
+        "md": 2,
+        "chm": 3,
+        "cbz": 3,
+        "zip": 3,
+        "doc": 3,
+        "htm": 3,
+        "djv": 3,
+        "html": 4,
+        "mobi": 4,
+        "pdf": 3
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50.76698899938492,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 50.76698899938492,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 100.70425800040539,
+     "direction": "client_to_server",
+     "size": 110
+    },
+    {
+     "kind": "device_information_answer",
+     "t_ms": 100.70425800040539,
+     "length": 107,
+     "message": [
+      0,
+      {
+       "device_info": {
+        "device_name": "KOReader (Linux)"
+       },
+       "device_version": "v2026.07.1",
+       "version": "v2026.07.1"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 101.19623200080241,
+     "direction": "server_to_client",
+     "size": 162
+    },
+    {
+     "kind": "request",
+     "t_ms": 101.19623200080241,
+     "length": 159,
+     "message": [
+      1,
+      {
+       "device_name": "KOReader (Linux)",
+       "device_store_uuid": "<masked>",
+       "location_code": "main",
+       "prefix": "",
+       "calibre_version": "9.17.0"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 154.53017099935096,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 154.53017099935096,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 154.92403600001126,
+     "direction": "server_to_client",
+     "size": 514
+    },
+    {
+     "kind": "request",
+     "t_ms": 154.92403600001126,
+     "length": 511,
+     "message": [
+      8,
+      {
+       "lpath": "rich.epub",
+       "length": 1857,
+       "thisBook": 0,
+       "totalBooks": 1,
+       "willStreamBooks": true,
+       "willStreamBinary": true,
+       "wantsSendOkToSendbook": true,
+       "canSupportLpathChanges": true,
+       "metadata": {
+        "uuid": "<masked>",
+        "lpath": "rich.epub",
+        "last_modified": "<masked>",
+        "title": "Ünïcødé Bøøk — 測試",
+        "authors": [
+         "Zoë Ångström",
+         "José Núñez",
+         "李小龍"
+        ],
+        "author_sort": "Ångström, Zoë & Núñez, José & 李小龍",
+        "tags": [],
+        "series": "Oracle Séries",
+        "series_index": 2.5
+       }
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 207.79061999928672,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 207.79061999928672,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 208.0797269991308,
+     "direction": "server_to_client",
+     "size": 1857
+    },
+    {
+     "kind": "raw",
+     "t_ms": 208.0797269991308,
+     "length": 1857,
+     "sha256": "51f93d3425ed3ca3391ebdd0dae31a92fa091d53a8174c2edf24006b114c6a5e"
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 708.9232609996543,
+     "direction": "server_to_client",
+     "size": 24
+    },
+    {
+     "kind": "request",
+     "t_ms": 708.9232609996543,
+     "length": 22,
+     "message": [
+      12,
+      {
+       "ejecting": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 745.9938350002631,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 745.9938350002631,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 746.3408509993315,
+     "direction": "server_to_client"
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 746.4476799996191,
+     "direction": "client_to_server",
+     "size": 8
+    },
+    {
+     "kind": "client_noop",
+     "t_ms": 746.4476799996191,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 746.5878179991705,
+     "direction": "client_to_server"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 0
+}

@@ -1,0 +1,176 @@
+{
+ "probe": "handshake_late",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "handshake_timeout_logged",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "closed_by_koreader",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "book_in_inbox",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "device_information": {
+    "kind": "SILENT"
+   },
+   "closed_by_koreader": true,
+   "send_book": [],
+   "listed": [],
+   "listed_titles": []
+  }
+ ],
+ "sessions": [
+  {
+   "name": "handshake_late",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.06396999924618285,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.06396999924618285,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50.6397190001735,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 50.6397190001735,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "xhtml": 5,
+        "xps": 3,
+        "htm": 3,
+        "html": 4,
+        "djvu": 4,
+        "mobi": 4,
+        "chm": 3,
+        "rtf": 3,
+        "txt": 3,
+        "pdb": 3,
+        "docx": 4,
+        "prc": 3,
+        "cbz": 3,
+        "md": 2,
+        "epub": 4,
+        "doc": 3,
+        "djv": 3,
+        "zip": 3,
+        "fb2": 3,
+        "pdf": 3,
+        "azw": 3
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 1156.408148999617,
+     "direction": "client_to_server"
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 1552.1224679996521,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 1552.1224679996521,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 1552.2643770000286,
+     "direction": "server_to_client"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 1
+}

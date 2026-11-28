@@ -1,0 +1,337 @@
+{
+ "probe": "refusal_metadata_new",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "file_written",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "listed_in_metadata_calibre",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "error_reply",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "nil_book_lua_error_logged",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "password_hash": "",
+   "device_information": {
+    "kind": "OK"
+   },
+   "set_calibre_device_info": {
+    "kind": "OK"
+   },
+   "send_book": [
+    {
+     "kind": "ERROR",
+     "message": "Can't receive file 1/1: ⁦⁦⁩plain.epub⁩\nInvalid book metadata"
+    }
+   ],
+   "listed": [],
+   "listed_titles": [],
+   "eject": {
+    "kind": "OK"
+   }
+  }
+ ],
+ "sessions": [
+  {
+   "name": "refusal_metadata_new",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.06208900049387012,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.06208900049387012,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50.53233000035107,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 50.53233000035107,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "zip": 3,
+        "pdf": 3,
+        "html": 4,
+        "txt": 3,
+        "doc": 3,
+        "mobi": 4,
+        "pdb": 3,
+        "docx": 4,
+        "prc": 3,
+        "rtf": 3,
+        "djv": 3,
+        "chm": 3,
+        "azw": 3,
+        "epub": 4,
+        "fb2": 3,
+        "xps": 3,
+        "cbz": 3,
+        "xhtml": 5,
+        "md": 2,
+        "djvu": 4,
+        "htm": 3
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 51.20597200038901,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 51.20597200038901,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 100.79349400075444,
+     "direction": "client_to_server",
+     "size": 110
+    },
+    {
+     "kind": "device_information_answer",
+     "t_ms": 100.79349400075444,
+     "length": 107,
+     "message": [
+      0,
+      {
+       "device_info": {
+        "device_name": "KOReader (Linux)"
+       },
+       "device_version": "v2026.07.1",
+       "version": "v2026.07.1"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 101.325027000712,
+     "direction": "server_to_client",
+     "size": 162
+    },
+    {
+     "kind": "request",
+     "t_ms": 101.325027000712,
+     "length": 159,
+     "message": [
+      1,
+      {
+       "device_name": "KOReader (Linux)",
+       "device_store_uuid": "<masked>",
+       "location_code": "main",
+       "prefix": "",
+       "calibre_version": "9.17.0"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 153.54797700092604,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 153.54797700092604,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 153.9448919993447,
+     "direction": "server_to_client",
+     "size": 177
+    },
+    {
+     "kind": "request",
+     "t_ms": 153.9448919993447,
+     "length": 174,
+     "message": [
+      8,
+      {
+       "lpath": "plain.epub",
+       "length": 1610,
+       "thisBook": 0,
+       "totalBooks": 1,
+       "willStreamBooks": true,
+       "willStreamBinary": true,
+       "wantsSendOkToSendbook": true,
+       "canSupportLpathChanges": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 204.0117979995557,
+     "direction": "client_to_server",
+     "size": 90
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 204.0117979995557,
+     "length": 88,
+     "message": [
+      20,
+      {
+       "message": "Can't receive file 1/1: ⁦⁦⁩plain.epub⁩\nInvalid book metadata"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 705.0404210003762,
+     "direction": "server_to_client",
+     "size": 24
+    },
+    {
+     "kind": "request",
+     "t_ms": 705.0404210003762,
+     "length": 22,
+     "message": [
+      12,
+      {
+       "ejecting": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 745.1794959997642,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 745.1794959997642,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 745.5452060003154,
+     "direction": "server_to_client"
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 745.593056000871,
+     "direction": "client_to_server",
+     "size": 8
+    },
+    {
+     "kind": "client_noop",
+     "t_ms": 745.593056000871,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 745.7391459993232,
+     "direction": "client_to_server"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 0
+}

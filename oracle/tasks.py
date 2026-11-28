@@ -2,7 +2,12 @@
 # SPDX-FileCopyrightText: 2026 JP Hutchins
 """The wire oracle's checks, golden sessions and probes."""
 
-from camas import Claude, Config, Task
+from camas import Claude, Config, Sequential, Task
+
+from wire_oracle.fixture import Variant
+from wire_oracle.probe_set import PROBES
+
+VARIANTS = tuple(variant.value for variant in Variant)
 
 fix = Task("uv run ruff check --fix --exit-zero {paths}", paths=".", mutates=True) + Task(
 	"uv run ruff format {paths}", paths=".", mutates=True
@@ -16,5 +21,20 @@ check = (
 reuse = Task("bash -c 'cd .. && reuse lint-file $(git ls-files oracle)'")
 all = fix + check
 
+probes = Sequential(
+	*(
+		Task(f"uv run python -m wire_oracle.probes check {probe} --variant {variant}")
+		for probe in PROBES
+		for variant in VARIANTS
+	)
+)
+record_probes = Sequential(
+	*(
+		Task(f"uv run python -m wire_oracle.probes record {probe} --variant {variant}", mutates=True)
+		for probe in PROBES
+		for variant in VARIANTS
+	)
+)
+gate = check + reuse + probes
 
 config = Config(default_task=all, github_task=check, agent=Claude(fix=fix, check=check))
