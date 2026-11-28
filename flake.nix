@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+{
+  description = "calibre-files development and CI environment";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    crane.url = "github:ipetkov/crane";
+  };
+
+  outputs =
+    {
+      nixpkgs,
+      rust-overlay,
+      crane,
+      ...
+    }:
+    let
+      system = "x86_64-linux";
+      overlays = [ rust-overlay.overlays.default ];
+      pkgs = import nixpkgs { inherit system overlays; };
+      pkgsCross = import nixpkgs {
+        inherit system overlays;
+        crossSystem.config = "x86_64-w64-mingw32";
+      };
+      rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      crate =
+        craneLib: args:
+        let
+          common = {
+            src = craneLib.cleanCargoSource ./.;
+            strictDeps = true;
+            inherit (craneLib.crateNameFromCargoToml { cargoToml = ./crates/calibre-files/Cargo.toml; }) pname;
+          }
+          // args;
+        in
+        craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
+      default = crate ((crane.mkLib pkgs).overrideToolchain (_: rust)) { };
+      windows = crate ((crane.mkLib pkgsCross).overrideToolchain (_: rust)) {
+        CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
+      };
+      python = pkgs.python315;
+      devShell = pkgs.mkShell {
+        packages = [
+          rust
+          python
+          pkgs.uv
+          pkgs.git
+          pkgs.nixfmt-tree
+          pkgs.cargo-deny
+          pkgs.reuse
+        ];
+        CALIBRE_FILES_DEV_SHELL = "1";
+        CARGO_BUILD_JOBS = "8";
+        UV_PYTHON = pkgs.lib.getExe python;
+        UV_PYTHON_DOWNLOADS = "never";
+        shellHook = ''
+          root=$(git rev-parse --show-toplevel)
+          [[ -f $root/crates/calibre-files/Cargo.toml ]] || { echo "calibre-files: enter nix develop from inside the calibre-files checkout" >&2; exit 1; }
+          export CARGO_HOME=$root/target/cargo-home
+          uv sync --locked --quiet || { echo "calibre-files: uv sync --locked failed" >&2; exit 1; }
+          export PATH=$root/.venv/bin:$PATH
+        '';
+      };
+    in
+    {
+      devShells.${system}.default = devShell;
+
+      checks.${system} = { inherit default; };
+
+      packages.${system} = {
+        inherit default windows;
+        nixcache-prepare = pkgs.callPackage ./nix/nixcache.nix { };
+        nixcache-roots = pkgs.linkFarm "nixcache-roots" {
+          dev-shell = devShell.inputDerivation;
+          inherit default windows;
+          default-deps = default.cargoArtifacts;
+          windows-deps = windows.cargoArtifacts;
+        };
+      };
+    };
+}
