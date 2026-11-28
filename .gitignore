@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+/target
+/.camas
+/.venv
+__pycache__/
+.claude/settings.local.json
+.mypy_cache/
+.ruff_cache/
