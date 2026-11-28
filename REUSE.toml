@@ -7,3 +7,8 @@ version = 1
 path = ["Cargo.lock", "flake.lock", "uv.lock", "LICENSE"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 SPDX-FileCopyrightText = "2026 JP Hutchins"
+
+[[annotations]]
+path = [".mcp.json", ".claude/**"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "2026 JP Hutchins"
