@@ -28,6 +28,13 @@
         crossSystem.config = "x86_64-w64-mingw32";
       };
       rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      rustProxies = pkgs.callPackage ./nix/toolchain-proxy.nix {
+        root = ./.;
+        dirs = [
+          "."
+          "nightly"
+        ];
+      };
       crate =
         craneLib: args:
         let
@@ -46,13 +53,14 @@
       python = pkgs.python315;
       devShell = pkgs.mkShell {
         packages = [
-          rust
+          rustProxies
           python
           pkgs.uv
           pkgs.git
           pkgs.nixfmt-tree
           pkgs.cargo-deny
           pkgs.reuse
+          pkgs.cargo-fuzz
         ];
         CALIBRE_FILES_DEV_SHELL = "1";
         CARGO_BUILD_JOBS = "8";
@@ -70,7 +78,10 @@
     {
       devShells.${system}.default = devShell;
 
-      checks.${system} = { inherit default; };
+      checks.${system} = {
+        inherit default;
+      }
+      // rustProxies.passthru.tests;
 
       packages.${system} = {
         inherit default windows;
