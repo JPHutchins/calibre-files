@@ -13,7 +13,7 @@
   {
    "kind": "request",
    "t_ms": 679.6725499989407,
-   "length": 834,
+   "length": 721,
    "message": [
     9,
     {
@@ -222,7 +222,7 @@
   {
    "kind": "request",
    "t_ms": 748.2679349996033,
-   "length": 289,
+   "length": 195,
    "message": [
     1,
     {
@@ -275,7 +275,7 @@
   {
    "kind": "free_space_answer",
    "t_ms": 852.9325559993595,
-   "length": 40,
+   "length": 30,
    "message": [
     0,
     {
@@ -292,7 +292,7 @@
   {
    "kind": "request",
    "t_ms": 856.0685140000714,
-   "length": 8865,
+   "length": 7953,
    "message": [
     19,
     {
@@ -979,7 +979,7 @@
   {
    "kind": "free_space_answer",
    "t_ms": 1059.9604090002686,
-   "length": 40,
+   "length": 30,
    "message": [
     0,
     {
@@ -996,7 +996,7 @@
   {
    "kind": "request",
    "t_ms": 1064.6892669992667,
-   "length": 2848,
+   "length": 2651,
    "message": [
     8,
     {
@@ -1097,7 +1097,7 @@
   {
    "kind": "request",
    "t_ms": 1118.7419269990642,
-   "length": 3485,
+   "length": 3076,
    "message": [
     8,
     {
@@ -1237,7 +1237,7 @@
   {
    "kind": "free_space_answer",
    "t_ms": 1239.5155319991318,
-   "length": 40,
+   "length": 30,
    "message": [
     0,
     {

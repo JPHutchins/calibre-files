@@ -38,7 +38,8 @@ module = ["drive"]
 warn_return_any = false
 
 [tool.pytest.ini_options]
-addopts = "--doctest-modules"
+addopts = "--doctest-modules -m 'not live'"
+markers = ["live: runs real calibre and KOReader, so needs the oracle shell"]
 testpaths = ["wire_oracle"]
 
 [tool.ruff]
