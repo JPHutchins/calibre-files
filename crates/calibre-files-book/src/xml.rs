@@ -12,6 +12,7 @@ use crate::{Attribute, BookTrace, Bound, Element, FallbackReason, Name, Text};
 
 pub(crate) const MAX_ELEMENTS: usize = 4096;
 pub(crate) const MAX_ATTRIBUTES: usize = 32;
+pub(crate) const MAX_TOTAL_ATTRIBUTES: usize = 4096;
 pub(crate) const MAX_DEPTH: usize = 64;
 
 /// Which elements a parse keeps; the rest are only checked for well-formedness.
@@ -39,6 +40,7 @@ struct Walk {
     elements: Vec<(Element, String)>,
     traces: Vec<BookTrace>,
     open: Vec<Open>,
+    kept_attributes: usize,
     metadata: Option<usize>,
     metadata_open: bool,
 }
@@ -230,6 +232,19 @@ impl Walk {
             .ok_or_else(|| {
                 Failure::bounded(Bound::MetadataElements, self.elements.len(), MAX_ELEMENTS)
             })?;
+        let kept_attributes =
+            self.kept_attributes
+                .saturating_add(if kept { element.attributes.len() } else { 0 });
+        (kept_attributes <= MAX_TOTAL_ATTRIBUTES)
+            .then_some(())
+            .ok_or_else(|| {
+                Failure::bounded(
+                    Bound::TotalAttributes,
+                    kept_attributes,
+                    MAX_TOTAL_ATTRIBUTES,
+                )
+            })?;
+        self.kept_attributes = kept_attributes;
         let index = kept.then_some(self.elements.len());
         if kept {
             self.elements.push((element, String::new()));

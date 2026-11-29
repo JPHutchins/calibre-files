@@ -24,6 +24,7 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 static MEASURING: Mutex<()> = Mutex::new(());
 
 const ALLOCATION_BUDGET: usize = 4 * 1024 * 1024;
+const KEPT_ALLOCATION_BUDGET: usize = 8 * 1024 * 1024;
 const GIB: u32 = 1 << 30;
 
 fn bound(bound: Bound, observed: u64, limit: u64) -> Vec<BookTrace> {
@@ -277,6 +278,56 @@ fn many_metadata_elements() -> Hostile {
     }
 }
 
+/// `count` elements of 32 attributes each, then one of `last`.
+fn attributed_elements(count: usize, last: usize) -> String {
+    let element = |attributes: usize| {
+        format!(
+            "<x{}/>",
+            (0..attributes)
+                .map(|index| format!(r#" a{index}="v""#))
+                .collect::<Vec<_>>()
+                .concat()
+        )
+    };
+    [element(32).repeat(count), element(last)].concat()
+}
+
+/// `count` series-typed collections of 4 attributes each: `belongs-to-collection` and its refine.
+fn collections(count: usize) -> String {
+    (0..count)
+        .map(|index| {
+            format!(
+                r##"<meta property="belongs-to-collection" id="c{index}">s{index}</meta><meta refines="#c{index}" property="collection-type">series</meta>"##
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+fn stored_opf(metadata: &str) -> Vec<u8> {
+    epub(Member::stored(
+        "OEBPS/content.opf",
+        opf(metadata).as_bytes(),
+    ))
+}
+
+/// The package root's `version` and `unique-identifier`, which count toward the total.
+const ROOT_ATTRIBUTES: u64 = 2;
+
+fn attributes_past_the_total() -> Hostile {
+    Hostile {
+        book: stored_opf(&attributed_elements(127, 32)),
+        traces: bound(Bound::TotalAttributes, ROOT_ATTRIBUTES + 128 * 32, 4_096),
+    }
+}
+
+fn collections_past_the_attribute_total() -> Hostile {
+    Hostile {
+        book: stored_opf(&collections(2_047)),
+        traces: bound(Bound::TotalAttributes, ROOT_ATTRIBUTES + 1_024 * 4, 4_096),
+    }
+}
+
 fn not_a_zip() -> Hostile {
     falling_back(b"%PDF-1.7 not a zip".to_vec(), FallbackReason::NotZip)
 }
@@ -302,6 +353,8 @@ fn not_a_zip() -> Hostile {
 #[case::deep_nesting(deep_nesting)]
 #[case::many_attributes(many_attributes)]
 #[case::many_metadata_elements(many_metadata_elements)]
+#[case::attributes_past_the_total(attributes_past_the_total)]
+#[case::collections_past_the_attribute_total(collections_past_the_attribute_total)]
 fn falls_back_within_the_allocation_budget(#[case] hostile: fn() -> Hostile) {
     let _turn = MEASURING
         .lock()
@@ -314,4 +367,56 @@ fn falls_back_within_the_allocation_budget(#[case] hostile: fn() -> Hostile) {
     assert_eq!(extracted.metadata.package, None);
     assert_eq!(&*extracted.traces, traces.as_slice());
     assert!(allocated < ALLOCATION_BUDGET, "allocated {allocated} bytes");
+}
+
+fn kept(book: Vec<u8>, traces: Vec<BookTrace>) -> Hostile {
+    Hostile { book, traces }
+}
+
+fn megabyte_series_name() -> Hostile {
+    kept(
+        stored_opf(&format!(
+            r#"<meta name="calibre:series" content="{name}"/>"#,
+            name = "s".repeat(1_000_000)
+        )),
+        vec![BookTrace::BoundHit {
+            bound: Bound::TextChars,
+            observed: 1_000_000,
+            limit: 1_024,
+        }],
+    )
+}
+
+fn collections_at_the_attribute_total() -> Hostile {
+    kept(stored_opf(&collections(1_023)), vec![])
+}
+
+fn attributes_at_the_total() -> Hostile {
+    kept(stored_opf(&attributed_elements(127, 30)), vec![])
+}
+
+fn elements_at_the_cap() -> Hostile {
+    kept(stored_opf(&"<x/>".repeat(4_094)), vec![])
+}
+
+#[rstest]
+#[case::megabyte_series_name(megabyte_series_name)]
+#[case::collections_at_the_attribute_total(collections_at_the_attribute_total)]
+#[case::attributes_at_the_total(attributes_at_the_total)]
+#[case::elements_at_the_cap(elements_at_the_cap)]
+fn worst_case_kept_trees_stay_within_their_allocation_budget(#[case] hostile: fn() -> Hostile) {
+    let _turn = MEASURING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Hostile { book, traces } = hostile();
+    let book = Cursor::new(book);
+    let region = Region::new(GLOBAL);
+    let extracted = extract(book, "hostile.epub").unwrap();
+    let allocated = region.change().bytes_allocated;
+    assert!(extracted.metadata.package.is_some());
+    assert_eq!(&*extracted.traces, traces.as_slice());
+    assert!(
+        allocated < KEPT_ALLOCATION_BUDGET,
+        "allocated {allocated} bytes"
+    );
 }

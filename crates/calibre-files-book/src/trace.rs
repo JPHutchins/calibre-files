@@ -35,6 +35,7 @@ pub enum Bound {
     CompressionRatio,
     MetadataElements,
     Attributes,
+    TotalAttributes,
     Depth,
     TextChars,
 }
