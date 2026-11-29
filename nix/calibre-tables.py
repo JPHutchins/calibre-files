@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Dump calibre's transliteration and ISO 639 tables for calibre-files-naming.
+"""Dump calibre's transliteration, ISO 639 and decimal-digit tables for calibre-files-naming.
 
 Runs in calibre's own interpreter (``calibre-debug -e calibre-tables.py <out-dir>``) from the nix build
 of the pinned calibre; nothing it writes is committed. Every text field is UTF-8 hex, so the
@@ -8,6 +8,7 @@ Rust side parses lines with no escaping rules.
 """
 
 import sys
+import unicodedata
 from pathlib import Path
 
 from calibre.ebooks.unihandecode.unicodepoints import CODEPOINTS
@@ -36,7 +37,16 @@ def iso639_lines() -> list[str]:
 	)
 
 
+def decimal_lines() -> list[str]:
+	return [
+		f'{code:x}\t{unicodedata.decimal(chr(code))}\n'
+		for code in range(0x80, sys.maxunicode + 1)
+		if unicodedata.decimal(chr(code), None) is not None
+	]
+
+
 out = Path(sys.argv[-1])
 out.mkdir(parents=True, exist_ok=True)
 (out / 'unihandecode.tsv').write_text(''.join(unihandecode_lines()), encoding='ascii')
 (out / 'iso639.tsv').write_text(''.join(iso639_lines()), encoding='ascii')
+(out / 'decimal.tsv').write_text(''.join(decimal_lines()), encoding='ascii')

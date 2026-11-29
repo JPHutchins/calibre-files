@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -270,6 +271,88 @@ def corpus() -> list[Case]:
 				'<meta name="calibre:series" content="A Song of Ice and Fire"/><meta name="calibre:series_index" content="2"/>'
 			),
 		),
+		*series_corpus(),
+	]
+
+
+def series_case(name: str, write: Callable[[str], str], metadata: str) -> Case:
+	return Case(name, f'{name}.epub', write(f'<dc:title>{name}</dc:title><dc:creator>Ann Author</dc:creator>{metadata}'))
+
+
+def calibre_series(series: str, index: str | None = None) -> str:
+	return f'<meta name="calibre:series" content="{series}"/>' + (
+		'' if index is None else f'<meta name="calibre:series_index" content="{index}"/>'
+	)
+
+
+def collection(series: str, *refines: tuple[str, str], identifier: str | None = 'c1') -> str:
+	return (
+		'<meta property="belongs-to-collection"'
+		+ ('' if identifier is None else f' id="{identifier}"')
+		+ f'>{series}</meta>'
+		+ ''.join(f'<meta refines="#{identifier}" property="{prop}">{value}</meta>' for prop, value in refines)
+	)
+
+
+def series_corpus() -> list[Case]:
+	return [
+		series_case('series_opf2_no_index', opf2, calibre_series('Indexless Saga')),
+		series_case('series_opf2_decimal_index', opf2, calibre_series('Decimal Saga', '2.50')),
+		series_case('series_opf2_exponent_index', opf2, calibre_series('Exponent Saga', '1e3')),
+		series_case('series_opf2_negative_index', opf2, calibre_series('Negative Saga', '-2')),
+		series_case('series_opf2_underscore_index', opf2, calibre_series('Underscore Saga', '1_0')),
+		series_case('series_opf2_arabic_indic_index', opf2, calibre_series('Arabic Indic Saga', '\u0662')),
+		series_case('series_opf2_garbage_index', opf2, calibre_series('Garbage Saga', 'abc')),
+		series_case('series_opf2_padded_index', opf2, calibre_series('Padded Saga', ' 3 ')),
+		series_case('series_opf2_whitespace_name', opf2, calibre_series('  Spaced \t  Saga  ', '4')),
+		series_case('series_opf2_text_not_content', opf2, '<meta name="calibre:series">Text Saga</meta>'),
+		series_case('series_opf2_index_only', opf2, '<meta name="calibre:series_index" content="5"/>'),
+		series_case('series_opf2_empty_name', opf2, calibre_series('', '6')),
+		series_case('series_opf2_upper_case_name', opf2, '<meta name="CALIBRE:SERIES" content="Shouted Saga"/>'),
+		series_case('series_opf2_element', opf2, '<opf:series>Element Saga</opf:series>'),
+		series_case(
+			'series_opf2_last_wins', opf2, calibre_series('First Saga', '1') + calibre_series('Last Saga', '7')
+		),
+		series_case(
+			'series_opf3_collection',
+			opf3,
+			collection('Collected Saga', ('collection-type', 'series'), ('group-position', '3')),
+		),
+		series_case('series_opf3_collection_no_position', opf3, collection('Unplaced Saga', ('collection-type', 'series'))),
+		series_case(
+			'series_opf3_collection_garbage_position',
+			opf3,
+			collection('Misplaced Saga', ('collection-type', 'series'), ('group-position', 'third')),
+		),
+		series_case(
+			'series_opf3_collection_not_series',
+			opf3,
+			collection('Set Saga', ('collection-type', 'set'), ('group-position', '2'))
+			+ calibre_series('Fallback Saga', '8'),
+		),
+		series_case(
+			'series_opf3_collection_over_legacy',
+			opf3,
+			collection('Preferred Saga', ('collection-type', 'series'), ('group-position', '9'))
+			+ calibre_series('Ignored Saga', '1'),
+		),
+		series_case(
+			'series_opf3_collection_without_id',
+			opf3,
+			collection('Anonymous Saga', identifier=None) + calibre_series('Identified Saga', '2'),
+		),
+		series_case('series_opf3_legacy', opf3, calibre_series('Legacy Saga', '11')),
+		series_case(
+			'series_opf3_legacy_first_readable_index',
+			opf3,
+			'<meta name="calibre:series_index" content="x"/><meta name="calibre:series_index" content="12"/>'
+			+ calibre_series('Readable Saga'),
+		),
+		series_case(
+			'series_opf3_legacy_first_named',
+			opf3,
+			calibre_series('   ') + calibre_series('Second Saga', '13'),
+		),
 	]
 
 
@@ -336,6 +419,7 @@ def main(out: Path) -> None:
 				'authors': list(mi.authors),
 				'author_sort': mi.author_sort,
 				'languages': list(mi.languages),
+				'series': {'name': mi.series, 'index': mi.series_index} if mi.series else None,
 			},
 			'lpath': device._create_upload_path(mi, 'book.epub'),
 		}

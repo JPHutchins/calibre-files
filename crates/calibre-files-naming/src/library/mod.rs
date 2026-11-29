@@ -10,7 +10,7 @@
 // Ported from calibre's `calibredb add` path for one file: src/calibre/ebooks/metadata/meta.py
 // (get_metadata, metadata_from_filename), src/calibre/ebooks/metadata/book/base.py
 // (smart_update), src/calibre/db/cache.py (create_book_entry) and src/calibre/db/write.py
-// (normalize_whitespace and the title, authors and sort adapters).
+// (normalize_whitespace and the title, authors, sort and series adapters).
 
 mod opf;
 
@@ -24,7 +24,7 @@ use crate::sorting::{author_to_author_sort, string_to_authors, title_sort};
 const UNKNOWN: &str = "Unknown";
 
 /// The record calibre's library holds for a loose book file after `calibredb add`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
     pub title: String,
@@ -32,6 +32,15 @@ pub struct Library {
     pub authors: Vec<String>,
     pub author_sort: String,
     pub languages: Vec<String>,
+    pub series: Option<LibrarySeries>,
+}
+
+/// A series as calibre stores it; the index is whatever float the book gave, unbounded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibrarySeries {
+    pub name: String,
+    pub index: f64,
 }
 
 /// What `calibredb add` stores for `metadata`: the OPF's fields where present, the filename
@@ -82,6 +91,12 @@ pub(crate) fn add_traced(metadata: &BookMetadata) -> (Library, Vec<NamingTrace>)
             authors: stored_authors(&authors),
             author_sort: stored(&author_sort).unwrap_or_default(),
             languages: stored_languages(read.languages),
+            series: read.series.and_then(|series| {
+                stored(&series.name).map(|name| LibrarySeries {
+                    name,
+                    index: series.index,
+                })
+            }),
         },
         [
             (!title_from_file).then_some(NamingTrace::TitleFromFilename),

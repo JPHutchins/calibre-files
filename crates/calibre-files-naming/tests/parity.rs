@@ -9,7 +9,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use calibre_files_book::{Text, extract};
-use calibre_files_naming::{Extension, Library, add, name, upload_path};
+use calibre_files_naming::{Extension, Library, LibrarySeries, add, name, upload_path};
 use rstest::rstest;
 use serde::Deserialize;
 
@@ -44,6 +44,10 @@ fn displayed(library: Library) -> Library {
         authors: library.authors.iter().map(|author| shown(author)).collect(),
         author_sort: shown(&library.author_sort),
         languages: library.languages,
+        series: library.series.map(|series| LibrarySeries {
+            name: shown(&series.name),
+            index: series.index,
+        }),
     }
 }
 

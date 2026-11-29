@@ -1,0 +1,18 @@
+{
+	"file_name": "series_opf3_collection_without_id.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>series_opf3_collection_without_id</dc:title><dc:creator>Ann Author</dc:creator><meta property=\"belongs-to-collection\">Anonymous Saga</meta><meta name=\"calibre:series\" content=\"Identified Saga\"/><meta name=\"calibre:series_index\" content=\"2\"/></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "series_opf3_collection_without_id",
+		"title_sort": "series_opf3_collection_without_id",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [],
+		"series": {
+			"name": "Identified Saga",
+			"index": 2.0
+		}
+	},
+	"lpath": "series_opf3_collection_without_id - Ann Author.epub"
+}

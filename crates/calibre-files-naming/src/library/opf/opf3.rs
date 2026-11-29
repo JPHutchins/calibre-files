@@ -5,13 +5,15 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/ebooks/metadata/opf3.py (read_metadata's title, title sort,
-// authors and languages, with read_prefixes, read_refines and the role checks).
+// authors, languages and series, with read_prefixes, read_refines, read_series and the role
+// checks).
 
 use calibre_files_book::{Element, MetadataTree};
 
-use super::{DC, MARC, OPF, Read, attribute, present};
+use super::{DC, DEFAULT_SERIES_INDEX, MARC, OPF, Read, attribute, present};
+use crate::LibrarySeries;
 use crate::language::canonicalize_lang;
-use crate::python::{collapse_whitespace, strip, uniq_by};
+use crate::python::{collapse_whitespace, float, strip, uniq_by};
 use crate::sorting::authors_to_string;
 use crate::tables;
 
@@ -166,7 +168,45 @@ pub(super) fn read(root: &Element, metadata: &MetadataTree) -> Read {
                 .collect::<Vec<_>>(),
             |earlier, later| earlier == later,
         ),
+        series: collection(metadata, &prefixes).or_else(|| legacy_series(metadata)),
     }
+}
+
+/// `read_series`' first choice: the first named `belongs-to-collection` refined as a series,
+/// its index the `group-position`.
+fn collection(metadata: &MetadataTree, prefixes: &[(String, String)]) -> Option<LibrarySeries> {
+    children(metadata, OPF, "meta")
+        .filter(|meta| attribute(meta, None, "property") == Some("belongs-to-collection"))
+        .filter(|meta| !strip(meta.text.as_str()).is_empty())
+        .find_map(|meta| {
+            let refinements = refines(metadata, prefixes, attribute(meta, None, "id"));
+            (last_property(&refinements, "collection-type") == Some("series")).then(|| {
+                LibrarySeries {
+                    name: collapse_whitespace(meta.text.as_str()),
+                    index: last_property(&refinements, "group-position")
+                        .and_then(float)
+                        .unwrap_or(DEFAULT_SERIES_INDEX),
+                }
+            })
+        })
+}
+
+/// `read_series`' fallback: calibre's own `calibre:series` and `calibre:series_index` metas.
+fn legacy_series(metadata: &MetadataTree) -> Option<LibrarySeries> {
+    let contents = |name: &'static str| {
+        children(metadata, OPF, "meta")
+            .filter(move |meta| attribute(meta, None, "name") == Some(name))
+            .filter_map(|meta| attribute(meta, None, "content"))
+    };
+    contents("calibre:series")
+        .map(collapse_whitespace)
+        .find(|series| !series.is_empty())
+        .map(|name| LibrarySeries {
+            name,
+            index: contents("calibre:series_index")
+                .find_map(float)
+                .unwrap_or(DEFAULT_SERIES_INDEX),
+        })
 }
 
 /// The main title, with any subtitle after `: `, and its sort.

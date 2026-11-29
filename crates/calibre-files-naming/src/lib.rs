@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 pub use filenames::{ascii_filename, sanitize_file_name, shorten_components_to};
 pub use language::canonicalize_lang;
-pub use library::{Library, add};
+pub use library::{Library, LibrarySeries, add};
 pub use sorting::{author_to_author_sort, authors_to_string, string_to_authors, title_sort};
 pub use unihandecode::ascii_text;
 pub use upload::upload_path;

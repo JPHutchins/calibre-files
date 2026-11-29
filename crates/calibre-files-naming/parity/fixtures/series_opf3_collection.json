@@ -1,0 +1,18 @@
+{
+	"file_name": "series_opf3_collection.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>series_opf3_collection</dc:title><dc:creator>Ann Author</dc:creator><meta property=\"belongs-to-collection\" id=\"c1\">Collected Saga</meta><meta refines=\"#c1\" property=\"collection-type\">series</meta><meta refines=\"#c1\" property=\"group-position\">3</meta></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "series_opf3_collection",
+		"title_sort": "series_opf3_collection",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [],
+		"series": {
+			"name": "Collected Saga",
+			"index": 3.0
+		}
+	},
+	"lpath": "series_opf3_collection - Ann Author.epub"
+}

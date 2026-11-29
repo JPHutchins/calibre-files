@@ -6,6 +6,8 @@
 pub(crate) const UNIHANDECODE: &str =
     include_str!(concat!(env!("CALIBRE_FILES_TABLES"), "/unihandecode.tsv"));
 pub(crate) const ISO639: &str = include_str!(concat!(env!("CALIBRE_FILES_TABLES"), "/iso639.tsv"));
+pub(crate) const DECIMAL: &str =
+    include_str!(concat!(env!("CALIBRE_FILES_TABLES"), "/decimal.tsv"));
 
 pub(crate) type Table<K, V> = Box<[(K, V)]>;
 

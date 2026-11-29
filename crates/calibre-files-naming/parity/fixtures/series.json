@@ -8,7 +8,11 @@
 			"George R. R. Martin"
 		],
 		"author_sort": "Martin, George R. R.",
-		"languages": []
+		"languages": [],
+		"series": {
+			"name": "A Song of Ice and Fire",
+			"index": 2.0
+		}
 	},
 	"lpath": "Clash of Kings, A - George R. R. Martin.epub"
 }
