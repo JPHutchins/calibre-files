@@ -70,7 +70,12 @@ loopback_reference = Pipe(
 	Task(f"tee {shlex.quote(str(TARGET / 'expected-loopback.txt'))}", mutates=True),
 	help="the loopback gate's output on this machine, the reference the Windows gate must match",
 )
-ours_chain = Sequential(*ours((*RECORDED, *scripted_runs())), loopback_reference)
+loopback_shipped_reference = Pipe(
+	"nix shell ..#test-support ..#default -c loopback-gate --server shipped calibre-files",
+	Task(f"tee {shlex.quote(str(TARGET / 'expected-loopback-shipped.txt'))}", mutates=True),
+	help="the loopback gate's output for the shipped binary on this machine, the reference the Windows gate must match",
+)
+ours_chain = Sequential(*ours((*RECORDED, *scripted_runs())), loopback_reference, loopback_shipped_reference)
 ours_hold = Parallel(*ours(held_runs()))
 gate = check + ((calibre_chain + probe_chain + ours_chain) | hold_chain | ours_hold)
 
