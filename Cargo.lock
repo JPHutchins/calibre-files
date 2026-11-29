@@ -126,6 +126,7 @@ dependencies = [
 name = "calibre-files-protocol"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "serde",
 ]
 
