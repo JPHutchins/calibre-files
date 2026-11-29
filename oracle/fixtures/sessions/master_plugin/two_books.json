@@ -1,0 +1,1291 @@
+{
+ "name": "two_books",
+ "server": "calibre",
+ "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+ "koreader_variant": "master_plugin",
+ "events": [
+  {
+   "kind": "chunk",
+   "t_ms": 679.6725499989407,
+   "direction": "server_to_client",
+   "size": 837
+  },
+  {
+   "kind": "request",
+   "t_ms": 679.6725499989407,
+   "length": 834,
+   "message": [
+    9,
+    {
+     "calibre_version": [
+      9,
+      17,
+      0
+     ],
+     "passwordChallenge": "",
+     "serverProtocolVersion": 1,
+     "validExtensions": [
+      "lrf",
+      "rar",
+      "zip",
+      "rtf",
+      "lit",
+      "txt",
+      "txtz",
+      "text",
+      "htm",
+      "xhtm",
+      "html",
+      "htmlz",
+      "xhtml",
+      "pdf",
+      "pdb",
+      "updb",
+      "pdr",
+      "prc",
+      "mobi",
+      "azw",
+      "doc",
+      "epub",
+      "fb2",
+      "fbz",
+      "djv",
+      "djvu",
+      "lrx",
+      "cbr",
+      "cb7",
+      "cbz",
+      "cbc",
+      "oebzip",
+      "rb",
+      "imp",
+      "odt",
+      "chm",
+      "tpz",
+      "azw1",
+      "pml",
+      "pmlz",
+      "mbp",
+      "tan",
+      "snb",
+      "xps",
+      "oxps",
+      "azw4",
+      "book",
+      "zbf",
+      "pobi",
+      "docx",
+      "docm",
+      "md",
+      "textile",
+      "markdown",
+      "ibook",
+      "ibooks",
+      "iba",
+      "azw3",
+      "ps",
+      "kepub",
+      "kfx",
+      "kpf"
+     ],
+     "currentLibraryName": null,
+     "currentLibraryUUID": "<masked>",
+     "pubdateFormat": "MMM yyyy",
+     "timestampFormat": "dd MMM yyyy",
+     "lastModifiedFormat": "dd MMM yyyy",
+     "canSupportUpdateBooks": true,
+     "canSupportLpathChanges": true
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 696.6072340001119,
+   "direction": "client_to_server",
+   "size": 787
+  },
+  {
+   "kind": "initialization_info_answer",
+   "t_ms": 696.6072340001119,
+   "length": 784,
+   "message": [
+    0,
+    {
+     "appName": "KOReader",
+     "acceptedExtensions": [
+      "epub",
+      "fb2",
+      "mobi",
+      "azw",
+      "xps",
+      "doc",
+      "docx",
+      "djv",
+      "djvu",
+      "pdf",
+      "cbz",
+      "htm",
+      "html",
+      "xhtml",
+      "pdb",
+      "prc",
+      "rtf",
+      "txt",
+      "md",
+      "chm",
+      "zip"
+     ],
+     "cacheUsesLpaths": true,
+     "canAcceptLibraryInfo": true,
+     "canDeleteMultipleBooks": true,
+     "canReceiveBookBinary": true,
+     "canSendOkToSendbook": true,
+     "canStreamBooks": true,
+     "canStreamMetadata": true,
+     "canUseCachedMetadata": true,
+     "ccVersionNumber": "v2026.07.1",
+     "coverHeight": 240,
+     "deviceKind": "Linux",
+     "deviceName": "KOReader (Linux)",
+     "extensionPathLengths": {
+      "zip": 3,
+      "htm": 3,
+      "html": 4,
+      "azw": 3,
+      "cbz": 3,
+      "pdb": 3,
+      "docx": 4,
+      "prc": 3,
+      "rtf": 3,
+      "chm": 3,
+      "epub": 4,
+      "md": 2,
+      "txt": 3,
+      "xps": 3,
+      "fb2": 3,
+      "pdf": 3,
+      "mobi": 4,
+      "xhtml": 5,
+      "djv": 3,
+      "djvu": 4,
+      "doc": 3
+     },
+     "passwordHash": "",
+     "maxBookContentPacketLen": 4096,
+     "useUuidFileNames": false,
+     "versionOK": true
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 716.9142169987026,
+   "direction": "server_to_client",
+   "size": 8
+  },
+  {
+   "kind": "request",
+   "t_ms": 716.9142169987026,
+   "length": 7,
+   "message": [
+    3,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 746.866625999246,
+   "direction": "client_to_server",
+   "size": 110
+  },
+  {
+   "kind": "device_information_answer",
+   "t_ms": 746.866625999246,
+   "length": 107,
+   "message": [
+    0,
+    {
+     "device_info": {
+      "device_name": "KOReader (Linux)"
+     },
+     "device_version": "v2026.07.1",
+     "version": "v2026.07.1"
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 748.2679349996033,
+   "direction": "server_to_client",
+   "size": 292
+  },
+  {
+   "kind": "request",
+   "t_ms": 748.2679349996033,
+   "length": 289,
+   "message": [
+    1,
+    {
+     "device_name": "KOReader (Linux)",
+     "device_store_uuid": "<masked>",
+     "location_code": "main",
+     "prefix": "",
+     "calibre_version": "9.17.0",
+     "last_library_uuid": "<masked>",
+     "date_last_connected": "<masked>"
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 799.8564459994668,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 799.8564459994668,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 804.5475939998141,
+   "direction": "server_to_client",
+   "size": 8
+  },
+  {
+   "kind": "request",
+   "t_ms": 804.5475939998141,
+   "length": 7,
+   "message": [
+    5,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 852.9325559993595,
+   "direction": "client_to_server",
+   "size": 42
+  },
+  {
+   "kind": "free_space_answer",
+   "t_ms": 852.9325559993595,
+   "length": 40,
+   "message": [
+    0,
+    {
+     "free_space_on_device": 0
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 856.0685140000714,
+   "direction": "server_to_client",
+   "size": 8869
+  },
+  {
+   "kind": "request",
+   "t_ms": 856.0685140000714,
+   "length": 8865,
+   "message": [
+    19,
+    {
+     "libraryName": "oracle-library",
+     "libraryUuid": "<masked>",
+     "fieldMetadata": {
+      "authors": {
+       "table": "authors",
+       "column": "name",
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": "&",
+        "list_to_ui": " & "
+       },
+       "kind": "field",
+       "name": "Authors",
+       "search_terms": [
+        "authors",
+        "author"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "authors",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 2,
+       "link_column": "author",
+       "category_sort": "sort"
+      },
+      "languages": {
+       "table": "languages",
+       "column": "lang_code",
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": ",",
+        "list_to_ui": ", "
+       },
+       "kind": "field",
+       "name": "Languages",
+       "search_terms": [
+        "languages",
+        "language"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "languages",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 21,
+       "link_column": "lang_code",
+       "category_sort": "lang_code"
+      },
+      "series": {
+       "table": "series",
+       "column": "name",
+       "datatype": "series",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Series",
+       "search_terms": [
+        "series"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "series",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 8,
+       "link_column": "series",
+       "category_sort": "(title_sort(name))"
+      },
+      "formats": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": ",",
+        "list_to_ui": ", "
+       },
+       "kind": "field",
+       "name": "Formats",
+       "search_terms": [
+        "formats",
+        "format"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "formats",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 13
+      },
+      "publisher": {
+       "table": "publishers",
+       "column": "name",
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Publisher",
+       "search_terms": [
+        "publisher"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "publisher",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 9,
+       "link_column": "publisher",
+       "category_sort": "name"
+      },
+      "rating": {
+       "table": "ratings",
+       "column": "rating",
+       "datatype": "rating",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Rating",
+       "search_terms": [
+        "rating"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "rating",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 5,
+       "link_column": "rating",
+       "category_sort": "rating"
+      },
+      "news": {
+       "table": "news",
+       "column": "name",
+       "datatype": null,
+       "is_multiple": {},
+       "kind": "category",
+       "name": "News",
+       "search_terms": [],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "news",
+       "display": {},
+       "is_editable": true,
+       "category_sort": "name"
+      },
+      "tags": {
+       "table": "tags",
+       "column": "name",
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": ",",
+        "list_to_ui": ", "
+       },
+       "kind": "field",
+       "name": "Tags",
+       "search_terms": [
+        "tags",
+        "tag"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": false,
+       "label": "tags",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 6,
+       "link_column": "tag",
+       "category_sort": "name"
+      },
+      "identifiers": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": ",",
+        "list_to_ui": ", "
+       },
+       "kind": "field",
+       "name": "Identifiers",
+       "search_terms": [
+        "identifiers",
+        "identifier",
+        "isbn"
+       ],
+       "is_custom": false,
+       "is_category": true,
+       "is_csp": true,
+       "label": "identifiers",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 20
+      },
+      "author_sort": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Author sort",
+       "search_terms": [
+        "author_sort"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "author_sort",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 12
+      },
+      "au_map": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {
+        "cache_to_list": ",",
+        "ui_to_list": null,
+        "list_to_ui": null
+       },
+       "kind": "field",
+       "name": null,
+       "search_terms": [],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "au_map",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 18
+      },
+      "comments": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Comments",
+       "search_terms": [
+        "comments",
+        "comment"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "comments",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 7
+      },
+      "cover": {
+       "table": null,
+       "column": null,
+       "datatype": "int",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Cover",
+       "search_terms": [
+        "cover"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "cover",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 17
+      },
+      "id": {
+       "table": null,
+       "column": null,
+       "datatype": "int",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Id",
+       "search_terms": [
+        "id"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "id",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 0
+      },
+      "pages": {
+       "table": "books_pages_link",
+       "column": "pages",
+       "datatype": "int",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Pages",
+       "search_terms": [
+        "pages"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "pages",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 22
+      },
+      "last_modified": {
+       "table": null,
+       "column": null,
+       "datatype": "datetime",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Modified",
+       "search_terms": [
+        "last_modified"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "last_modified",
+       "display": {
+        "date_format": "dd MMM yyyy"
+       },
+       "is_editable": true,
+       "rec_index": 19
+      },
+      "ondevice": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "On device",
+       "search_terms": [
+        "ondevice"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "ondevice",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 23
+      },
+      "path": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Path",
+       "search_terms": [],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "path",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 14
+      },
+      "pubdate": {
+       "table": null,
+       "column": null,
+       "datatype": "datetime",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Published",
+       "search_terms": [
+        "pubdate"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "pubdate",
+       "display": {
+        "date_format": "MMM yyyy"
+       },
+       "is_editable": true,
+       "rec_index": 15
+      },
+      "marked": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": null,
+       "search_terms": [
+        "marked"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "marked",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 24
+      },
+      "in_tag_browser": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": null,
+       "search_terms": [
+        "in_tag_browser"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "in_tag_browser",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 26
+      },
+      "series_index": {
+       "table": null,
+       "column": null,
+       "datatype": "float",
+       "is_multiple": {},
+       "kind": "field",
+       "name": null,
+       "search_terms": [
+        "series_index"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "series_index",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 10
+      },
+      "series_sort": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Series sort",
+       "search_terms": [
+        "series_sort"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "series_sort",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 25
+      },
+      "sort": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Title sort",
+       "search_terms": [
+        "title_sort"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "sort",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 11
+      },
+      "size": {
+       "table": null,
+       "column": null,
+       "datatype": "float",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Size",
+       "search_terms": [
+        "size"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "size",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 4
+      },
+      "timestamp": {
+       "table": null,
+       "column": null,
+       "datatype": "datetime",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Date",
+       "search_terms": [
+        "date"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "timestamp",
+       "display": {
+        "date_format": "dd MMM yyyy"
+       },
+       "is_editable": true,
+       "rec_index": 3
+      },
+      "title": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": "Title",
+       "search_terms": [
+        "title"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "title",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 1
+      },
+      "uuid": {
+       "table": null,
+       "column": null,
+       "datatype": "text",
+       "is_multiple": {},
+       "kind": "field",
+       "name": null,
+       "search_terms": [
+        "uuid"
+       ],
+       "is_custom": false,
+       "is_category": false,
+       "is_csp": false,
+       "label": "uuid",
+       "display": {},
+       "is_editable": true,
+       "rec_index": 16
+      }
+     },
+     "otherInfo": {
+      "id_link_rules": {}
+     }
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 906.1031569999614,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 906.1031569999614,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 908.2540549989062,
+   "direction": "server_to_client",
+   "size": 132
+  },
+  {
+   "kind": "request",
+   "t_ms": 908.2540549989062,
+   "length": 129,
+   "message": [
+    6,
+    {
+     "canStream": true,
+     "canScan": true,
+     "willUseCachedMetadata": true,
+     "supportsSync": false,
+     "canSupportBookFormatSync": true
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 956.3937370003259,
+   "direction": "client_to_server",
+   "size": 51
+  },
+  {
+   "kind": "book_count_answer",
+   "t_ms": 956.3937370003259,
+   "length": 49,
+   "message": [
+    0,
+    {
+     "count": 0,
+     "willStream": true,
+     "willScan": true
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 960.9295560003375,
+   "direction": "server_to_client",
+   "size": 20
+  },
+  {
+   "kind": "request",
+   "t_ms": 960.9295560003375,
+   "length": 18,
+   "message": [
+    12,
+    {
+     "count": 0
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 964.1718049988413,
+   "direction": "server_to_client",
+   "size": 9
+  },
+  {
+   "kind": "request",
+   "t_ms": 964.1718049988413,
+   "length": 8,
+   "message": [
+    12,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1006.9702589989902,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 1006.9702589989902,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1055.704459999106,
+   "direction": "server_to_client",
+   "size": 8
+  },
+  {
+   "kind": "request",
+   "t_ms": 1055.704459999106,
+   "length": 7,
+   "message": [
+    5,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1059.9604090002686,
+   "direction": "client_to_server",
+   "size": 42
+  },
+  {
+   "kind": "free_space_answer",
+   "t_ms": 1059.9604090002686,
+   "length": 40,
+   "message": [
+    0,
+    {
+     "free_space_on_device": 0
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1064.6892669992667,
+   "direction": "server_to_client",
+   "size": 2852
+  },
+  {
+   "kind": "request",
+   "t_ms": 1064.6892669992667,
+   "length": 2848,
+   "message": [
+    8,
+    {
+     "lpath": "Plain Oracle Book - Ada Author (1).epub",
+     "length": 12138,
+     "thisBook": 0,
+     "totalBooks": 2,
+     "willStreamBooks": true,
+     "willStreamBinary": true,
+     "wantsSendOkToSendbook": true,
+     "canSupportLpathChanges": true,
+     "metadata": {
+      "uuid": "<masked>",
+      "lpath": "Plain Oracle Book - Ada Author (1).epub",
+      "last_modified": "<masked>",
+      "size": 12138,
+      "title": "Plain Oracle Book",
+      "authors": [
+       "Ada Author"
+      ],
+      "author_sort": "Author, Ada",
+      "tags": [],
+      "series": null,
+      "series_index": null,
+      "thumbnail": [
+       169,
+       240,
+       "/9j/4AAQSkZJRgABAQEAlgCWAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCADwAKkDASIAAhEBAxEB/8QAGgABAQEBAQEBAAAAAAAAAAAAAAUEBgEDB//EAC4QAQACAQMDAwIFBAMAAAAAAAABAgMEBRESEyEGMVEiQSMyYXGRBxQW0YGhsf/EABUBAQEAAAAAAAAAAAAAAAAAAAAC/8QAGBEBAQADAAAAAAAAAAAAAAAAAAECESH/2gAMAwEAAhEDEQA/AP3rUZL4sM3pjnJaJiOmPiZ4n/abrN7to9XOKdFmy4+iLRfHWZ8/Exx7/wC/sw7n632vad2zbbqcep7+LojmlKzFpvS96xH1c+Yx388cRx5mOWi/q7aKbXTXWz8RfT01MYbTWuTot0eeJmI8dynPnx1R8wrGyXs2K+lz/wBzpceaaTSb1iZrPvE/D7MOj3nbNw1WXTaTXYM2fDz3MdLxNq8Wms8x+kxMT+qTp/XWxZowZMmpnTafU4r59NqNREUx5sdbxSbRPPjzavvxMxaE0dIJk+odnrFptuOnrFadyeq/H08xHMc+/m1Y/e0R7yzR6u2aNVq8GbV0wRpppFsua1a0v1Um/wBM8/atbTPPHHTP2gFwQPUPq/bfTOXBTXxm/Gw5M1LY4rMTXH09XvMTM/XXiI5mefHLZb1Ds9MuTFbctNXJjmK3pOSOqJmYrxx789Vqxx782iPeQUxH0XqbbNfueXQ6fPF70x4slMkTE0zVyRea9ExM8/ktz7LAAAAAAAAAAAAAJN/TugvuO4660X7+vwVwZrcx4pWJiOnx4/Nb+f2SJ/pxsE9U9Op5th7Ez3pmejjHHHn9MOP+J+ZWdVoNzy6u2XT7t2Mc/lx9iLcTxMe8z59+f3h7n0G5ZM9rY917WK1ontxh549vETz4jx/78+A+G2+l9v2rc8u4abvd/LGWLTe/MT3Mnct44+9pmWO/oLY76amn7WaMWHHOLT0jJ4wUnJXJNafETatffnxER7eFfR6TX4MsTqdynUY4rMdHZivM+OJmf5/lvBzWq9CbJrNzz7hmx57anNPVa3dnxPVjvEx8cWw45j7ePiZh7q/Q+za7W31mqplzZ72rab5L9XmMdsftMcea3tE/9ccQ6QBE3n0ttu+2xTrYy9OPT5dLFMd+mJxZIrF6/wDMVrHPvHHjhj/wHYI1EZ66bJXJTJ3cMxkn8G/cpkm1efvN8dJnnn2+JmHTgOa0HoXZNr3HTa/RY82HUafHTFS1cs/krFvpn5ieu0zE+88T9o46UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf//Z"
+      ],
+      "author_sort_map": {
+       "Ada Author": "Author, Ada"
+      },
+      "user_categories": {},
+      "identifiers": {},
+      "db_id": null,
+      "user_metadata": {},
+      "rating": null,
+      "languages": [
+       "eng"
+      ],
+      "pubdate": "None",
+      "mime": "application/epub+zip",
+      "timestamp": "<masked>",
+      "rights": null,
+      "cover": "<masked>",
+      "application_id": 1,
+      "link_maps": {},
+      "pages": 0,
+      "publication_type": null,
+      "publisher": null,
+      "title_sort": "Plain Oracle Book",
+      "book_producer": null,
+      "comments": null,
+      "_series_sort_": ""
+     }
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1113.3548689995223,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 1113.3548689995223,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1114.648908998788,
+   "direction": "server_to_client",
+   "size": 8192
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1114.7350889987138,
+   "direction": "server_to_client",
+   "size": 3946
+  },
+  {
+   "kind": "raw",
+   "t_ms": 1114.7350889987138,
+   "length": 12138,
+   "sha256": "754d7d9c97b9744ab247b3297467b7a7ab76bf76881fcc64f00c27b1554e482e"
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1118.7419269990642,
+   "direction": "server_to_client",
+   "size": 3489
+  },
+  {
+   "kind": "request",
+   "t_ms": 1118.7419269990642,
+   "length": 3485,
+   "message": [
+    8,
+    {
+     "lpath": "Unicode Book -- Ce Shi  - Zoe Angstrom & Jose Nunez & Li Xiao Long  (2).epub",
+     "length": 18289,
+     "thisBook": 1,
+     "totalBooks": 2,
+     "willStreamBooks": true,
+     "willStreamBinary": true,
+     "wantsSendOkToSendbook": true,
+     "canSupportLpathChanges": true,
+     "metadata": {
+      "uuid": "<masked>",
+      "lpath": "Unicode Book -- Ce Shi  - Zoe Angstrom & Jose Nunez & Li Xiao Long  (2).epub",
+      "last_modified": "<masked>",
+      "size": 18289,
+      "title": "Ünïcødé Bøøk — 測試",
+      "authors": [
+       "Zoë Ångström",
+       "José Núñez",
+       "李小龍"
+      ],
+      "author_sort": "Ångström, Zoë & Núñez, José & 李小龍",
+      "tags": [],
+      "series": "Oracle Séries",
+      "series_index": 2.5,
+      "thumbnail": [
+       169,
+       240,
+       "/9j/4AAQSkZJRgABAQEAlgCWAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCADwAKkDASIAAhEBAxEB/8QAGgABAQADAQEAAAAAAAAAAAAAAAUDBAYCB//EADAQAQACAQMCBQMCBQUAAAAAAAABAgMEBRESIQYTMUFRBxQiMmEVQ5HR4XGBobHx/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAL/xAAYEQEBAAMAAAAAAAAAAAAAAAAAAQIRIf/aAAwDAQACEQMRAD8A+9ajJfFhm9Mc5LRMR0x8TPE/3TdZvdtHq5xTos2XH0RaL46zPf4mOPX+/s8ZfEeGm8Z9vphvedLOGNTfvHR5vMU4jj8uZiI9e3f4ZZ8R7Va2KNPrNPqvMy1xc4M1LdNp9Ofy+ImfniJVjZL2bG/pc/3Olx5ppNJvWJms+sT8MzQ/jm0TSl43TRdOSeKT59eLT27R37/qr/WPlpW8XbLGbX4q6zFedFXHOW1clemZvNorEWmeOeaWiYmY447pouCNvfija/D84v4hlyUjLiyZq2pjm8dGOIm89viJif39m3O9bXF7UtuOkreleu9LZqxate3eYmeY/VHr8wDeErTeI9q1e45NDh1eK2SlMeStovE0yRebxXptE955xX7ev4qoA5jxD482jwzr6aTcK6mbW6Jm+KkWikWmY5mOeeI4+Pftz341KfUnab6Sueuj3K175ceOuHHppyXt1xHeOnmO3Ppzz2niJ7ch2QAAAAAAAAAAAJGTw9pb7zn3OubPjyaiMMZ8dZr0ZJxTM0meY5iYmfaY590bF9N9nxVpT7jXXpWcfNbXpxaKebxE8Vif51+ePmPhd1N93jUZY02LDbFzHRN7cTEcev8AXntPx+/bHqM294cme2DTYc9JvzjrNoia14iOPb3i0/7x8Ak5vp5tGpnQ/cZ9ZljR4aYMcWvWImlLUtWJ4rHvjr37T6/LDj+mex44rXzdXatJx+XW9qWikUjLFa8TXvHGfJH5c8xMe8crs5N9mLTGDSxMWjpjqnvHHfmefn/t7tm3acWHp0uLzvy8yJtHR7ccTzz/AOT+3IaO8+Dtt3zHpMeoyZ8ePS6fJp8dMXRx0XrFbetZ78RHEx6JeT6XbBkvmvOTXdWS3VFvP70nrx37Txz64aevPv8ALoIvvdsNJnFpqZfNjrr1cx5fHfifn3/4/d5pl3yL/lptPNJ47zfvHp7e/vPqCXtv0+2nady0uv0WfW4s2nrWlYrkr02rFslprMdPeJnNeZj/AE444hXz+Hdp1Oqtqs2jrfNa3VN5tbvP9TJO8feZ5xxp/tpx18qLR+dbe/PtP+WTbLbla+pjcaY6xGSfJ6JiYmvM/wCAQ/E/gXSeKtfTUa7V5Yx46UimGkdotW0zzz68TzMTHvxHeOE3R/S7TaXH1TvWvtqMdI+3y16Y8i8TExeImJ5/TXtPbt6O+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf//Z"
+      ],
+      "author_sort_map": {
+       "Zoë Ångström": "Ångström, Zoë",
+       "José Núñez": "Núñez, José",
+       "李小龍": "李小龍"
+      },
+      "user_categories": {},
+      "identifiers": {},
+      "db_id": null,
+      "user_metadata": {},
+      "rating": null,
+      "languages": [
+       "eng"
+      ],
+      "pubdate": "None",
+      "mime": "application/epub+zip",
+      "timestamp": "<masked>",
+      "rights": null,
+      "cover": "<masked>",
+      "application_id": 2,
+      "link_maps": {},
+      "pages": 0,
+      "publication_type": null,
+      "publisher": null,
+      "title_sort": "Ünïcødé Bøøk — 測試",
+      "book_producer": null,
+      "comments": null,
+      "_series_sort_": "Oracle Séries"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1169.0684280001733,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 1169.0684280001733,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1170.0151879995246,
+   "direction": "server_to_client",
+   "size": 8192
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1170.1040779989853,
+   "direction": "server_to_client",
+   "size": 10097
+  },
+  {
+   "kind": "raw",
+   "t_ms": 1170.1040779989853,
+   "length": 18289,
+   "sha256": "644c151aed7b8623b6b9768f7cb59ac438f54f4c4d904f07fb2f58044b5a1560"
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1174.935146998905,
+   "direction": "server_to_client",
+   "size": 89
+  },
+  {
+   "kind": "request",
+   "t_ms": 1174.935146998905,
+   "length": 87,
+   "message": [
+    7,
+    {
+     "count": 0,
+     "collections": {},
+     "willStreamMetadata": true,
+     "supportsSync": false
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1179.3846849996044,
+   "direction": "server_to_client",
+   "size": 8
+  },
+  {
+   "kind": "request",
+   "t_ms": 1179.3846849996044,
+   "length": 7,
+   "message": [
+    5,
+    {}
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1239.5155319991318,
+   "direction": "client_to_server",
+   "size": 42
+  },
+  {
+   "kind": "free_space_answer",
+   "t_ms": 1239.5155319991318,
+   "length": 40,
+   "message": [
+    0,
+    {
+     "free_space_on_device": 0
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1242.492190998746,
+   "direction": "server_to_client",
+   "size": 26
+  },
+  {
+   "kind": "request",
+   "t_ms": 1242.492190998746,
+   "length": 24,
+   "message": [
+    12,
+    {
+     "ejecting": true
+    }
+   ]
+  },
+  {
+   "kind": "chunk",
+   "t_ms": 1301.0676189987862,
+   "direction": "client_to_server",
+   "size": 7
+  },
+  {
+   "kind": "empty_answer",
+   "t_ms": 1301.0676189987862,
+   "length": 6,
+   "message": [
+    0,
+    {}
+   ]
+  },
+  {
+   "kind": "close",
+   "t_ms": 1301.2907189986436,
+   "direction": "server_to_client"
+  },
+  {
+   "kind": "close",
+   "t_ms": 1378.478073000224,
+   "direction": "client_to_server"
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+[project]
+name = "calibre-files-oracle"
+version = "0.0.0"
+requires-python = ">=3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "camas==0.1.31",
+    "cyclopts>=5.5.2",
+    "mypy",
+    "msgspec>=0.23.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "wire_oracle"
+module-root = ""
+
+[tool.mypy]
+strict = true
+files = ["wire_oracle", "calibre", "tasks.py"]
+
+[[tool.mypy.overrides]]
+module = ["calibre.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["drive"]
+warn_return_any = false
+
+[tool.pytest.ini_options]
+addopts = "--doctest-modules"
+testpaths = ["wire_oracle"]
+
+[tool.ruff]
+line-length = 110
+per-file-target-version = { "calibre/*.py" = "py314" }
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+select = [
+	"ASYNC", "B", "C4", "D", "DOC102", "DOC202", "DOC403", "DOC501", "DOC502", "E", "F", "FA", "FLY",
+	"FURB", "G", "I", "ICN", "INP", "ISC", "LOG", "N", "PERF", "PGH", "PIE", "PL", "PT", "PTH", "PYI",
+	"RET", "RSE", "RUF", "SIM", "SLF", "SLOT", "TC", "TRY", "UP", "W", "YTT",
+]
+ignore = [
+	"W191", "E101", "E111", "E114", "E117", "D206", "D300", "ISC001", "ISC002", "E501",
+	"D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107", "D205", "D212", "D402", "D415", "D417",
+	"PLC0415", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "TRY003", "TRY004",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tasks.py" = ["INP001"]
+"calibre/*.py" = ["INP001"]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["msgspec.Struct", "wire_oracle.messages.metadata.Model"]
+runtime-evaluated-decorators = ["cyclopts.App.default", "cyclopts.App.command"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+indent-style = "tab"
