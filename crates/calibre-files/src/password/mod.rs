@@ -122,11 +122,12 @@ pub(crate) mod memory {
 
     use calibre_files_protocol::Password;
 
-    use super::{Cleared, CredentialStore, Secret, StoreError};
+    use super::{Cleared, CredentialStore, Failure, Secret, StoreError};
 
-    /// A credential store in memory, or none at all.
+    /// A credential store in memory, one that fails, or none at all.
     pub(crate) enum MemoryStore {
         Holding(RefCell<Option<Box<str>>>),
+        Failing(Failure),
         Absent,
     }
 
@@ -134,6 +135,7 @@ pub(crate) mod memory {
         fn get(&self) -> Result<Option<Password>, StoreError> {
             match self {
                 Self::Holding(held) => Ok(held.borrow().as_deref().and_then(Password::new)),
+                Self::Failing(failure) => Err(StoreError::Failed(*failure)),
                 Self::Absent => Err(StoreError::Unavailable),
             }
         }
@@ -144,6 +146,7 @@ pub(crate) mod memory {
                     held.replace(Some(secret.expose().into()));
                     Ok(())
                 }
+                Self::Failing(failure) => Err(StoreError::Failed(*failure)),
                 Self::Absent => Err(StoreError::Unavailable),
             }
         }
@@ -153,6 +156,7 @@ pub(crate) mod memory {
                 Self::Holding(held) => Ok(held
                     .take()
                     .map_or(Cleared::NothingStored, |_| Cleared::Removed)),
+                Self::Failing(failure) => Err(StoreError::Failed(*failure)),
                 Self::Absent => Err(StoreError::Unavailable),
             }
         }

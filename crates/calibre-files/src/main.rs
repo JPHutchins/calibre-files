@@ -4,11 +4,13 @@
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction};
+use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction, SendArgs};
 use calibre_files::config::{self, ConfigV1};
 use calibre_files::exit::Exit;
+use calibre_files::logging::{self, FilterSource};
 use calibre_files::password::OsStore;
 use calibre_files::password::command::{self, CommandError, Done, Terminal};
+use calibre_files::send::{self, Asking};
 use clap::Parser;
 
 fn main() -> ExitCode {
@@ -21,14 +23,65 @@ fn main() -> ExitCode {
             ));
             Exit::Success
         }
-        Some(Command::Send(_)) => {
-            complain("send isn't available in this build yet");
-            Exit::Usage
-        }
+        Some(Command::Send(args)) => send(&args),
         Some(Command::Password { action }) => password(&action),
         Some(Command::Config { action }) => settings(&action),
     }
     .into()
+}
+
+fn send(args: &SendArgs) -> Exit {
+    use std::io::IsTerminal;
+
+    let filter = FilterSource::choose(
+        args.logging.log.as_deref(),
+        std::env::var("RUST_LOG").ok().as_deref(),
+    );
+    if let Err(error) = logging::install(&filter, args.logging.log_file.as_deref()) {
+        complain(&error.to_string());
+        return Exit::Usage;
+    }
+    let Some(config) = settings_for_send() else {
+        return Exit::Usage;
+    };
+    match send::plan(
+        args,
+        &config,
+        &OsStore,
+        &Terminal,
+        Asking {
+            stdin_is_a_terminal: io::stdin().is_terminal(),
+        },
+    ) {
+        Err(refusal) => {
+            complain(&refusal.to_string());
+            Exit::Usage
+        }
+        Ok(plan) => send::run::run(plan, &send::confirm::Stdin, &send::run::Std),
+    }
+}
+
+/// The settings in force for a send: config.toml's, its unknown keys warned about, or the
+/// defaults when this user has no settings folder at all.
+fn settings_for_send() -> Option<ConfigV1> {
+    match config::path() {
+        Err(error) => {
+            complain(&format!("{error}; using the default settings"));
+            Some(ConfigV1::default())
+        }
+        Ok(path) => match config::load(&path) {
+            Err(error) => {
+                complain(&error.to_string());
+                None
+            }
+            Ok(loaded) => {
+                loaded.unknown.iter().for_each(|key| {
+                    complain(&format!("{path}: {key}", path = path.display()));
+                });
+                Some(loaded.config)
+            }
+        },
+    }
 }
 
 fn password(action: &PasswordAction) -> Exit {

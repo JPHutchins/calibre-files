@@ -12,10 +12,14 @@ publish = false
 
 [dependencies]
 async-channel = "2.5"
+async-executor = "1.14"
+async-io = "2.6"
+async-signal = "0.2.14"
 calibre-files-core = { path = "../calibre-files-core" }
 calibre-files-protocol.workspace = true
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 etcetera = "0.11"
+futures-lite = "2.6"
 keyring-core = "1.1"
 rpassword = "7.5"
 serde.workspace = true
@@ -38,6 +42,7 @@ apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 
 [dev-dependencies]
 calibre-files-book.workspace = true
+calibre-files-test-support = { path = "../calibre-files-test-support" }
 rstest.workspace = true
 tempfile = "3.27"
 
