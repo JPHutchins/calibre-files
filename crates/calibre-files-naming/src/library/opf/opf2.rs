@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2008 Kovid Goyal <kovid@kovidgoyal.net>
 // SPDX-FileCopyrightText: 2008 Ashish Kulkarni <kulkarni.ashish@gmail.com>
 // SPDX-FileCopyrightText: 2006 Søren Roug, European Environment Agency
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/ebooks/metadata/opf2.py: the OPF class's title, title_sort,
 // authors, author_sort and languages, with its case-insensitive matching on element names.

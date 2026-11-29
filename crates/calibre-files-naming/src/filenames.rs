@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // SPDX-FileCopyrightText: 2008 Kovid Goyal <kovid@kovidgoyal.net>
 // SPDX-FileCopyrightText: 2008-2026 Kovid Goyal <kovid@kovidgoyal.net>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/__init__.py (sanitize_file_name) and
 // src/calibre/utils/filenames.py (ascii_filename, shorten_component, limit_component,

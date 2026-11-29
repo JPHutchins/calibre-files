@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2009 John Schember <john@nachtimwald.com>
 // SPDX-FileCopyrightText: 2007 Russell Norris
 // SPDX-FileCopyrightText: 2001 Sean M. Burke <sburke@cpan.org>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/ebooks/unihandecode/{__init__,unidecoder}.py.
 //

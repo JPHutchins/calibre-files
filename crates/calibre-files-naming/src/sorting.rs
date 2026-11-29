@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2008 Ashish Kulkarni <kulkarni.ashish@gmail.com>
 // SPDX-FileCopyrightText: 2006 Søren Roug, European Environment Agency
 // SPDX-FileCopyrightText: 2010 Kovid Goyal <kovid@kovidgoyal.net>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/ebooks/metadata/__init__.py (string_to_authors,
 // authors_to_string, remove_bracketed_text, author_to_author_sort, title_sort) with the default
