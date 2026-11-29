@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 //! calibre-files' own server for the oracle and the Windows gate: `oracle-server <scenario.json>`
-//! prints `listening <port>`, then `verdict <json>` once the session ends.
+//! prints `listening <json>`, then `verdict <json>` once the session ends.
 
 use std::process::ExitCode;
 
@@ -11,7 +11,7 @@ use calibre_files_test_support::{Scenario, announce, run};
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_max_level(tracing::Level::DEBUG)
+        .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
         .init();
     let Some(path) = std::env::args_os().nth(1) else {

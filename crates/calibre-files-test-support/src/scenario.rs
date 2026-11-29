@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use async_io::Timer;
 use calibre_files_core::{
-    BookOutcome, ConfirmDevice, Core, Event, EventKind, ExtendTimeout, Files, Milliseconds,
-    Observer, ReportReason, SessionReport, StartSend, StartSendError,
+    BookOutcome, ConfirmDevice, Core, DiscoveryStatus, Event, EventKind, ExtendTimeout, Files,
+    Milliseconds, Observer, ReportReason, SessionReport, StartSend, StartSendError,
 };
 use calibre_files_protocol::{DeclineReason, Fate, Lpath};
 use futures_lite::future;
@@ -139,7 +139,7 @@ impl From<&SessionReport> for Verdict {
     }
 }
 
-/// Run `scenario` to its report, announcing `listening <port>` on stdout as soon as the core
+/// Run `scenario` to its report, announcing `listening <json>` on stdout as soon as the core
 /// listens, so a harness knows when to start the reader.
 ///
 /// # Errors
@@ -188,8 +188,13 @@ async fn user<S: calibre_files_core::BookSource>(
 ) {
     match observer.next().await.map(|event| event.kind) {
         None | Some(EventKind::SessionEnded { .. }) => {}
-        Some(EventKind::Listening { port, .. }) => {
-            announce(&format!("listening {port}"));
+        Some(EventKind::Listening {
+            port, discovery, ..
+        }) => {
+            announce(&format!(
+                "listening {json}",
+                json = serde_json::to_string(&Listening { port, discovery }).unwrap_or_default()
+            ));
             Box::pin(user(core, observer, answer)).await;
         }
         Some(EventKind::ConfirmationRequested { .. }) => {
@@ -226,6 +231,13 @@ async fn user<S: calibre_files_core::BookSource>(
         }
         Some(_) => Box::pin(user(core, observer, answer)).await,
     }
+}
+
+/// Where the core listens, as the harness reads it.
+#[derive(Serialize)]
+struct Listening {
+    port: u16,
+    discovery: DiscoveryStatus,
 }
 
 /// One line on stdout, flushed at once: the harness waits on it.
