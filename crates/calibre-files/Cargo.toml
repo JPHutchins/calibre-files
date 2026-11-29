@@ -11,10 +11,24 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+calibre-files-protocol.workspace = true
 etcetera = "0.11"
+keyring-core = "1.1"
+rpassword = "7.5"
 serde.workspace = true
 serde_ignored = "0.1.14"
 toml = "1.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9.12"
+dbus-secret-service = "4.2"
+dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 
 [dev-dependencies]
 rstest.workspace = true
