@@ -10,5 +10,15 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[dependencies]
+etcetera = "0.11"
+serde.workspace = true
+serde_ignored = "0.1.14"
+toml = "1.2"
+
+[dev-dependencies]
+rstest.workspace = true
+tempfile = "3.27"
+
 [lints]
 workspace = true
