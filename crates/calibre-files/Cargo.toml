@@ -37,6 +37,7 @@ windows-native-keyring-store = "1.1"
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 
 [dev-dependencies]
+calibre-files-book.workspace = true
 rstest.workspace = true
 tempfile = "3.27"
 
