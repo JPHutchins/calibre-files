@@ -17,6 +17,7 @@ from wire_oracle.sessions import SESSIONS
 VARIANTS = tuple(variant.value for variant in Variant)
 ORACLE = "nix develop ..#oracle -c uv run python -m wire_oracle"
 OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours"
+SHIPPED = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.shipped"
 TARGET = Path(__file__).parent.parent / "target"
 
 
@@ -62,6 +63,7 @@ calibre_chain = Sequential(
 	*runs("check"),
 	Task("nix develop ..#oracle -c uv run pytest -q -m live"),
 	*probes("check", DISCOVERY_PROBES),
+	*(Task(f"{SHIPPED} check --variant {variant}") for variant in VARIANTS),
 )
 probe_chain = Sequential(*probes("check", SCRIPTED_PROBES))
 hold_chain = Parallel(*probes("check", HELD_PROBES))

@@ -113,6 +113,7 @@
         oracle = oracle.shell;
         oracle-calibre-files = oracle.shell.overrideAttrs {
           ORACLE_CALIBRE_FILES = "${test-support}";
+          ORACLE_CALIBRE_FILES_CLI = "${default}";
         };
       };
 
