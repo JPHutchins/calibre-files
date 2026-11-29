@@ -57,16 +57,23 @@
           // args;
         in
         craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
+      native = (crane.mkLib pkgs).overrideToolchain (_: rust);
+      mingw = (crane.mkLib pkgsCross).overrideToolchain (_: rust);
+      onWindows = {
+        CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
+      };
       shipped = {
         cargoExtraArgs = "--locked --package calibre-files";
       };
-      default = crate ((crane.mkLib pkgs).overrideToolchain (_: rust)) shipped;
-      windows = crate ((crane.mkLib pkgsCross).overrideToolchain (_: rust)) (
-        shipped
-        // {
-          CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
-        }
-      );
+      testSupport = {
+        pname = "calibre-files-test-support";
+        cargoExtraArgs = "--locked --package calibre-files-test-support";
+        doCheck = false;
+      };
+      default = crate native shipped;
+      windows = crate mingw (shipped // onWindows);
+      test-support = crate native testSupport;
+      test-support-windows = crate mingw (testSupport // onWindows);
       python = pkgs.python315;
       oracle = pkgs.callPackage ./nix/oracle.nix { inherit python; };
       devShell = pkgs.mkShell {
@@ -98,6 +105,9 @@
       devShells.${system} = {
         default = devShell;
         oracle = oracle.shell;
+        oracle-calibre-files = oracle.shell.overrideAttrs {
+          ORACLE_CALIBRE_FILES = "${test-support}";
+        };
       };
 
       checks.${system} = {
@@ -106,7 +116,12 @@
       // rustProxies.passthru.tests;
 
       packages.${system} = {
-        inherit default windows;
+        inherit
+          default
+          windows
+          test-support
+          test-support-windows
+          ;
         inherit (pkgs) calibre;
         inherit (oracle) koreader-stable koreader-master-plugin;
         calibre-tables = calibreTables;
@@ -115,9 +130,16 @@
           dev-shell = devShell.inputDerivation;
           oracle-shell = oracle.shell.inputDerivation;
           calibre-tables = calibreTables;
-          inherit default windows;
+          inherit
+            default
+            windows
+            test-support
+            test-support-windows
+            ;
           default-deps = default.cargoArtifacts;
           windows-deps = windows.cargoArtifacts;
+          test-support-deps = test-support.cargoArtifacts;
+          test-support-windows-deps = test-support-windows.cargoArtifacts;
         };
       };
     };
