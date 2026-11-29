@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod discovery;
 mod frame;
 mod lpath;
 mod messages;
 mod text;
 
+pub use discovery::{DiscoveryError, HELLO_MAX_BYTES, Hello, announcement, parse_hello};
 pub use frame::{Fed, Frame, FrameDecoder, FrameError, FrameLength};
 pub use lpath::{Lpath, LpathError};
 pub use messages::{
