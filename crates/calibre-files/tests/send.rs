@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! The shipped binary, end to end: `calibre-files send` as a child process against the scripted
+//! reader on loopback, with its own config folder.
+
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use core::time::Duration;
+
+use calibre_files_protocol::REPLY_DEADLINE;
+use calibre_files_test_support::{Ending, ReaderScript};
+use common::{Child, mirror, sent_to_reader};
+
+#[test]
+fn one_book_with_yes_is_delivered() {
+    let (child, received) = sent_to_reader(
+        &["--yes"],
+        &["Hobbit - Tolkien.txt"],
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    assert_eq!(received.ending, Ending::Ejected);
+    assert_eq!(
+        child.stdout.last().map(String::as_str),
+        Some("Delivered 1 of 1 book(s).")
+    );
+    assert!(child.stderr.is_empty(), "{child:?}");
+}
+
+#[test]
+fn two_books_with_yes_are_delivered_in_order() {
+    let (child, received) = sent_to_reader(
+        &["--yes"],
+        &["Hobbit - Tolkien.txt", "Dune - Herbert.txt"],
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(
+        received
+            .books
+            .iter()
+            .map(|book| &*book.metadata.title)
+            .collect::<Vec<_>>(),
+        ["Hobbit", "Dune"]
+    );
+    assert_eq!(
+        child.stdout.last().map(String::as_str),
+        Some("Delivered 2 of 2 book(s).")
+    );
+}
+
+#[test]
+fn without_a_terminal_or_yes_it_refuses_before_listening() {
+    let child = Child::run(&["send", "--port", "9", "Hobbit - Tolkien.txt"], None);
+    assert_eq!(child.code, Some(2), "{child:?}");
+    assert!(child.stdout.is_empty(), "nothing listened: {child:?}");
+    assert_eq!(
+        child.stderr,
+        ["calibre-files: confirmation required: pass --yes or set a password"]
+    );
+}
+
+#[test]
+fn json_lines_are_the_typed_events_then_one_summary() {
+    let (child, _) = sent_to_reader(
+        &["--yes", "--format", "json", "--timestamps"],
+        &["Hobbit - Tolkien.txt"],
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    let lines: Vec<mirror::Line> = child
+        .stdout
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+        .collect();
+    let (summary, events) = lines.split_last().unwrap();
+    assert!(
+        events
+            .iter()
+            .all(|line| line.event.is_some() && line.summary.is_none() && line.at.is_some())
+    );
+    assert!(matches!(
+        events
+            .first()
+            .and_then(|line| line.event.as_ref())
+            .map(|event| &event.kind),
+        Some(mirror::Kind::Listening { .. })
+    ));
+    assert!(matches!(
+        events.last().and_then(|line| line.event.as_ref()).map(|event| &event.kind),
+        Some(mirror::Kind::SessionEnded { report }) if matches!(report.reason, mirror::Reason::Completed)
+    ));
+    assert_eq!(
+        summary.summary.as_ref().map(|summary| summary.exit),
+        Some(0)
+    );
+}
+
+#[test]
+fn an_unknown_config_key_is_a_warning_and_the_send_goes_ahead() {
+    let (child, received) = common::sent_with_config(
+        &["--yes"],
+        "version = 1\nconfrim = false\n",
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    assert!(
+        child.stderr.iter().any(|line| line.ends_with(
+            "unknown config key 'confrim' (a typo, or written by a newer calibre-files?)"
+        )),
+        "{child:?}"
+    );
+}
+
+#[test]
+fn every_book_delivered_but_the_eject_unanswered_is_a_warning_and_exit_0() {
+    let (child, received) = sent_to_reader(
+        &["--yes"],
+        &["Hobbit - Tolkien.txt"],
+        &ReaderScript {
+            holds_eject: Some(
+                Duration::from_millis(REPLY_DEADLINE.0)
+                    .checked_add(Duration::from_secs(1))
+                    .unwrap(),
+            ),
+            ..ReaderScript::default()
+        },
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    assert_eq!(
+        child.stderr,
+        [
+            "calibre-files: warning: the reader stopped responding after receiving every book; all of them are on the reader"
+        ]
+    );
+}
+
+#[test]
+fn a_held_port_is_one_session_ended_line_and_one_summary_with_exit_6() {
+    let held = std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = held.local_addr().unwrap().port().to_string();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("Hobbit - Tolkien.txt"), "text\n").unwrap();
+    let child: Child = common::command(folder.path(), None)
+        .args([
+            "send",
+            "--yes",
+            "--no-discovery",
+            "--format",
+            "json",
+            "--port",
+            &port,
+        ])
+        .arg("Hobbit - Tolkien.txt")
+        .output()
+        .unwrap()
+        .into();
+    assert_eq!(child.code, Some(6), "{child:?}");
+    let lines: Vec<mirror::Line> = child
+        .stdout
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+        .collect();
+    assert!(
+        matches!(
+            lines.as_slice(),
+            [
+                mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionEnded { report }, .. }), summary: None, .. },
+                mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None }), .. },
+            ] if matches!(report.reason, mirror::Reason::NotStarted(_))
+        ),
+        "{child:?}"
+    );
+    assert!(child.stderr.is_empty(), "{child:?}");
+}
+
+#[test]
+fn a_mirror_refuses_an_unknown_field_inside_an_enum_variant() {
+    let book_started = |extra: &str| {
+        format!(r#"{{"BookStarted":{{"index":0,"lpath":"a.txt","length":1{extra}}}}}"#)
+    };
+    assert!(serde_json::from_str::<mirror::Kind>(&book_started("")).is_ok());
+    assert!(serde_json::from_str::<mirror::Kind>(&book_started(r#","added":true"#)).is_err());
+    assert!(
+        serde_json::from_str::<mirror::Outcome>(
+            r#"{"Sent":{"Refused":{"message":"m","added":1}}}"#
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn log_file_appends_the_diagnostic_log_and_stdout_stays_the_console() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = folder.path().join("calibre-files.log");
+    std::fs::write(&log, "an earlier run\n").unwrap();
+    let (child, received) = common::sent_in(
+        folder.path(),
+        &["--yes", "--log", "debug", "--log-file", "calibre-files.log"],
+        &["Hobbit - Tolkien.txt"],
+        None,
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert!(logged.starts_with("an earlier run\n"), "{logged}");
+    assert!(
+        logged.lines().skip(1).any(|line| line.contains("DEBUG")),
+        "{logged}"
+    );
+    assert!(child.stderr.is_empty(), "{child:?}");
+    assert!(
+        child
+            .stdout
+            .iter()
+            .all(|line| !line.contains("DEBUG") && !line.contains("calibre_files::")),
+        "{child:?}"
+    );
+    assert_eq!(
+        child.stdout.last().map(String::as_str),
+        Some("Delivered 1 of 1 book(s).")
+    );
+}
