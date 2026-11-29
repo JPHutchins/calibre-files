@@ -127,6 +127,10 @@ impl Frame {
             .chain(self.0.iter().copied())
             .collect()
     }
+
+    pub(crate) fn encode<T: Serialize>(message: &T) -> Result<Self, serde_json::Error> {
+        serde_json::to_vec(message).map(|body| Self(body.into_boxed_slice()))
+    }
 }
 
 impl Default for FrameDecoder {

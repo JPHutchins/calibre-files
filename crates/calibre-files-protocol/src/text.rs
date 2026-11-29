@@ -165,6 +165,12 @@ impl From<&str> for PeerText {
     }
 }
 
+impl PeerText {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl core::fmt::Debug for PeerText {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Debug::fmt(&DeviceText::from(self), formatter)

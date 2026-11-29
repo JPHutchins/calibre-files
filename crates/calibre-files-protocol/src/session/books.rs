@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+use super::machine::{Phase, Session, Transition};
+use super::{BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
+use crate::messages::{Eject, FreeSpaceBarrier, Request};
+use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, OutgoingBook, ProtocolTrace};
+
+impl Session {
+    /// Skip every next book the reader doesn't accept, then send the first it does; after the
+    /// last book, send the `FREE_SPACE` barrier.
+    pub(super) fn next_book(self, now: Millis) -> Transition {
+        let first = self.fates.len();
+        let skips: Box<[usize]> = (first..self.plan.books.len())
+            .take_while(|&index| {
+                self.plan
+                    .books
+                    .get(index)
+                    .is_some_and(|book| !self.accepts(book))
+            })
+            .collect();
+        Transition::idle(Self {
+            fates: self
+                .fates
+                .iter()
+                .cloned()
+                .chain(skips.iter().map(|_| Fate::SkippedUnacceptedExtension))
+                .collect(),
+            ..self
+        })
+        .extend(skips.iter().flat_map(|&index| {
+            [
+                Output::Trace(ProtocolTrace::ExtensionNotAccepted {
+                    book: BookIndex::of(index),
+                }),
+                Output::Outcome(BookOutcome {
+                    book: BookIndex::of(index),
+                    fate: Fate::SkippedUnacceptedExtension,
+                }),
+            ]
+        }))
+        .and(|session| session.send_book_or_barrier(now))
+    }
+
+    fn send_book_or_barrier(self, now: Millis) -> Transition {
+        let deadline = now.after(REPLY_DEADLINE);
+        match self.plan.books.get(self.fates.len()).cloned() {
+            Some(book) => {
+                let (index, length) = (BookIndex::of(self.fates.len()), book.length);
+                let request = Request::SendBook {
+                    book,
+                    this_book: index.0,
+                    total_books: BookIndex::of(self.plan.books.len()).0,
+                };
+                Transition::idle(self)
+                    .send(&request)
+                    .enter(Phase::AwaitingSendOk {
+                        deadline,
+                        book: index,
+                        length,
+                    })
+            }
+            None => Transition::idle(self)
+                .send(&Request::FreeSpace)
+                .enter(Phase::AwaitingFreeSpace { deadline }),
+        }
+    }
+
+    fn accepts(&self, book: &OutgoingBook) -> bool {
+        book.lpath
+            .as_str()
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| {
+                self.accepted
+                    .iter()
+                    .any(|accepted| accepted.as_str().eq_ignore_ascii_case(extension))
+            })
+    }
+
+    /// Book bytes go out only on the reader's `OK` to their `SEND_BOOK`; an `ERROR` skips the book.
+    pub(super) fn send_ok(
+        self,
+        now: Millis,
+        frame: &Frame,
+        book: BookIndex,
+        length: BookLength,
+    ) -> Transition {
+        self.answer::<Empty>(frame, |session, answer| match answer {
+            Answer::Ok(Empty {}) => Transition::idle(session)
+                .push(Output::Trace(ProtocolTrace::BookBytesRequested {
+                    book,
+                    length,
+                }))
+                .push(Output::Stream { book, length })
+                .enter(Phase::Streaming),
+            Answer::Error(error) => session.decide(
+                Fate::Refused {
+                    message: (&error.message).into(),
+                },
+                now,
+            ),
+        })
+    }
+
+    pub(super) fn streamed(self, now: Millis) -> Transition {
+        self.decide(Fate::Delivered, now)
+    }
+
+    fn decide(self, fate: Fate, now: Millis) -> Transition {
+        let book = BookIndex::of(self.fates.len());
+        Transition::idle(Self {
+            fates: self.fates.iter().cloned().chain([fate.clone()]).collect(),
+            ..self
+        })
+        .push(Output::Outcome(BookOutcome { book, fate }))
+        .and(|session| session.next_book(now))
+    }
+
+    /// The eject is built only from the barrier's reply, so it can never share a write with book bytes.
+    pub(super) fn free_space(self, now: Millis, frame: &Frame) -> Transition {
+        self.answer::<FreeSpaceReply>(frame, |session, answer| {
+            Transition::idle(session)
+                .send(&Request::Eject(Eject::after(FreeSpaceBarrier::answered(
+                    &answer,
+                ))))
+                .enter(Phase::AwaitingEjectReply {
+                    deadline: now.after(REPLY_DEADLINE),
+                })
+        })
+    }
+}

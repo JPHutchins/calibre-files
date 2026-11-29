@@ -59,6 +59,10 @@ pub struct FreeSpaceReply {
     free_space_on_device: u64,
 }
 
+/// Proof that the reader answered a `FREE_SPACE` sent after the last book's bytes.
+#[derive(Debug)]
+pub(crate) struct FreeSpaceBarrier(());
+
 /// The payload of an `ERROR` reply.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorReply {
@@ -68,6 +72,18 @@ pub struct ErrorReply {
 /// An empty JSON object, the payload of most `OK` replies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Empty {}
+
+impl FreeSpaceBarrier {
+    pub(crate) fn answered(_reply: &super::Answer<FreeSpaceReply>) -> Self {
+        Self(())
+    }
+}
+
+impl PasswordHash {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl core::fmt::Debug for PasswordHash {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

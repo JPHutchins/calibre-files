@@ -5,6 +5,7 @@ mod keyed;
 mod metadata;
 mod opcode;
 mod replies;
+mod requests;
 
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Serialize, Serializer};
@@ -20,6 +21,10 @@ pub use replies::{
     DeviceInfo, DeviceInformationReply, Empty, ErrorReply, FreeSpaceReply, InitializationInfoReply,
     PasswordHash,
 };
+pub use requests::{CALIBRE_VERSION, CalibreVersion, Challenge, OutgoingBook};
+
+pub(crate) use replies::FreeSpaceBarrier;
+pub(crate) use requests::{Eject, Request};
 
 /// A decoded peer message, and the names of the fields it carried that no type here knows.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +138,15 @@ fn decode_payload<T: DeserializeOwned>(frame: &Frame) -> Result<Decoded<T>, Deco
         .and_then(|(_, message): (u8, T)| deserializer.end().map(|()| message))
         .map(|message| Decoded { message, ignored })
         .map_err(|error| DecodeError::Payload(JsonFault::from(&error)))
+}
+
+impl<T> Answer<T> {
+    pub(crate) fn opcode(&self) -> Opcode {
+        match self {
+            Self::Ok(_) => Opcode::Ok,
+            Self::Error(_) => Opcode::Error,
+        }
+    }
 }
 
 impl<T> Decoded<T> {

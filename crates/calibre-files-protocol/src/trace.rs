@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+use serde::Serialize;
+
+use crate::{BookIndex, BookLength, FieldName, Opcode};
+
+/// What the session observed, for the executor to forward to `tracing`. Frames appear as opcode
+/// and length only: never book bytes, the password, the challenge or the hash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum ProtocolTrace {
+    FrameSent {
+        opcode: Opcode,
+        length: usize,
+    },
+    FrameReceived {
+        opcode: u8,
+        length: u32,
+    },
+    UnknownFields {
+        opcode: u8,
+        names: Box<[FieldName]>,
+        count: u32,
+    },
+    PhaseChanged {
+        from: Phase,
+        to: Phase,
+    },
+    BookBytesRequested {
+        book: BookIndex,
+        length: BookLength,
+    },
+    ExtensionNotAccepted {
+        book: BookIndex,
+    },
+    PasswordVerified,
+    ClientNoop,
+}
+
+/// The session's phases, as traces name them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub enum Phase {
+    AwaitingInitializationInfo,
+    AwaitingDeviceInformation,
+    Confirming,
+    Draining,
+    AwaitingSendOk,
+    Streaming,
+    AwaitingFreeSpace,
+    AwaitingEjectReply,
+    Ended,
+}

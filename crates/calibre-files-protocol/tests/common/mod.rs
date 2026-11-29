@@ -6,6 +6,7 @@
 #![allow(dead_code, clippy::unwrap_used)]
 
 pub mod calibre;
+pub mod driver;
 
 use std::path::Path;
 
