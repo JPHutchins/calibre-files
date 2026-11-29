@@ -15,7 +15,9 @@ use calibre_files_protocol::{
     decode_unprompted,
 };
 use common::calibre::{AnyRequest, BookCountReply, BookIdReply, KeptMetadata, answer};
-use common::{AnswerKind, Event, frame, minified, sessions, strict};
+use common::{
+    AnswerKind, Event, MASK, Sender, Server, frame, minified, python_default, sessions, strict,
+};
 use rstest::rstest;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -72,4 +74,26 @@ fn every_recorded_frame_decodes_strictly_and_round_trips(
         .iter()
         .flat_map(common::Session::events)
         .for_each(replay);
+}
+
+/// Real calibre writes its requests with Python's default separators; the oracle re-encodes
+/// a frame compactly when it masks it, as it does every frame it or the reader sends.
+#[rstest]
+fn every_recorded_frame_length_is_its_payload_length(
+    #[files("../../oracle/fixtures/**/*.json")] path: PathBuf,
+) {
+    sessions(&path)
+        .iter()
+        .flat_map(common::Session::frames)
+        .for_each(|frame| {
+            let payload = match frame.sender {
+                Sender::Server(Server::Calibre) if !frame.message.get().contains(MASK) => {
+                    python_default(&frame.message)
+                }
+                Sender::Server(Server::Calibre | Server::Oracle) | Sender::Reader => {
+                    minified(&frame.message)
+                }
+            };
+            assert_eq!(usize::try_from(frame.length).unwrap(), payload.len());
+        });
 }

@@ -15,6 +15,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
+/// What the oracle writes in place of a value that differs between recordings.
+pub const MASK: &str = "<masked>";
 pub const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../oracle/fixtures");
 
 /// What tests and CI require of every decoded message: no field this crate doesn't know.
@@ -36,10 +38,42 @@ pub fn frame(body: &[u8]) -> Frame {
 
 /// The fixture's JSON for one message, re-serialized compactly by `serde_json`.
 pub fn minified(raw: &RawValue) -> Vec<u8> {
+    transcoded(raw, serde_json::ser::CompactFormatter)
+}
+
+/// The JSON as Python's `json.dumps` writes it by default, with `", "` and `": "` separators.
+pub fn python_default(raw: &RawValue) -> Vec<u8> {
+    struct PythonDefault;
+    impl serde_json::ser::Formatter for PythonDefault {
+        fn begin_array_value<W: ?Sized + std::io::Write>(
+            &mut self,
+            writer: &mut W,
+            first: bool,
+        ) -> std::io::Result<()> {
+            writer.write_all(if first { b"" } else { b", " })
+        }
+        fn begin_object_key<W: ?Sized + std::io::Write>(
+            &mut self,
+            writer: &mut W,
+            first: bool,
+        ) -> std::io::Result<()> {
+            writer.write_all(if first { b"" } else { b", " })
+        }
+        fn begin_object_value<W: ?Sized + std::io::Write>(
+            &mut self,
+            writer: &mut W,
+        ) -> std::io::Result<()> {
+            writer.write_all(b": ")
+        }
+    }
+    transcoded(raw, PythonDefault)
+}
+
+fn transcoded(raw: &RawValue, formatter: impl serde_json::ser::Formatter) -> Vec<u8> {
     let mut output = Vec::new();
     serde_transcode::transcode(
         &mut serde_json::Deserializer::from_str(raw.get()),
-        &mut serde_json::Serializer::new(&mut output),
+        &mut serde_json::Serializer::with_formatter(&mut output, formatter),
     )
     .unwrap();
     output
@@ -79,6 +113,18 @@ pub enum Variant {
 pub enum Direction {
     ServerToClient,
     ClientToServer,
+}
+
+pub struct RecordedFrame {
+    pub length: u64,
+    pub message: Box<RawValue>,
+    pub sender: Sender,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sender {
+    Server(Server),
+    Reader,
 }
 
 /// One recorded event, by its `kind`.
@@ -180,14 +226,30 @@ struct MessageEvent {
     _kind: String,
     #[serde(rename = "t_ms")]
     _t_ms: f64,
-    #[serde(rename = "length")]
-    _length: u64,
+    length: u64,
     message: Box<RawValue>,
 }
 
 impl Session {
     pub fn events(&self) -> impl Iterator<Item = Event> + '_ {
         self.events.iter().map(|raw| event(raw))
+    }
+
+    /// Each recorded frame's payload, the length the recording gives it, and who sent it.
+    pub fn frames(&self) -> impl Iterator<Item = RecordedFrame> + '_ {
+        self.events.iter().filter_map(|raw| {
+            let sender = match serde_json::from_str::<Head>(raw.get()).unwrap().kind {
+                Kind::Request => Sender::Server(self.server),
+                Kind::ClientNoop | Kind::Answer(_) => Sender::Reader,
+                Kind::Chunk | Kind::Raw | Kind::Close => return None,
+            };
+            let event = serde_json::from_str::<MessageEvent>(raw.get()).unwrap();
+            Some(RecordedFrame {
+                length: event.length,
+                message: event.message,
+                sender,
+            })
+        })
     }
 }
 

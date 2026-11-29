@@ -14,16 +14,15 @@ use std::path::Path;
 
 use calibre_files_protocol::{
     Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation, EndReason,
-    HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, Series,
-    SeriesIndex, Timestamp, WireMetadata, WireText,
+    HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, ProtocolTrace,
+    Series, SeriesIndex, Timestamp, WireMetadata, WireText,
 };
 use common::calibre::{AnyRequest, BookMetadata, Field, SendBookArgs};
 use common::driver::{Run, sent};
-use common::{Event, FIXTURES, ProbeFile, frame, minified, read};
+use common::{AnswerKind, Event, FIXTURES, MASK, ProbeFile, frame, minified, read};
 use rstest::rstest;
 use serde_json::value::RawValue;
 
-const MASKED: &str = "<masked>";
 const PASSWORD: &str = "oracle-password";
 const CHALLENGE: &str = "1234567890";
 
@@ -50,6 +49,14 @@ fn recorded(probe: &ProbeFile) -> Recorded {
                     request => ([owed, vec![request.opcode()]].concat(), replies, send_books),
                 }
             }
+            Event::Chunk
+            | Event::Raw { .. }
+            | Event::Close
+            | Event::ClientNoop { .. }
+            | Event::Answer {
+                kind: AnswerKind::StaleReply,
+                ..
+            } => (owed, replies, send_books),
             Event::Answer { message, .. } => match owed.split_first() {
                 Some((&opcode, rest)) => (
                     rest.to_vec(),
@@ -58,9 +65,6 @@ fn recorded(probe: &ProbeFile) -> Recorded {
                 ),
                 None => (owed, replies, send_books),
             },
-            Event::Chunk | Event::Raw { .. } | Event::Close | Event::ClientNoop { .. } => {
-                (owed, replies, send_books)
-            }
         },
     );
     Recorded {
@@ -137,7 +141,7 @@ fn reply(recorded: &Recorded, opcode: Opcode, nth: usize) -> Option<String> {
             let body = String::from_utf8(minified(message)).unwrap();
             match &recorded.password_hash {
                 Some(hash) => body.replace(
-                    &format!(r#""passwordHash":"{MASKED}""#),
+                    &format!(r#""passwordHash":"{MASK}""#),
                     &format!(r#""passwordHash":"{hash}""#),
                 ),
                 None => body,
@@ -186,7 +190,7 @@ fn drive(run: Run, recorded: &Recorded, now: u64) -> Run {
 
 fn masked(args: &SendBookArgs) -> SendBookArgs {
     let mask = |field: &Field<String>| match field {
-        Field::Value(value) if !value.is_empty() => Field::Value(MASKED.to_owned()),
+        Field::Value(value) if !value.is_empty() => Field::Value(MASK.to_owned()),
         other => other.clone(),
     };
     SendBookArgs {
@@ -236,7 +240,10 @@ fn the_session_follows_its_rules_against_recorded_replies(
         "handshake_late",
         "eject_with_book",
         "refusal_metadata_new",
-        "search_title_and_authors_only"
+        "search_title_and_authors_only",
+        "push_one_book",
+        "push_two_books",
+        "stale_reply_on_reconnect"
     )]
     probe: &str,
 ) {
@@ -284,19 +291,60 @@ fn the_session_follows_its_rules_against_recorded_replies(
         .for_each(|(ours, recorded)| assert_eq!(masked(&ours), *recorded));
 }
 
-#[test]
-fn the_barrier_probe_replays_to_completion_on_both_variants() {
-    for variant in ["stable", "master_plugin"] {
-        let file: ProbeFile = read(
-            &Path::new(FIXTURES)
-                .join("probes")
-                .join(variant)
-                .join("free_space_with_book.json"),
-        );
-        let recorded = recorded(&file);
-        let run = drive(Run::start(plan(&recorded)), &recorded, 10);
-        assert_eq!(run.end().unwrap().reason, EndReason::Completed);
-    }
+#[rstest]
+fn the_push_probes_replay_to_completion(
+    #[values("stable", "master_plugin")] variant: &str,
+    #[values("free_space_with_book", "push_one_book", "push_two_books")] probe: &str,
+) {
+    let file: ProbeFile = read(
+        &Path::new(FIXTURES)
+            .join("probes")
+            .join(variant)
+            .join(format!("{probe}.json")),
+    );
+    let recorded = recorded(&file);
+    let run = drive(Run::start(plan(&recorded)), &recorded, 10);
+    assert_eq!(run.end().unwrap().reason, EndReason::Completed);
+    assert_eq!(
+        opcodes(&run)
+            .iter()
+            .filter(|&&opcode| opcode == Opcode::SendBook)
+            .count(),
+        recorded.send_books.len()
+    );
+}
+
+#[rstest]
+fn the_reply_owed_to_a_closed_connection_is_set_aside_on_the_next(
+    #[values("stable", "master_plugin")] variant: &str,
+) {
+    let file: ProbeFile = read(
+        &Path::new(FIXTURES)
+            .join("probes")
+            .join(variant)
+            .join("stale_reply_on_reconnect.json"),
+    );
+    let stale = file
+        .sessions
+        .get(1)
+        .unwrap()
+        .events()
+        .find_map(|event| match event {
+            Event::Answer {
+                kind: AnswerKind::StaleReply,
+                message,
+            } => Some(message),
+            _ => None,
+        })
+        .unwrap();
+    let run =
+        Run::start(plan(&recorded(&file))).reply(10, &String::from_utf8(minified(&stale)).unwrap());
+    assert!(run.end().is_none());
+    assert!(
+        run.last()
+            .contains(&Output::Trace(ProtocolTrace::StaleReplyDiscarded))
+    );
+    assert_eq!(opcodes(&run), [Opcode::GetInitializationInfo]);
 }
 
 #[test]
