@@ -39,6 +39,15 @@ pub struct ReaderScript {
     pub stalls_on_book: Option<Duration>,
     /// Answer `SEND_BOOK`, wait this long, then read the book, as a reader that pauses.
     pub pauses_on_book: Option<Duration>,
+    /// Read each book in pieces, waiting before each, as a slow reader.
+    pub trickles_on_book: Option<Trickle>,
+}
+
+/// A book read `piece` bytes at a time, with `gap` before each piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trickle {
+    pub piece: usize,
+    pub gap: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +119,7 @@ impl Default for ReaderScript {
             opens_with_stale_reply: false,
             stalls_on_book: None,
             pauses_on_book: None,
+            trickles_on_book: None,
         }
     }
 }
@@ -289,7 +299,15 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
                 Timer::after(pause).await;
             }
             let mut bytes = vec![0_u8; usize::try_from(book.length).unwrap_or(usize::MAX)];
-            link.read_exact(&mut bytes).await?;
+            match script.trickles_on_book {
+                Some(Trickle { piece, gap }) => {
+                    for part in bytes.chunks_mut(piece.max(1)) {
+                        Timer::after(gap).await;
+                        link.read_exact(part).await?;
+                    }
+                }
+                None => link.read_exact(&mut bytes).await?,
+            }
             Ok(Step::Book(ReceivedBook {
                 this_book: book.this_book,
                 total_books: book.total_books,

@@ -56,6 +56,38 @@ fn ten_failed_handshakes_end_the_session() {
 }
 
 #[test]
+fn nine_failed_handshakes_then_a_good_one_still_delivers() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, received) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Open),
+        }),
+        async {
+            let port = listening(&observer).await;
+            stream::iter(0..9)
+                .then(|_| async {
+                    drop(connect(port).await);
+                    until(&observer, attempt_ended).await;
+                })
+                .collect::<Vec<()>>()
+                .await;
+            session(connect(port).await, &ReaderScript::default()).await
+        },
+    ));
+    let report = report.unwrap();
+    assert_eq!(report.reason, ReportReason::Completed);
+    assert_eq!(
+        report.attempts, 9,
+        "failed attempts are counted, the good one isn't"
+    );
+    assert_eq!(received.unwrap().books.len(), 1);
+}
+
+#[test]
 fn a_reconnect_that_opens_with_a_stale_reply_is_not_an_attempt() {
     let dir = tempfile::tempdir().unwrap();
     let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);

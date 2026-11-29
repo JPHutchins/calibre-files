@@ -15,7 +15,9 @@ use calibre_files_core::{
     StartSend,
 };
 use calibre_files_protocol::Fate;
-use calibre_files_test_support::{Chunked, Ending, ReaderError, ReaderScript, Received, session};
+use calibre_files_test_support::{
+    Chunked, Ending, ReaderError, ReaderScript, Received, Trickle, session,
+};
 use common::{connect, listening, options, until, write_books};
 
 /// Far more than the loopback socket buffers hold, so a reader that stops reading blocks writes.
@@ -165,4 +167,46 @@ fn a_graceful_cancel_during_a_paused_write_lets_the_book_finish() {
     let received = received.unwrap();
     assert_eq!(received.ending, Ending::Ejected);
     assert_eq!(received.books[0].sha256, sha256);
+}
+
+/// Each gap well under the deadline, all of them together well over it: the deadline restarts as
+/// the reader takes each piece. Gaps far over the deadline show the writes really wait in them.
+/// The reader and the core share one thread, so each side keeps a margin of seconds against that
+/// thread being held up on a loaded machine.
+#[rstest::rstest]
+#[case::gaps_within_the_deadline(
+    Duration::from_millis(500),
+    ReportReason::Completed,
+    Fate::Delivered
+)]
+#[case::gaps_past_it(
+    Duration::from_secs(6),
+    ReportReason::WriteTimedOut,
+    Fate::PossiblyPartial
+)]
+fn a_reader_that_trickles_is_judged_by_each_gap_not_the_whole_book(
+    #[case] gap: Duration,
+    #[case] reason: ReportReason,
+    #[case] fate: Fate,
+) {
+    const PIECE: usize = HUGE / 8;
+    const DEADLINE: Duration = Duration::from_secs(2);
+    let (report, took, received, sha256) = huge_book(
+        &ReaderScript {
+            trickles_on_book: Some(Trickle { piece: PIECE, gap }),
+            ..ReaderScript::default()
+        },
+        DEADLINE,
+        0,
+        Duration::ZERO,
+    );
+    assert_eq!(report.reason, reason);
+    assert_eq!(fates(&report), [BookOutcome::Sent(fate)]);
+    if reason == ReportReason::Completed {
+        assert!(
+            took > Duration::from_secs(3),
+            "the whole book took {took:?}"
+        );
+        assert_eq!(received.unwrap().books[0].sha256, sha256);
+    }
 }

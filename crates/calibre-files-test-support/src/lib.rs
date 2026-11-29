@@ -12,7 +12,7 @@ mod wire;
 
 pub use hook::{Chunked, Reads};
 pub use reader::{
-    Ending, Heard, ReaderError, ReaderScript, Received, ReceivedBook, discover, session,
+    Ending, Heard, ReaderError, ReaderScript, Received, ReceivedBook, Trickle, discover, session,
 };
 pub use scenario::{
     Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,
