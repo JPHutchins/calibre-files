@@ -53,10 +53,19 @@ pub struct DeviceInfo {
     pub device_store_uuid: Option<PeerText>,
 }
 
-/// The reader's answer to `FREE_SPACE`, which serves only as a barrier: its value is never used.
+/// The reader's answer to `FREE_SPACE`, which serves only as a barrier: any number, or none, will do.
+///
+/// ```
+/// use calibre_files_protocol::FreeSpaceReply;
+///
+/// for json in [r#"{"free_space_on_device":0}"#, r#"{"free_space_on_device":-1.5}"#, "{}"] {
+///     assert!(serde_json::from_str::<FreeSpaceReply>(json).is_ok());
+/// }
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreeSpaceReply {
-    free_space_on_device: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    free_space_on_device: Option<serde_json::Number>,
 }
 
 /// Proof that the reader answered a `FREE_SPACE` sent after the last book's bytes.
