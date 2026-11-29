@@ -116,3 +116,63 @@ fn an_extension_queued_before_a_session_ends_unsent_is_refused_and_traced() {
     assert_eq!(extended, Err(ExtendError::NothingToExtend));
     assert_eq!(refusals(&traces.borrow()), [RefusedRequest::Extend]);
 }
+
+#[test]
+fn an_early_cancel_ends_the_session_before_it_tries_a_held_port() {
+    use core::net::Ipv4Addr;
+    use std::net::TcpListener;
+
+    use calibre_files_core::{BookOutcome, Cancel, CoreTrace, EventKind, SendOptions, Stopped};
+    use calibre_files_protocol::Fate;
+    use common::{TEXT_BOOK, events, write_books};
+
+    let held = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = held.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Held - Ann.txt", TEXT_BOOK)]);
+    let chunked = Chunked::new(calibre_files_core::CHUNK_BYTES);
+    let traces = chunked.traces();
+    let core = Core::with_hooks(chunked);
+    let observer = core.observe();
+    let started = core.request(StartSend {
+        books,
+        options: SendOptions {
+            port,
+            ..options(Admission::Open)
+        },
+    });
+    let cancelled = core.request(Cancel { session: SESSION });
+    let extended = core.request(ExtendTimeout {
+        session: SESSION,
+        by: Milliseconds(1_000),
+    });
+    let (report, ((stopped, extended), seen)) = async_io::block_on(future::zip(
+        started,
+        future::zip(future::zip(cancelled, extended), events(&observer)),
+    ));
+    let report = report.unwrap();
+    assert_eq!(report.reason, ReportReason::Cancelled);
+    assert!(
+        report
+            .books
+            .iter()
+            .all(|book| book.outcome == BookOutcome::Sent(Fate::NotSent)),
+        "{report:?}"
+    );
+    assert!(
+        traces
+            .borrow()
+            .contains(&Trace::Core(CoreTrace::CancelReceived)),
+        "the Cancel was taken as the books were prepared"
+    );
+    assert_eq!(stopped, Ok(Stopped::Cancelled));
+    assert_eq!(extended, Err(ExtendError::NothingToExtend));
+    assert_eq!(refusals(&traces.borrow()), [RefusedRequest::Extend]);
+    assert!(
+        !seen
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Listening { .. })),
+        "{seen:?}"
+    );
+    drop(held);
+}
