@@ -61,6 +61,7 @@
         CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
       };
       python = pkgs.python315;
+      oracle = pkgs.callPackage ./nix/oracle.nix { inherit python; };
       devShell = pkgs.mkShell {
         packages = [
           rustProxies
@@ -87,7 +88,10 @@
       };
     in
     {
-      devShells.${system}.default = devShell;
+      devShells.${system} = {
+        default = devShell;
+        oracle = oracle.shell;
+      };
 
       checks.${system} = {
         inherit default;
@@ -97,10 +101,12 @@
       packages.${system} = {
         inherit default windows;
         inherit (pkgs) calibre;
+        inherit (oracle) koreader-stable koreader-master-plugin;
         calibre-tables = calibreTables;
         nixcache-prepare = pkgs.callPackage ./nix/nixcache.nix { };
         nixcache-roots = pkgs.linkFarm "nixcache-roots" {
           dev-shell = devShell.inputDerivation;
+          oracle-shell = oracle.shell.inputDerivation;
           calibre-tables = calibreTables;
           inherit default windows;
           default-deps = default.cargoArtifacts;
