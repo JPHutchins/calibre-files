@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+version = 1
+
+[[annotations]]
+path = ["uv.lock", "nightly_report/py.typed"]
+SPDX-FileCopyrightText = "2026 JP Hutchins"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["nightly_report/fixtures/deny_clean.jsonl"]
+SPDX-FileCopyrightText = "2026 JP Hutchins"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["nightly_report/fixtures/deny_vulnerability.jsonl"]
+SPDX-FileCopyrightText = "RustSec Advisory Database contributors"
+SPDX-License-Identifier = "CC0-1.0"

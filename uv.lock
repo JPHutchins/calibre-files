@@ -78,6 +78,29 @@ wheels = [
 ]
 
 [[package]]
+name = "calibre-files-nightly-report"
+version = "0.0.0"
+source = { editable = "nightly-report" }
+dependencies = [
+    { name = "cyclopts" },
+    { name = "msgspec" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.5.2" },
+    { name = "msgspec", specifier = ">=0.23.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "camas", specifier = "==0.1.31" },
+    { name = "mypy" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "ruff", specifier = ">=0.17.4" },
+]
+
+[[package]]
 name = "calibre-files-oracle"
 version = "0.0.0"
 source = { editable = "oracle" }
@@ -107,6 +130,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "calibre-files-nightly-report" },
     { name = "calibre-files-oracle" },
     { name = "camas", extra = ["mcp"] },
     { name = "mypy" },
@@ -117,6 +141,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "calibre-files-nightly-report", editable = "nightly-report" },
     { name = "calibre-files-oracle", editable = "oracle" },
     { name = "camas", extras = ["mcp"], specifier = "==0.1.31" },
     { name = "mypy" },

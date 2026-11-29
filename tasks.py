@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from camas import Claude, Config, Pipe, Project, Task
+from nightly_report import layout
 
 if "CALIBRE_FILES_DEV_SHELL" not in os.environ and not any(
 	arg.startswith("--github-matrix") for arg in sys.argv
@@ -51,13 +52,25 @@ parity_fixtures = Task(
 	mutates=True,
 	help="regenerate the naming parity fixtures with the pinned calibre",
 )
+ADVISORIES = "uv run python -m nightly_report advisories --out {out} -- cargo deny {manifest}--format json check advisories"
+advisories_root = Task(ADVISORIES.format(out=layout.job("advisories_root"), manifest=""), mutates=True)
+advisories_fuzz = Task(
+	ADVISORIES.format(
+		out=layout.job("advisories_fuzz"),
+		manifest=f"--manifest-path {Path(__file__).parent / 'fuzz' / 'Cargo.toml'} ",
+	),
+	mutates=True,
+)
+advisories = advisories_root | advisories_fuzz
+nightly_jobs = advisories
 fuzz = Project("fuzz")
 oracle = Project("oracle")
+nightly_report = Project("nightly-report")
 workspace_fix = fmt | nix_fmt | tasks_fix
 workspace_check = fmt_check | nix_fmt_check | clippy | test | deny | reuse | tasks_check
-fix = workspace_fix | fuzz | oracle
-check = workspace_check | fuzz | oracle
-ci = workspace_check | build_windows | flake | fuzz | oracle
-all = (workspace_fix + workspace_check) | fuzz | oracle
+fix = workspace_fix | fuzz | oracle | nightly_report
+check = workspace_check | fuzz | oracle | nightly_report
+ci = workspace_check | build_windows | flake | fuzz | oracle | nightly_report
+all = (workspace_fix + workspace_check) | fuzz | oracle | nightly_report
 
 _ = Config(default_task=all, github_task=ci, agent=Claude(fix=fix, check=check))
