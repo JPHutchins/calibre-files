@@ -209,7 +209,7 @@
     {
      "kind": "request",
      "t_ms": 101.37413800111972,
-     "length": 159,
+     "length": 131,
      "message": [
       1,
       {
@@ -245,7 +245,7 @@
     {
      "kind": "request",
      "t_ms": 154.2766920010763,
-     "length": 435,
+     "length": 390,
      "message": [
       8,
       {

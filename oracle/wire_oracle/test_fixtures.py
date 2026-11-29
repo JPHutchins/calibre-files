@@ -31,7 +31,7 @@ def test_session_decodes(path: Path) -> None:
 
 @pytest.mark.parametrize("path", PROBES, ids=lambda path: str(path.relative_to(FIXTURES)))
 def test_probe_decodes(path: Path) -> None:
-	assert load_probe(path).sessions
+	assert load_probe(path).probe == path.stem
 
 
 @pytest.mark.parametrize("path", DISCOVERIES, ids=lambda path: str(path.relative_to(FIXTURES)))

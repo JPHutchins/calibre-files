@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 	from pathlib import Path
 
 	from wire_oracle.books import BookSpec
-	from wire_oracle.observe import Probe
 
 NEW_CALIBRE: Final = (9, 17, 0)
 OLD_CALIBRE: Final = (4, 17, 0)
@@ -458,27 +457,3 @@ async def search_title_and_authors_only(name: str, variant: Variant, workdir: Pa
 			Check(name="found_by_author", expected=True, observed=hits(observed.run, AUTHOR_QUERY)),
 		),
 	)
-
-
-PROBES: Final[frozendict[str, Probe]] = frozendict(
-	(
-		("minimal", minimal),
-		("eject_with_book", eject_with_book),
-		("skip_set_device_info", skip_set_device_info),
-		("free_space_with_book", free_space_with_book),
-		("next_book_with_bytes", next_book_with_bytes),
-		("books_on_device", books_on_device),
-		("no_send_ok_paced", partial(no_send_ok, bytes_with_send_book=False)),
-		("no_send_ok_bytes_with_send_book", partial(no_send_ok, bytes_with_send_book=True)),
-		("refusal_lpath_new", partial(refusal_lpath, calibre_version=NEW_CALIBRE)),
-		("refusal_lpath_old", partial(refusal_lpath, calibre_version=OLD_CALIBRE)),
-		("refusal_metadata_new", partial(refusal_metadata, calibre_version=NEW_CALIBRE)),
-		("refusal_metadata_old", partial(refusal_metadata, calibre_version=OLD_CALIBRE)),
-		("handshake_late", partial(handshake_window, delay_s=1.5)),
-		("handshake_in_time", partial(handshake_window, delay_s=0.3)),
-		("password_accepted", partial(password, reject=False)),
-		("password_rejected", partial(password, reject=True)),
-		*((f"search_without_{field.value}", partial(search_without, dropped=field)) for field in KeptField),
-		("search_title_and_authors_only", search_title_and_authors_only),
-	)
-)

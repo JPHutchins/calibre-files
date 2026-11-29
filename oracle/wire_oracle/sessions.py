@@ -61,6 +61,13 @@ class DriveResult(Model, frozen=True):
 	locations: tuple[Location, ...]
 
 
+class Calibre(NamedTuple):
+	"""calibre's own wireless driver, run headless by `drive.py`."""
+
+
+type ServerUnderTest = Calibre
+
+
 class Recorded(NamedTuple):
 	session: Session
 	run: KoreaderRun
@@ -68,8 +75,15 @@ class Recorded(NamedTuple):
 
 
 def calibre_env(workdir: Path) -> frozendict[str, str]:
+	"""Calibre's environment, with every per-user directory in `workdir` so nothing of the user's is read."""
 	return frozendict(
-		os.environ, CALIBRE_CONFIG_DIRECTORY=str(workdir / "calibre-config"), QT_QPA_PLATFORM="offscreen"
+		os.environ,
+		CALIBRE_CONFIG_DIRECTORY=str(workdir / "calibre-config"),
+		HOME=str(workdir / "calibre-home"),
+		XDG_CONFIG_HOME=str(workdir / "calibre-home" / ".config"),
+		XDG_CACHE_HOME=str(workdir / "calibre-home" / ".cache"),
+		XDG_DATA_HOME=str(workdir / "calibre-home" / ".local" / "share"),
+		QT_QPA_PLATFORM="offscreen",
 	)
 
 
@@ -176,9 +190,24 @@ async def drive_result(
 	return msgspec.json.decode((workdir / "drive-result.json").read_bytes(), type=DriveResult)
 
 
-async def record(spec: SessionSpec, variant: Variant, workdir: Path) -> Recorded:
-	"""Start calibre's driver, wait until it listens, then let KOReader connect through the proxy."""
-	async with running_drive(spec, workdir) as drive:
+@asynccontextmanager
+async def serving(server: ServerUnderTest, spec: SessionSpec, workdir: Path) -> AsyncIterator[Drive]:
+	"""The server under test, listening for one session."""
+	match server:
+		case Calibre():
+			async with running_drive(spec, workdir) as drive:
+				yield drive
+
+
+def server_name(server: ServerUnderTest) -> str:
+	match server:
+		case Calibre():
+			return CALIBRE_SERVER
+
+
+async def record(server: ServerUnderTest, spec: SessionSpec, variant: Variant, workdir: Path) -> Recorded:
+	"""Start the server, wait until it listens, then let KOReader connect through the proxy."""
+	async with serving(server, spec, workdir) as drive:
 		async with recording_proxy(drive.port) as proxy:
 			run = await run_koreader(
 				KoreaderConfig(variant, proxy.port, password=spec.password), workdir / "koreader"
@@ -188,7 +217,7 @@ async def record(spec: SessionSpec, variant: Variant, workdir: Path) -> Recorded
 		mask_session(
 			Session(
 				name=spec.name,
-				server=CALIBRE_SERVER,
+				server=server_name(server),
 				koreader_version=koreader_version(variant),
 				koreader_variant=variant,
 				events=tuple(proxy.connections[0]),
@@ -255,7 +284,7 @@ class Judged(NamedTuple):
 async def execute(name: str, variant: Variant) -> Judged:
 	"""Record in a temporary directory, judging the reader's files before the directory goes."""
 	with tempfile.TemporaryDirectory(prefix="oracle-session-") as workdir:
-		recorded = await record(SESSIONS[name], variant, Path(workdir))
+		recorded = await record(Calibre(), SESSIONS[name], variant, Path(workdir))
 		return Judged(recorded.session, checks(recorded))
 
 

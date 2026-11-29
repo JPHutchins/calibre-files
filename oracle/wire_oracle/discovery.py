@@ -23,9 +23,8 @@ from wire_oracle.messages.metadata import Model
 from wire_oracle.observe import Check
 from wire_oracle.proxy import recording_proxy
 from wire_oracle.sessions import SessionSpec, running_drive
+from wire_oracle.udp import KOREADER_PORT, Datagrams, announce, broadcast_listener, endpoint
 
-BROADCAST_PORTS: Final = (54982, 48123, 39001, 44044, 59678)
-KOREADER_PORT: Final = 8134
 ANNOUNCEMENT: Final = re.compile(
 	r"calibre wireless device client \(on (?P<host>.*)\);(?P<content>\d*),(?P<wireless>\d+)"
 )
@@ -49,14 +48,6 @@ class Discovery(Model, frozen=True):
 	session: Session
 
 
-class Datagrams(asyncio.DatagramProtocol):
-	def __init__(self) -> None:
-		self.queue: asyncio.Queue[tuple[bytes, tuple[str, int]]] = asyncio.Queue()
-
-	def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-		self.queue.put_nowait((data, addr))
-
-
 def announcement(text: str) -> Announcement:
 	"""Parse it the way KOReader's `find_calibre_server` does.
 
@@ -75,14 +66,6 @@ def announcement(text: str) -> Announcement:
 			)
 
 
-def relayed(original: Announcement, proxy_port: int) -> bytes:
-	return f"calibre wireless device client (on {original.host});{original.content_server_port},{proxy_port}".encode()
-
-
-async def endpoint(host: str, port: int) -> tuple[asyncio.DatagramTransport, Datagrams]:
-	return await asyncio.get_running_loop().create_datagram_endpoint(Datagrams, local_addr=(host, port))
-
-
 async def relay(
 	listener: Datagrams, calibre_port: int, proxy_port: int
 ) -> tuple[bytes, tuple[str, int], Announcement]:
@@ -95,8 +78,11 @@ async def relay(
 	try:
 		forward.sendto(hello, ("127.0.0.1", calibre_port))
 		reply, _ = await asyncio.wait_for(answers.queue.get(), REPLY_TIMEOUT_S)
-		forward.sendto(relayed(announcement(reply.decode()), proxy_port), ("127.0.0.1", source[1]))
-		return hello, source, announcement(reply.decode())
+		original = announcement(reply.decode())
+		forward.sendto(
+			announce(original.host, original.content_server_port, proxy_port), ("127.0.0.1", source[1])
+		)
+		return hello, source, original
 	finally:
 		forward.close()
 
@@ -115,22 +101,21 @@ def broadcast_port(banner: tuple[bytes, ...]) -> int:
 
 
 async def record(variant: Variant, workdir: Path) -> tuple[Discovery, tuple[Check, ...]]:
-	listener_transport, listener = await endpoint("0.0.0.0", BROADCAST_PORTS[0])
-	try:
-		async with running_drive(SessionSpec("discovery", (PLAIN,)), workdir) as drive:
-			calibre_broadcast_port = broadcast_port(drive.banner)
-			async with recording_proxy(drive.port) as proxy:
-				relaying = asyncio.create_task(relay(listener, calibre_broadcast_port, proxy.port))
-				try:
-					run = await run_koreader(KoreaderConfig(variant, 0, discover=True), workdir / "koreader")
-					hello, source, announced = await relaying
-				finally:
-					relaying.cancel()
-			if not proxy.connections:
-				raise RuntimeError("KOReader never connected through the proxy")
-			await drive.finished
-	finally:
-		listener_transport.close()
+	async with (
+		broadcast_listener() as listener,
+		running_drive(SessionSpec("discovery", (PLAIN,)), workdir) as drive,
+	):
+		calibre_broadcast_port = broadcast_port(drive.banner)
+		async with recording_proxy(drive.port) as proxy:
+			relaying = asyncio.create_task(relay(listener, calibre_broadcast_port, proxy.port))
+			try:
+				run = await run_koreader(KoreaderConfig(variant, 0, discover=True), workdir / "koreader")
+				hello, source, announced = await relaying
+			finally:
+				relaying.cancel()
+		if not proxy.connections:
+			raise RuntimeError("KOReader never connected through the proxy")
+		await drive.finished
 	return (
 		Discovery(
 			koreader_hello=hello.decode(),

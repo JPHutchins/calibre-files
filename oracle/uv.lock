@@ -60,24 +60,28 @@ wheels = [
 name = "calibre-files-oracle"
 version = "0.0.0"
 source = { editable = "." }
+dependencies = [
+    { name = "cyclopts" },
+    { name = "msgspec" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "camas" },
-    { name = "cyclopts" },
-    { name = "msgspec" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "cyclopts", specifier = ">=5.5.2" },
+    { name = "msgspec", specifier = ">=0.23.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "camas", specifier = "==0.1.31" },
-    { name = "cyclopts", specifier = ">=5.5.2" },
-    { name = "msgspec", specifier = ">=0.23.0" },
     { name = "mypy" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.4" },

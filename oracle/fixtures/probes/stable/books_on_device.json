@@ -222,7 +222,7 @@
     {
      "kind": "request",
      "t_ms": 101.27033999924606,
-     "length": 159,
+     "length": 131,
      "message": [
       1,
       {
@@ -258,7 +258,7 @@
     {
      "kind": "request",
      "t_ms": 153.90451699931873,
-     "length": 435,
+     "length": 390,
      "message": [
       8,
       {
@@ -488,7 +488,7 @@
     {
      "kind": "device_information_answer",
      "t_ms": 100.54363000017474,
-     "length": 166,
+     "length": 138,
      "message": [
       0,
       {
@@ -510,7 +510,7 @@
     {
      "kind": "request",
      "t_ms": 100.85412599983101,
-     "length": 159,
+     "length": 131,
      "message": [
       1,
       {
@@ -546,7 +546,7 @@
     {
      "kind": "request",
      "t_ms": 154.4882559992402,
-     "length": 523,
+     "length": 478,
      "message": [
       8,
       {

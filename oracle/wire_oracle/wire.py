@@ -23,6 +23,7 @@ from wire_oracle.fixture import (
 	InitializationInfoAnswered,
 	Raw,
 	Requested,
+	StaleReplySent,
 )
 from wire_oracle.frames import Split, split
 from wire_oracle.messages.metadata import KeptMetadata
@@ -35,6 +36,7 @@ from wire_oracle.messages.replies import (
 	FreeSpaceReply,
 	InitializationInfoReply,
 	Ok,
+	UnowedFrame,
 )
 from wire_oracle.messages.requests import (
 	DisplayMessage,
@@ -249,11 +251,13 @@ def take_answer(wire: Wire, t_ms: float) -> tuple[Wire, AnyEvent] | None:
 
 
 def answer_or_noop(wire: Wire, t_ms: float, found: Split) -> tuple[Wire, AnyEvent]:
-	"""A frame KOReader sends while it owes nothing is its own parting NOOP."""
+	"""A frame KOReader sends while it owes nothing is its parting NOOP, or a stale reply opening a reconnection."""
 	if not wire.owed:
-		return wire, ClientNoopSent(
-			t_ms=t_ms, length=found.length, message=msgspec.json.decode(found.body, type=ClientNoop)
-		)
+		match msgspec.json.decode(found.body, type=UnowedFrame):
+			case ClientNoop() as noop:
+				return wire, ClientNoopSent(t_ms=t_ms, length=found.length, message=noop)
+			case stale:
+				return wire, StaleReplySent(t_ms=t_ms, length=found.length, message=stale)
 	return answered(wire._replace(owed=wire.owed[1:]), decode_answer(wire.owed[0], t_ms, found))
 
 

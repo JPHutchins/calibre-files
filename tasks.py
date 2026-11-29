@@ -47,11 +47,12 @@ parity_fixtures = Task(
 	help="regenerate the naming parity fixtures with the pinned calibre",
 )
 fuzz = Project("fuzz")
+oracle = Project("oracle")
 workspace_fix = fmt | nix_fmt | tasks_fix
 workspace_check = fmt_check | nix_fmt_check | clippy | test | deny | reuse | tasks_check
-fix = workspace_fix | fuzz
-check = workspace_check | fuzz
-ci = workspace_check | build_windows | flake | fuzz
-all = (workspace_fix + workspace_check) | fuzz
+fix = workspace_fix | fuzz | oracle
+check = workspace_check | fuzz | oracle
+ci = workspace_check | build_windows | flake | fuzz | oracle
+all = (workspace_fix + workspace_check) | fuzz | oracle
 
 _ = Config(default_task=all, github_task=ci, agent=Claude(fix=fix, check=check))

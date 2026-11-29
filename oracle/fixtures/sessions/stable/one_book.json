@@ -6,14 +6,14 @@
  "events": [
   {
    "kind": "chunk",
-   "t_ms": 578.0401569991227,
+   "t_ms": 640.1803769986145,
    "direction": "server_to_client",
    "size": 837
   },
   {
    "kind": "request",
-   "t_ms": 578.0401569991227,
-   "length": 834,
+   "t_ms": 640.1803769986145,
+   "length": 721,
    "message": [
     9,
     {
@@ -100,13 +100,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 584.741087999646,
+   "t_ms": 643.0779330003134,
    "direction": "client_to_server",
    "size": 808
   },
   {
    "kind": "initialization_info_answer",
-   "t_ms": 584.741087999646,
+   "t_ms": 643.0779330003134,
    "length": 805,
    "message": [
     0,
@@ -148,27 +148,27 @@
      "deviceKind": "Linux",
      "deviceName": "KOReader (Linux)",
      "extensionPathLengths": {
-      "xps": 37,
-      "zip": 37,
-      "pdf": 37,
+      "xhtml": 37,
+      "cbz": 37,
+      "htm": 37,
       "html": 37,
-      "txt": 37,
-      "md": 37,
-      "azw": 37,
-      "chm": 37,
+      "xps": 37,
+      "pdf": 37,
+      "mobi": 37,
+      "djvu": 37,
+      "zip": 37,
       "pdb": 37,
       "docx": 37,
       "prc": 37,
       "rtf": 37,
-      "mobi": 37,
-      "epub": 37,
       "doc": 37,
-      "djv": 37,
-      "djvu": 37,
+      "epub": 37,
+      "md": 37,
+      "txt": 37,
+      "chm": 37,
       "fb2": 37,
-      "cbz": 37,
-      "htm": 37,
-      "xhtml": 37
+      "azw": 37,
+      "djv": 37
      },
      "passwordHash": "",
      "maxBookContentPacketLen": 4096,
@@ -179,13 +179,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 605.7026969992876,
+   "t_ms": 663.3705940002983,
    "direction": "server_to_client",
    "size": 8
   },
   {
    "kind": "request",
-   "t_ms": 605.7026969992876,
+   "t_ms": 663.3705940002983,
    "length": 7,
    "message": [
     3,
@@ -194,13 +194,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 635.0679819988727,
+   "t_ms": 692.6383059981163,
    "direction": "client_to_server",
    "size": 110
   },
   {
    "kind": "device_information_answer",
-   "t_ms": 635.0679819988727,
+   "t_ms": 692.6383059981163,
    "length": 107,
    "message": [
     0,
@@ -215,14 +215,14 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 636.3704769992182,
+   "t_ms": 694.9289469994255,
    "direction": "server_to_client",
    "size": 292
   },
   {
    "kind": "request",
-   "t_ms": 636.3704769992182,
-   "length": 289,
+   "t_ms": 694.9289469994255,
+   "length": 195,
    "message": [
     1,
     {
@@ -238,13 +238,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 687.4435029985762,
+   "t_ms": 745.7177229989611,
    "direction": "client_to_server",
    "size": 7
   },
   {
    "kind": "empty_answer",
-   "t_ms": 687.4435029985762,
+   "t_ms": 745.7177229989611,
    "length": 6,
    "message": [
     0,
@@ -253,13 +253,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 692.1597279997513,
+   "t_ms": 750.8108319998428,
    "direction": "server_to_client",
    "size": 8
   },
   {
    "kind": "request",
-   "t_ms": 692.1597279997513,
+   "t_ms": 750.8108319998428,
    "length": 7,
    "message": [
     5,
@@ -268,14 +268,14 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 740.1672539999709,
+   "t_ms": 799.5935709986952,
    "direction": "client_to_server",
    "size": 42
   },
   {
    "kind": "free_space_answer",
-   "t_ms": 740.1672539999709,
-   "length": 40,
+   "t_ms": 799.5935709986952,
+   "length": 30,
    "message": [
     0,
     {
@@ -285,14 +285,14 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 743.7209359995904,
+   "t_ms": 803.3369599979778,
    "direction": "server_to_client",
    "size": 8869
   },
   {
    "kind": "request",
-   "t_ms": 743.7209359995904,
-   "length": 8865,
+   "t_ms": 803.3369599979778,
+   "length": 7953,
    "message": [
     19,
     {
@@ -855,13 +855,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 793.5349669987772,
+   "t_ms": 852.2387650009478,
    "direction": "client_to_server",
    "size": 7
   },
   {
    "kind": "empty_answer",
-   "t_ms": 793.5349669987772,
+   "t_ms": 852.2387650009478,
    "length": 6,
    "message": [
     0,
@@ -870,13 +870,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 795.5466439998418,
+   "t_ms": 855.6069920014124,
    "direction": "server_to_client",
    "size": 132
   },
   {
    "kind": "request",
-   "t_ms": 795.5466439998418,
+   "t_ms": 855.6069920014124,
    "length": 129,
    "message": [
     6,
@@ -891,13 +891,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 844.0066709990788,
+   "t_ms": 901.7377269992721,
    "direction": "client_to_server",
    "size": 51
   },
   {
    "kind": "book_count_answer",
-   "t_ms": 844.0066709990788,
+   "t_ms": 901.7377269992721,
    "length": 49,
    "message": [
     0,
@@ -910,13 +910,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 848.3510059995751,
+   "t_ms": 906.593215000612,
    "direction": "server_to_client",
    "size": 20
   },
   {
    "kind": "request",
-   "t_ms": 848.3510059995751,
+   "t_ms": 906.593215000612,
    "length": 18,
    "message": [
     12,
@@ -927,13 +927,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 851.4772159996937,
+   "t_ms": 909.811442001228,
    "direction": "server_to_client",
    "size": 9
   },
   {
    "kind": "request",
-   "t_ms": 851.4772159996937,
+   "t_ms": 909.811442001228,
    "length": 8,
    "message": [
     12,
@@ -942,13 +942,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 894.1941849989234,
+   "t_ms": 951.092573999631,
    "direction": "client_to_server",
    "size": 7
   },
   {
    "kind": "empty_answer",
-   "t_ms": 894.1941849989234,
+   "t_ms": 951.092573999631,
    "length": 6,
    "message": [
     0,
@@ -957,13 +957,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 932.2358579993306,
+   "t_ms": 993.3280599980208,
    "direction": "server_to_client",
    "size": 8
   },
   {
    "kind": "request",
-   "t_ms": 932.2358579993306,
+   "t_ms": 993.3280599980208,
    "length": 7,
    "message": [
     5,
@@ -972,14 +972,14 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 946.989066000242,
+   "t_ms": 1003.8428699990618,
    "direction": "client_to_server",
    "size": 42
   },
   {
    "kind": "free_space_answer",
-   "t_ms": 946.989066000242,
-   "length": 40,
+   "t_ms": 1003.8428699990618,
+   "length": 30,
    "message": [
     0,
     {
@@ -989,19 +989,19 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 951.7749119986547,
+   "t_ms": 1011.8439219986612,
    "direction": "server_to_client",
-   "size": 2852
+   "size": 2825
   },
   {
    "kind": "request",
-   "t_ms": 951.7749119986547,
-   "length": 2848,
+   "t_ms": 1011.8439219986612,
+   "length": 2607,
    "message": [
     8,
     {
      "lpath": "Plain Oracle Book - Ada Author (1).epub",
-     "length": 12138,
+     "length": 13138,
      "thisBook": 0,
      "totalBooks": 1,
      "willStreamBooks": true,
@@ -1012,7 +1012,7 @@
       "uuid": "<masked>",
       "lpath": "Plain Oracle Book - Ada Author (1).epub",
       "last_modified": "<masked>",
-      "size": 12138,
+      "size": 13138,
       "title": "Plain Oracle Book",
       "authors": [
        "Ada Author"
@@ -1024,7 +1024,7 @@
       "thumbnail": [
        169,
        240,
-       "/9j/4AAQSkZJRgABAQEAlgCWAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCADwAKkDASIAAhEBAxEB/8QAGgABAQEBAQEBAAAAAAAAAAAAAAUEBgEDB//EAC4QAQACAQMDAwIFBAMAAAAAAAABAgMEBRESEyEGMVEiQSMyYXGRBxQW0YGhsf/EABUBAQEAAAAAAAAAAAAAAAAAAAAC/8QAGBEBAQADAAAAAAAAAAAAAAAAAAECESH/2gAMAwEAAhEDEQA/AP3rUZL4sM3pjnJaJiOmPiZ4n/abrN7to9XOKdFmy4+iLRfHWZ8/Exx7/wC/sw7n632vad2zbbqcep7+LojmlKzFpvS96xH1c+Yx388cRx5mOWi/q7aKbXTXWz8RfT01MYbTWuTot0eeJmI8dynPnx1R8wrGyXs2K+lz/wBzpceaaTSb1iZrPvE/D7MOj3nbNw1WXTaTXYM2fDz3MdLxNq8Wms8x+kxMT+qTp/XWxZowZMmpnTafU4r59NqNREUx5sdbxSbRPPjzavvxMxaE0dIJk+odnrFptuOnrFadyeq/H08xHMc+/m1Y/e0R7yzR6u2aNVq8GbV0wRpppFsua1a0v1Um/wBM8/atbTPPHHTP2gFwQPUPq/bfTOXBTXxm/Gw5M1LY4rMTXH09XvMTM/XXiI5mefHLZb1Ds9MuTFbctNXJjmK3pOSOqJmYrxx789Vqxx782iPeQUxH0XqbbNfueXQ6fPF70x4slMkTE0zVyRea9ExM8/ktz7LAAAAAAAAAAAAAJN/TugvuO4660X7+vwVwZrcx4pWJiOnx4/Nb+f2SJ/pxsE9U9Op5th7Ez3pmejjHHHn9MOP+J+ZWdVoNzy6u2XT7t2Mc/lx9iLcTxMe8z59+f3h7n0G5ZM9rY917WK1ontxh549vETz4jx/78+A+G2+l9v2rc8u4abvd/LGWLTe/MT3Mnct44+9pmWO/oLY76amn7WaMWHHOLT0jJ4wUnJXJNafETatffnxER7eFfR6TX4MsTqdynUY4rMdHZivM+OJmf5/lvBzWq9CbJrNzz7hmx57anNPVa3dnxPVjvEx8cWw45j7ePiZh7q/Q+za7W31mqplzZ72rab5L9XmMdsftMcea3tE/9ccQ6QBE3n0ttu+2xTrYy9OPT5dLFMd+mJxZIrF6/wDMVrHPvHHjhj/wHYI1EZ66bJXJTJ3cMxkn8G/cpkm1efvN8dJnnn2+JmHTgOa0HoXZNr3HTa/RY82HUafHTFS1cs/krFvpn5ieu0zE+88T9o46UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf//Z"
+       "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"
       ],
       "author_sort_map": {
        "Ada Author": "Author, Ada"
@@ -1057,13 +1057,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1000.4182209995633,
+   "t_ms": 1056.4895870011242,
    "direction": "client_to_server",
    "size": 7
   },
   {
    "kind": "empty_answer",
-   "t_ms": 1000.4182209995633,
+   "t_ms": 1056.4895870011242,
    "length": 6,
    "message": [
     0,
@@ -1072,31 +1072,31 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1001.5704939996795,
+   "t_ms": 1057.9568690009182,
    "direction": "server_to_client",
    "size": 8192
   },
   {
    "kind": "chunk",
-   "t_ms": 1001.6547750001337,
+   "t_ms": 1058.0612829980964,
    "direction": "server_to_client",
-   "size": 3946
+   "size": 4946
   },
   {
    "kind": "raw",
-   "t_ms": 1001.6547750001337,
-   "length": 12138,
-   "sha256": "053f5124b3c455a74e925219c9f30445b09e06e34880911e5371bbeef50ba448"
+   "t_ms": 1058.0612829980964,
+   "length": 13138,
+   "sha256": "f82ec93267c7dc49c8513fcd11cbc77ef1f3cc07525de33bc89d8dcd5b240309"
   },
   {
    "kind": "chunk",
-   "t_ms": 1006.129219000286,
+   "t_ms": 1063.013471000886,
    "direction": "server_to_client",
    "size": 89
   },
   {
    "kind": "request",
-   "t_ms": 1006.129219000286,
+   "t_ms": 1063.013471000886,
    "length": 87,
    "message": [
     7,
@@ -1110,13 +1110,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1010.4352929993183,
+   "t_ms": 1067.1593109982496,
    "direction": "server_to_client",
    "size": 8
   },
   {
    "kind": "request",
-   "t_ms": 1010.4352929993183,
+   "t_ms": 1067.1593109982496,
    "length": 7,
    "message": [
     5,
@@ -1125,14 +1125,14 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1055.1247679995868,
+   "t_ms": 1114.2697879986372,
    "direction": "client_to_server",
    "size": 42
   },
   {
    "kind": "free_space_answer",
-   "t_ms": 1055.1247679995868,
-   "length": 40,
+   "t_ms": 1114.2697879986372,
+   "length": 30,
    "message": [
     0,
     {
@@ -1142,13 +1142,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1058.1587579999905,
+   "t_ms": 1119.1454369982239,
    "direction": "server_to_client",
    "size": 26
   },
   {
    "kind": "request",
-   "t_ms": 1058.1587579999905,
+   "t_ms": 1119.1454369982239,
    "length": 24,
    "message": [
     12,
@@ -1159,13 +1159,13 @@
   },
   {
    "kind": "chunk",
-   "t_ms": 1118.5335549998854,
+   "t_ms": 1180.1894870004617,
    "direction": "client_to_server",
    "size": 7
   },
   {
    "kind": "empty_answer",
-   "t_ms": 1118.5335549998854,
+   "t_ms": 1180.1894870004617,
    "length": 6,
    "message": [
     0,
@@ -1174,12 +1174,12 @@
   },
   {
    "kind": "close",
-   "t_ms": 1118.806094998945,
+   "t_ms": 1180.4718019993743,
    "direction": "server_to_client"
   },
   {
    "kind": "close",
-   "t_ms": 1176.125461999618,
+   "t_ms": 1230.4918289992202,
    "direction": "client_to_server"
   }
  ]

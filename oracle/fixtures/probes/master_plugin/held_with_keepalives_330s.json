@@ -1,0 +1,2361 @@
+{
+ "probe": "held_with_keepalives_330s",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "closed_by_koreader_while_held",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "no_activity_logged",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "keepalives_all_answered",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "book_in_inbox",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "reconnected_unprompted",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "password_hash": "",
+   "device_information": {
+    "kind": "OK"
+   },
+   "held": "connected",
+   "keepalives_answered": 66,
+   "set_calibre_device_info": {
+    "kind": "OK"
+   },
+   "send_book": [
+    {
+     "kind": "OK"
+    }
+   ],
+   "free_space": {
+    "kind": "OK"
+   },
+   "listed": [],
+   "listed_titles": [],
+   "eject": {
+    "kind": "OK"
+   }
+  }
+ ],
+ "sessions": [
+  {
+   "name": "held_with_keepalives_330s",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.07670999912079424,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.07670999912079424,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 49.15872800120269,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 49.15872800120269,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "cbz": 3,
+        "pdb": 3,
+        "docx": 4,
+        "prc": 3,
+        "rtf": 3,
+        "epub": 4,
+        "djv": 3,
+        "xps": 3,
+        "fb2": 3,
+        "doc": 3,
+        "xhtml": 5,
+        "zip": 3,
+        "pdf": 3,
+        "html": 4,
+        "chm": 3,
+        "md": 2,
+        "txt": 3,
+        "mobi": 4,
+        "htm": 3,
+        "djvu": 4,
+        "azw": 3
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 49.75530199953937,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 49.75530199953937,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 98.61622600146802,
+     "direction": "client_to_server",
+     "size": 110
+    },
+    {
+     "kind": "device_information_answer",
+     "t_ms": 98.61622600146802,
+     "length": 107,
+     "message": [
+      0,
+      {
+       "device_info": {
+        "device_name": "KOReader (Linux)"
+       },
+       "device_version": "v2026.07.1",
+       "version": "v2026.07.1"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 5103.639665001538,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 5103.639665001538,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 5133.2403990018065,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 5133.2403990018065,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 10137.518165000074,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 10137.518165000074,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 10157.588034999208,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 10157.588034999208,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 15160.789478999504,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 15160.789478999504,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 15181.602086999192,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 15181.602086999192,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 20186.42303500019,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 20186.42303500019,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 20209.0583470017,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 20209.0583470017,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 25212.789034001617,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 25212.789034001617,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 25239.11225499978,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 25239.11225499978,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 30244.243781002297,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 30244.243781002297,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 30265.570081999613,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 30265.570081999613,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 35270.825883002544,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 35270.825883002544,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 35291.9894810002,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 35291.9894810002,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 40297.27831200216,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 40297.27831200216,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 40318.78714499908,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 40318.78714499908,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 45323.69858099992,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 45323.69858099992,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 45345.23644000001,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 45345.23644000001,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50349.99529199922,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 50349.99529199922,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50369.61963000067,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 50369.61963000067,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 55375.05230700117,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 55375.05230700117,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 55394.44352500141,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 55394.44352500141,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 60398.5627990005,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 60398.5627990005,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 60420.532068001194,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 60420.532068001194,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 65426.80634499993,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 65426.80634499993,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 65445.91357399986,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 65445.91357399986,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 70448.67227199938,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 70448.67227199938,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 70471.79273499933,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 70471.79273499933,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 75476.94880999916,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 75476.94880999916,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 75495.83426599929,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 75495.83426599929,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 80498.2458600025,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 80498.2458600025,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 80518.86189300058,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 80518.86189300058,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 85524.19144300075,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 85524.19144300075,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 85542.84120400189,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 85542.84120400189,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 90544.7239890018,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 90544.7239890018,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 90569.25944600152,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 90569.25944600152,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 95572.16566599891,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 95572.16566599891,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 95596.88096199898,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 95596.88096199898,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 100602.60813499917,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 100602.60813499917,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 100622.5365829996,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 100622.5365829996,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 105624.1936990009,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 105624.1936990009,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 105647.12562500063,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 105647.12562500063,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 110652.07610600191,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 110652.07610600191,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 110672.86090199923,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 110672.86090199923,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 115676.42976000207,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 115676.42976000207,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 115684.59630500001,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 115684.59630500001,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 120688.15374300175,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 120688.15374300175,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 120694.2202120008,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 120694.2202120008,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 125699.43095000053,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 125699.43095000053,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 125705.11611199981,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 125705.11611199981,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 130706.67181799945,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 130706.67181799945,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 130725.75093699925,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 130725.75093699925,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 135730.41577800177,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 135730.41577800177,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 135748.2681440015,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 135748.2681440015,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 140753.69053800023,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 140753.69053800023,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 140768.4761269993,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 140768.4761269993,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 145770.79871000024,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 145770.79871000024,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 145800.2573949998,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 145800.2573949998,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 150805.6151870005,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 150805.6151870005,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 150842.6295570025,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 150842.6295570025,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 155847.12473699983,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 155847.12473699983,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 155887.0194100018,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 155887.0194100018,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 160892.21640899996,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 160892.21640899996,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 160928.93434000143,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 160928.93434000143,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 165933.92315000165,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 165933.92315000165,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 165961.43431900055,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 165961.43431900055,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 170964.9561059996,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 170964.9561059996,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 170967.68556000097,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 170967.68556000097,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 175972.2489650012,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 175972.2489650012,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 176017.67560400185,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 176017.67560400185,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 181020.15384600236,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 181020.15384600236,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 181038.2635019996,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 181038.2635019996,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 186042.71433300164,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 186042.71433300164,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 186062.4778650017,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 186062.4778650017,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 191066.7834449996,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 191066.7834449996,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 191090.40740899945,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 191090.40740899945,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 196095.7224119993,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 196095.7224119993,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 196114.22625100022,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 196114.22625100022,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 201116.15625700142,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 201116.15625700142,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 201136.42521400106,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 201136.42521400106,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 206140.56161100234,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 206140.56161100234,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 206156.6411019994,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 206156.6411019994,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 211157.07682200082,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 211157.07682200082,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 211178.50892299975,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 211178.50892299975,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 216183.3647429994,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 216183.3647429994,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 216201.17474400104,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 216201.17474400104,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 221204.18390000123,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 221204.18390000123,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 221228.89687499992,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 221228.89687499992,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 226229.47697400014,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 226229.47697400014,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 226253.34616500186,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 226253.34616500186,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 231254.3636549999,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 231254.3636549999,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 231276.91363000122,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 231276.91363000122,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 236280.5938220008,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 236280.5938220008,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 236297.87226500048,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 236297.87226500048,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 241298.4738439991,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 241298.4738439991,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 241318.93913900058,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 241318.93913900058,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 246322.66086600066,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 246322.66086600066,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 246340.18168400144,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 246340.18168400144,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 251345.0984830015,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 251345.0984830015,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 251365.2912760008,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 251365.2912760008,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 256370.00407099913,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 256370.00407099913,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 256388.78507200207,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 256388.78507200207,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 261393.08881300167,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 261393.08881300167,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 261414.54017300202,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 261414.54017300202,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 266417.9009590007,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 266417.9009590007,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 266436.32111400075,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 266436.32111400075,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 271440.1613789996,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 271440.1613789996,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 271456.91079300013,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 271456.91079300013,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 276460.19009100203,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 276460.19009100203,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 276480.87723900244,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 276480.87723900244,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 281484.89945099934,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 281484.89945099934,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 281503.6537910019,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 281503.6537910019,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 286505.17629300157,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 286505.17629300157,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 286532.06047099957,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 286532.06047099957,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 291537.1176059998,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 291537.1176059998,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 291558.3287440022,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 291558.3287440022,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 296563.32795900013,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 296563.32795900013,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 296582.6827080018,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 296582.6827080018,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 301587.4719120002,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 301587.4719120002,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 301605.90177899937,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 301605.90177899937,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 306611.2429170025,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 306611.2429170025,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 306626.40598299913,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 306626.40598299913,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 311628.89555500075,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 311628.89555500075,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 311649.10750499985,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 311649.10750499985,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 316651.4373880018,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 316651.4373880018,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 316672.8963140013,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 316672.8963140013,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 321676.05447700043,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 321676.05447700043,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 321697.3065860002,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 321697.3065860002,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 326698.2838170006,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 326698.2838170006,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 326720.0208419999,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 326720.0208419999,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331725.3485889996,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 331725.3485889996,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331741.3169470019,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 331741.3169470019,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331741.5532599989,
+     "direction": "server_to_client",
+     "size": 162
+    },
+    {
+     "kind": "request",
+     "t_ms": 331741.5532599989,
+     "length": 131,
+     "message": [
+      1,
+      {
+       "device_name": "KOReader (Linux)",
+       "device_store_uuid": "<masked>",
+       "location_code": "main",
+       "prefix": "",
+       "calibre_version": "9.17.0"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331790.8874829991,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 331790.8874829991,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331791.12276399974,
+     "direction": "server_to_client",
+     "size": 438
+    },
+    {
+     "kind": "request",
+     "t_ms": 331791.12276399974,
+     "length": 390,
+     "message": [
+      8,
+      {
+       "lpath": "plain.epub",
+       "length": 1610,
+       "thisBook": 0,
+       "totalBooks": 1,
+       "willStreamBooks": true,
+       "willStreamBinary": true,
+       "wantsSendOkToSendbook": true,
+       "canSupportLpathChanges": true,
+       "metadata": {
+        "uuid": "<masked>",
+        "lpath": "plain.epub",
+        "last_modified": "<masked>",
+        "size": 1610,
+        "title": "Plain Oracle Book",
+        "authors": [
+         "Ada Author"
+        ],
+        "author_sort": "Author, Ada",
+        "tags": [],
+        "series": null,
+        "series_index": null
+       }
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331843.60830600053,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 331843.60830600053,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331844.0559110022,
+     "direction": "server_to_client",
+     "size": 1617
+    },
+    {
+     "kind": "raw",
+     "t_ms": 331844.0559110022,
+     "length": 1610,
+     "sha256": "16f0b009d6483ad1251a6741e45b23b7cdf48def3eb489ef8887393475b37a88"
+    },
+    {
+     "kind": "request",
+     "t_ms": 331844.0559110022,
+     "length": 6,
+     "message": [
+      5,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331897.92700700124,
+     "direction": "client_to_server",
+     "size": 42
+    },
+    {
+     "kind": "free_space_answer",
+     "t_ms": 331897.92700700124,
+     "length": 30,
+     "message": [
+      0,
+      {
+       "free_space_on_device": 0
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331898.4226370012,
+     "direction": "server_to_client",
+     "size": 24
+    },
+    {
+     "kind": "request",
+     "t_ms": 331898.4226370012,
+     "length": 22,
+     "message": [
+      12,
+      {
+       "ejecting": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 331961.34869900194,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 331961.34869900194,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 331961.84117400117,
+     "direction": "server_to_client"
+    },
+    {
+     "kind": "close",
+     "t_ms": 332004.8210690002,
+     "direction": "client_to_server"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 0
+}

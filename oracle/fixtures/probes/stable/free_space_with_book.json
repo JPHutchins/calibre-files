@@ -222,7 +222,7 @@
     {
      "kind": "request",
      "t_ms": 101.01333900092868,
-     "length": 159,
+     "length": 131,
      "message": [
       1,
       {
@@ -258,7 +258,7 @@
     {
      "kind": "request",
      "t_ms": 153.81992000038736,
-     "length": 435,
+     "length": 390,
      "message": [
       8,
       {
@@ -332,7 +332,7 @@
     {
      "kind": "free_space_answer",
      "t_ms": 262.5431730011769,
-     "length": 40,
+     "length": 30,
      "message": [
       0,
       {

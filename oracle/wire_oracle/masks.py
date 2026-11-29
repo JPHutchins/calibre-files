@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Final
 
+import msgspec
 from msgspec import UNSET, UnsetType
 from msgspec.structs import replace
 
@@ -47,6 +48,26 @@ def mask_session(session: Session) -> Session:
 
 
 def mask_event(event: AnyEvent) -> AnyEvent:
+	"""Mask an event's fields; a frame that masking changed takes its masked payload's length.
+
+	>>> from wire_oracle.messages.replies import FreeSpaceReply
+	>>> from wire_oracle.messages.requests import Empty, GetDeviceInformation
+	>>> mask_event(FreeSpaceAnswered(t_ms=0.0, length=40, message=Ok(FreeSpaceReply(31206707200)))).length
+	30
+	>>> mask_event(Requested(t_ms=0.0, length=99, message=GetDeviceInformation(Empty()))).length
+	99
+	"""
+	masked_event = mask_fields(event)
+	match masked_event:
+		case (
+			Requested() | InitializationInfoAnswered() | DeviceInformationAnswered() | FreeSpaceAnswered()
+		) if masked_event != event:
+			return replace(masked_event, length=len(msgspec.json.encode(masked_event.message)))
+		case _:
+			return masked_event
+
+
+def mask_fields(event: AnyEvent) -> AnyEvent:
 	match event:
 		case Requested(message=message):
 			return replace(event, message=mask_request(message))

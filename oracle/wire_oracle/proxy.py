@@ -49,6 +49,9 @@ async def recording_proxy(upstream_port: int) -> AsyncIterator[Proxy]:
 					pump(server_reader, client_writer, Direction.SERVER_TO_CLIENT, received, start)
 				)
 				connections[index] = await fold(received, Wire(), (), len(Direction))
+		except Exception as failure:
+			failure.add_note(f"connection {index}, {time.monotonic() - start:.3f} s after it was accepted")
+			raise
 		finally:
 			client_writer.close()
 			server_writer.close()
@@ -93,7 +96,8 @@ async def pump(
 	while data := await read(reader):
 		received.put_nowait((direction, data, (time.monotonic() - start) * 1000))
 		writer.write(data)
-		await writer.drain()
+		with suppress(ConnectionError):
+			await writer.drain()
 	received.put_nowait((direction, None, (time.monotonic() - start) * 1000))
 	if writer.can_write_eof() and not writer.is_closing():
 		with suppress(OSError):
