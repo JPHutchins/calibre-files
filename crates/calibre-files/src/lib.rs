@@ -4,6 +4,8 @@
 //! The `calibre-files` command line: its settings, its console and its exit status, over the
 //! core's requests and events.
 
+pub mod cli;
 pub mod config;
+pub mod exit;
 pub mod logging;
 pub mod password;
