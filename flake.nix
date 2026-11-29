@@ -47,6 +47,7 @@
               fileset = pkgs.lib.fileset.unions [
                 (craneLib.fileset.commonCargoSources ./.)
                 ./crates/calibre-files-naming/parity/fixtures
+                ./oracle/fixtures
               ];
             };
             strictDeps = true;
