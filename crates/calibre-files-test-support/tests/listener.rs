@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! The listener's rules: who may connect, how often, on which port, and discovery.
+
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use core::net::Ipv4Addr;
+use std::net::{TcpListener, UdpSocket};
+
+use calibre_files_core::{
+    Admission, Cancel, ConfirmDevice, Core, DISCOVERY_PORTS, Deadline, DeadlineKind, Discovery,
+    DiscoveryStatus, EventKind, ExtendTimeout, Milliseconds, ReportReason, SendOptions, SessionId,
+    SourcePolicy, StartSend, StartSendError, Stopped,
+};
+use calibre_files_test_support::{Ending, ReaderScript, discover, session};
+use common::{TEXT_BOOK, connect, listening, options, send_to_reader, until, write_books};
+use futures_lite::{AsyncReadExt, StreamExt, future, stream};
+
+const CANCEL: Cancel = Cancel {
+    session: SessionId(1),
+};
+
+fn attempt_ended(kind: &EventKind) -> Option<()> {
+    matches!(kind, EventKind::AttemptEnded { .. }).then_some(())
+}
+
+#[test]
+fn ten_failed_handshakes_end_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, ()) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Open),
+        }),
+        async {
+            let port = listening(&observer).await;
+            stream::iter(0..10)
+                .then(|_| async {
+                    drop(connect(port).await);
+                    until(&observer, attempt_ended).await;
+                })
+                .collect::<Vec<()>>()
+                .await;
+        },
+    ));
+    let report = report.unwrap();
+    assert_eq!(report.reason, ReportReason::AttemptsExhausted);
+    assert_eq!(report.attempts, 10);
+}
+
+#[test]
+fn a_reconnect_that_opens_with_a_stale_reply_is_not_an_attempt() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let (report, received) = send_to_reader(
+        &Core::new(),
+        StartSend {
+            books,
+            options: options(Admission::Open),
+        },
+        &ReaderScript {
+            opens_with_stale_reply: true,
+            ..ReaderScript::default()
+        },
+    );
+    let report = report.unwrap();
+    assert_eq!(report.reason, ReportReason::Completed);
+    assert_eq!(report.attempts, 0);
+    assert_eq!(received.unwrap().books.len(), 1);
+}
+
+#[test]
+fn a_second_connection_is_closed_while_one_is_in_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, (received, extra)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Confirm {
+                timeout: Milliseconds(30_000),
+            }),
+        }),
+        async {
+            let port = listening(&observer).await;
+            future::zip(
+                session(connect(port).await, &ReaderScript::default()),
+                async {
+                    until(&observer, |kind| {
+                        matches!(kind, EventKind::ConfirmationRequested { .. }).then_some(())
+                    })
+                    .await;
+                    let mut extra = connect(port).await;
+                    let mut byte = [0_u8; 1];
+                    let read = extra.read(&mut byte).await;
+                    core.request(ConfirmDevice {
+                        session: SessionId(1),
+                        accept: false,
+                    })
+                    .await
+                    .unwrap();
+                    read
+                },
+            )
+            .await
+        },
+    ));
+    assert!(matches!(report.unwrap().reason, ReportReason::Declined(_)));
+    assert_eq!(received.unwrap().ending, Ending::Ejected);
+    assert!(matches!(extra, Ok(0) | Err(_)));
+}
+
+#[test]
+fn a_source_outside_the_policy_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, read) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                connect_timeout: Milliseconds(500),
+                sources: SourcePolicy {
+                    local: false,
+                    also: Box::new([]),
+                },
+                ..options(Admission::Open)
+            },
+        }),
+        async {
+            let mut link = connect(listening(&observer).await).await;
+            let mut byte = [0_u8; 1];
+            link.read(&mut byte).await
+        },
+    ));
+    let report = report.unwrap();
+    assert_eq!(report.reason, ReportReason::NoDevice);
+    assert_eq!(report.attempts, 0);
+    assert!(matches!(read, Ok(0) | Err(_)));
+}
+
+#[test]
+fn a_taken_port_is_a_typed_error_and_never_another_port() {
+    let held = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = held.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let report = async_io::block_on(Core::new().request(StartSend {
+        books,
+        options: SendOptions {
+            port,
+            ..options(Admission::Open)
+        },
+    }));
+    assert_eq!(report, Err(StartSendError::PortInUse { port }));
+}
+
+#[test]
+fn the_connect_deadline_extends_and_a_cancel_ends_the_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, (deadline, stopped)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                connect_timeout: Milliseconds(1_000),
+                ..options(Admission::Open)
+            },
+        }),
+        async {
+            listening(&observer).await;
+            let deadline = core
+                .request(ExtendTimeout {
+                    session: SessionId(1),
+                    by: Milliseconds(60_000),
+                })
+                .await;
+            (deadline, core.request(CANCEL).await)
+        },
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert!(matches!(
+        deadline,
+        Ok(Deadline {
+            which: DeadlineKind::Connect,
+            remaining: Milliseconds(remaining),
+        }) if remaining > 1_000
+    ));
+    assert_eq!(stopped, Ok(Stopped::Cancelled));
+}
+
+/// Both use calibre's fixed discovery ports, so they run one after the other in one test.
+#[test]
+fn discovery_answers_a_hello_and_says_when_every_port_is_taken() {
+    answers_a_hello();
+    every_port_taken();
+}
+
+fn answers_a_hello() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, (status, port, announced, discovered)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                discovery: Discovery::Answer,
+                ..options(Admission::Open)
+            },
+        }),
+        async {
+            let (port, status) = match observer.next().await.map(|event| event.kind) {
+                Some(EventKind::Listening {
+                    port, discovery, ..
+                }) => (port, discovery),
+                other => panic!("expected Listening first, got {other:?}"),
+            };
+            let announced = discover(Ipv4Addr::LOCALHOST, &DISCOVERY_PORTS).await;
+            let discovered = until(&observer, |kind| match kind {
+                EventKind::DeviceDiscovered { from, answered } => Some((*from, *answered)),
+                _ => None,
+            })
+            .await;
+            drop(core.request(CANCEL));
+            (status, port, announced, discovered)
+        },
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(
+        status,
+        DiscoveryStatus::Answering {
+            port: DISCOVERY_PORTS[0]
+        }
+    );
+    assert_eq!(announced, Ok(port));
+    assert_eq!(discovered, (Ipv4Addr::LOCALHOST, true));
+}
+
+fn every_port_taken() {
+    let held: Vec<UdpSocket> = DISCOVERY_PORTS
+        .iter()
+        .map(|port| UdpSocket::bind((Ipv4Addr::UNSPECIFIED, *port)).unwrap())
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, status) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                discovery: Discovery::Answer,
+                ..options(Admission::Open)
+            },
+        }),
+        async {
+            let status = match observer.next().await.map(|event| event.kind) {
+                Some(EventKind::Listening { discovery, .. }) => discovery,
+                other => panic!("expected Listening first, got {other:?}"),
+            };
+            drop(core.request(CANCEL));
+            status
+        },
+    ));
+    drop(held);
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(status, DiscoveryStatus::Unavailable);
+}

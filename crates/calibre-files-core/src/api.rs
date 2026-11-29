@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! Everything a frontend sends the core and gets back: frozen, serializable, with no handles.
+
+use core::net::Ipv4Addr;
+use std::io;
+
+use calibre_files_protocol::{
+    DeclineReason, DeviceIdentity, Fate, Lpath, Millis, Password, SessionError,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::SourcePolicy;
+
+/// A book file by its path, which must be valid UTF-8 to cross the boundary.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct BookFile(pub Box<str>);
+
+/// A span of time at the boundary, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Milliseconds(pub u64);
+
+/// The core's name for one `StartSend`, carried by every event of that session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SessionId(pub u64);
+
+/// Check, before listening, that every book can be opened and named.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateInputs {
+    pub books: Box<[BookFile]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Validated;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct InvalidInputs {
+    pub problems: Box<[InputProblem]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct InputProblem {
+    pub book: BookFile,
+    pub kind: ProblemKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum ProblemKind {
+    NotFound,
+    NotAFile,
+    Unreadable(IoKind),
+    NoExtension,
+}
+
+/// Listen, wait for a reader, and send it `books` in order; resolves once the session has ended.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartSend {
+    pub books: Box<[BookFile]>,
+    pub options: SendOptions,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendOptions {
+    /// 0 asks the OS for a free port; `Listening` shows the one chosen.
+    pub port: u16,
+    pub connect_timeout: Milliseconds,
+    pub admission: Admission,
+    pub sources: SourcePolicy,
+    pub discovery: Discovery,
+}
+
+/// How a connecting reader is let in. A password replaces the user's confirmation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Admission {
+    Confirm { timeout: Milliseconds },
+    Password(#[serde(deserialize_with = "password")] Password),
+    Open,
+}
+
+/// Whether to answer the reader's discovery broadcast; without it, only a reader set to this
+/// computer's address connects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Discovery {
+    Answer,
+    Off,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum StartSendError {
+    SessionBusy,
+    NoBooks,
+    TooManyBooks {
+        most: usize,
+    },
+    PortInUse {
+        port: u16,
+    },
+    Bind {
+        port: u16,
+        kind: IoKind,
+    },
+    /// The OS couldn't supply randomness for the password challenge.
+    Entropy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmDevice {
+    pub session: SessionId,
+    pub accept: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Confirmation {
+    Confirmed,
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum ConfirmError {
+    UnknownSession,
+    NotAwaitingConfirmation,
+}
+
+/// The first stops gracefully; a second while the first is pending stops at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cancel {
+    pub session: SessionId,
+}
+
+/// How the session finally ended, which every pending `Cancel` resolves to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum Stopped {
+    Cancelled,
+    Aborted,
+    /// It ended another way before the stop took effect, or the stop had nothing left to stop.
+    Ended(ReportReason),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum UnknownSession {
+    UnknownSession,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtendTimeout {
+    pub session: SessionId,
+    pub by: Milliseconds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Deadline {
+    pub which: DeadlineKind,
+    pub remaining: Milliseconds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum DeadlineKind {
+    Connect,
+    Confirmation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum ExtendError {
+    UnknownSession,
+    NothingToExtend,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SessionReport {
+    pub session: SessionId,
+    pub reason: ReportReason,
+    pub device: Option<ConnectedDevice>,
+    pub books: Box<[BookReport]>,
+    /// Connections that failed their handshake.
+    pub attempts: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ConnectedDevice {
+    pub from: Ipv4Addr,
+    pub identity: DeviceIdentity,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BookReport {
+    pub book: BookFile,
+    pub lpath: Option<Lpath>,
+    pub outcome: BookOutcome,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum BookOutcome {
+    Sent(Fate),
+    Unreadable(IoKind),
+    NoExtension,
+    TooLarge,
+    /// Neither calibre's path nor any metadata the wire can carry could be made for it.
+    Unnameable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum ReportReason {
+    Completed,
+    /// No reader identified itself before the connect deadline.
+    NoDevice,
+    AttemptsExhausted,
+    Declined(DeclineReason),
+    Cancelled,
+    Aborted,
+    Failed(SessionError),
+    Listener(IoKind),
+    NothingToSend,
+}
+
+/// `io::ErrorKind`, which isn't serializable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum IoKind {
+    NotFound,
+    PermissionDenied,
+    AddrInUse,
+    AddrNotAvailable,
+    ConnectionReset,
+    ConnectionAborted,
+    BrokenPipe,
+    UnexpectedEof,
+    TimedOut,
+    Other,
+}
+
+impl From<io::ErrorKind> for IoKind {
+    fn from(kind: io::ErrorKind) -> Self {
+        match kind {
+            io::ErrorKind::NotFound => Self::NotFound,
+            io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            io::ErrorKind::AddrInUse => Self::AddrInUse,
+            io::ErrorKind::AddrNotAvailable => Self::AddrNotAvailable,
+            io::ErrorKind::ConnectionReset => Self::ConnectionReset,
+            io::ErrorKind::ConnectionAborted => Self::ConnectionAborted,
+            io::ErrorKind::BrokenPipe => Self::BrokenPipe,
+            io::ErrorKind::UnexpectedEof => Self::UnexpectedEof,
+            io::ErrorKind::TimedOut => Self::TimedOut,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<Milliseconds> for Millis {
+    fn from(span: Milliseconds) -> Self {
+        Self(span.0)
+    }
+}
+
+impl From<Millis> for Milliseconds {
+    fn from(span: Millis) -> Self {
+        Self(span.0)
+    }
+}
+
+fn password<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Password, D::Error> {
+    let candidate = Box::<str>::deserialize(deserializer)?;
+    Password::new(&candidate).ok_or_else(|| serde::de::Error::custom("not a valid password"))
+}

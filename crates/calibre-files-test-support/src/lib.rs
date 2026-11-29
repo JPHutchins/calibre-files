@@ -5,9 +5,11 @@
 //! crate so the two check each other, and the scenarios that drive the core against it or the
 //! real reader. Never shipped.
 
+mod hook;
 mod reader;
 mod wire;
 
+pub use hook::{Chunked, ChunkedReader, Hooks};
 pub use reader::{
     DISCOVERY_PORTS, Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session,
 };
