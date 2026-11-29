@@ -1,0 +1,16 @@
+{
+	"file_name": "unicode_latin.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Ångström Œuvre Façade Straße</dc:title><dc:creator opf:role=\"aut\">Zoë Ñúñez</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Ångström Œuvre Façade Straße",
+		"title_sort": "Ångström Œuvre Façade Straße",
+		"authors": [
+			"Zoë Ñúñez"
+		],
+		"author_sort": "Ñúñez, Zoë",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Angstrom OEuvre Facade Strasse - Zoe Nunez.epub"
+}

@@ -1,0 +1,16 @@
+{
+	"file_name": "article_dutch_apostrophe.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>'t Hooge Nest</dc:title><dc:creator opf:role=\"aut\">Ann Author</dc:creator><dc:language>nl</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "'t Hooge Nest",
+		"title_sort": "t Hooge Nest",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [
+			"nld"
+		]
+	},
+	"lpath": "t Hooge Nest - Ann Author.epub"
+}

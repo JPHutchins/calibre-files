@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+[package]
+name = "calibre-files-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+calibre-files-book = { path = "../crates/calibre-files-book" }
+calibre-files-naming = { path = "../crates/calibre-files-naming" }
+calibre-files-protocol = { path = "../crates/calibre-files-protocol" }
+libfuzzer-sys = "0.4.13"
+rawzip = "=0.5.3"
+
+[workspace]
+members = ["."]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+[[bin]]
+name = "epub"
+path = "fuzz_targets/epub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "naming"
+path = "fuzz_targets/naming.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lpath"
+path = "fuzz_targets/lpath.rs"
+test = false
+doc = false
+bench = false

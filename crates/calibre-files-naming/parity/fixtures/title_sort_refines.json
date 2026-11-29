@@ -1,0 +1,14 @@
+{
+	"file_name": "title_sort_refines.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title id=\"t\">The Hobbit</dc:title><meta refines=\"#t\" property=\"file-as\">Refined Sort</meta></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "The Hobbit",
+		"title_sort": "Refined Sort",
+		"authors": [
+			"Unknown"
+		],
+		"author_sort": "Unknown",
+		"languages": []
+	},
+	"lpath": "Refined Sort - Unknown.epub"
+}

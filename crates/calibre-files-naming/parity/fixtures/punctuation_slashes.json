@@ -1,0 +1,16 @@
+{
+	"file_name": "punctuation_slashes.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>AC/DC and Back\\Slash</dc:title><dc:creator opf:role=\"aut\">Slash/Er</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "AC/DC and Back\\Slash",
+		"title_sort": "AC/DC and Back\\Slash",
+		"authors": [
+			"Slash/Er"
+		],
+		"author_sort": "Slash/Er",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "AC_DC and Back_Slash - Slash_Er.epub"
+}

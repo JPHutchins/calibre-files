@@ -1,0 +1,16 @@
+{
+	"file_name": "punctuation_reserved_characters.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>a\\b|c?d*e&lt;f\"g:h&gt;i+j</dc:title><dc:creator opf:role=\"aut\">Pun Ctuation</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "a\\b|c?d*e<f\"g:h>i+j",
+		"title_sort": "a\\b|c?d*e<f\"g:h>i+j",
+		"authors": [
+			"Pun Ctuation"
+		],
+		"author_sort": "Ctuation, Pun",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "a_b_c_d_e_f_g_h_i_j - Pun Ctuation.epub"
+}

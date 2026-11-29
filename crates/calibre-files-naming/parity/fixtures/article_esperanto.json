@@ -1,0 +1,16 @@
+{
+	"file_name": "article_esperanto.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>La Mastro</dc:title><dc:creator opf:role=\"aut\">Ann Author</dc:creator><dc:language>eo</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "La Mastro",
+		"title_sort": "Mastro, La",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [
+			"epo"
+		]
+	},
+	"lpath": "Mastro, La - Ann Author.epub"
+}

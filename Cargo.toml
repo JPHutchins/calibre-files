@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/calibre-files"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,8 +12,20 @@ rust-version = "1.100"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/JPHutchins/calibre-files"
 
+[workspace.dependencies]
+calibre-files-book = { path = "crates/calibre-files-book" }
+calibre-files-protocol = { path = "crates/calibre-files-protocol" }
+rstest = { version = "0.29", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+unicode-normalization = "0.1.26"
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"

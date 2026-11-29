@@ -28,12 +28,29 @@
         crossSystem.config = "x86_64-w64-mingw32";
       };
       rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      rustProxies = pkgs.callPackage ./nix/toolchain-proxy.nix {
+        root = ./.;
+        dirs = [
+          "."
+          "nightly"
+        ];
+      };
+      calibreTables = pkgs.callPackage ./nix/calibre-tables.nix {
+        script = ./nix/calibre-tables.py;
+      };
       crate =
         craneLib: args:
         let
           common = {
-            src = craneLib.cleanCargoSource ./.;
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                (craneLib.fileset.commonCargoSources ./.)
+                ./crates/calibre-files-naming/parity/fixtures
+              ];
+            };
             strictDeps = true;
+            CALIBRE_FILES_TABLES = "${calibreTables}";
             inherit (craneLib.crateNameFromCargoToml { cargoToml = ./crates/calibre-files/Cargo.toml; }) pname;
           }
           // args;
@@ -46,15 +63,17 @@
       python = pkgs.python315;
       devShell = pkgs.mkShell {
         packages = [
-          rust
+          rustProxies
           python
           pkgs.uv
           pkgs.git
           pkgs.nixfmt-tree
           pkgs.cargo-deny
           pkgs.reuse
+          pkgs.cargo-fuzz
         ];
         CALIBRE_FILES_DEV_SHELL = "1";
+        CALIBRE_FILES_TABLES = "${calibreTables}";
         CARGO_BUILD_JOBS = "8";
         UV_PYTHON = pkgs.lib.getExe python;
         UV_PYTHON_DOWNLOADS = "never";
@@ -70,13 +89,19 @@
     {
       devShells.${system}.default = devShell;
 
-      checks.${system} = { inherit default; };
+      checks.${system} = {
+        inherit default;
+      }
+      // rustProxies.passthru.tests;
 
       packages.${system} = {
         inherit default windows;
+        inherit (pkgs) calibre;
+        calibre-tables = calibreTables;
         nixcache-prepare = pkgs.callPackage ./nix/nixcache.nix { };
         nixcache-roots = pkgs.linkFarm "nixcache-roots" {
           dev-shell = devShell.inputDerivation;
+          calibre-tables = calibreTables;
           inherit default windows;
           default-deps = default.cargoArtifacts;
           windows-deps = windows.cargoArtifacts;

@@ -1,0 +1,16 @@
+{
+	"file_name": "authors_surname_prefix.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Fables</dc:title><dc:creator opf:role=\"aut\">Jean de La Fontaine</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Fables",
+		"title_sort": "Fables",
+		"authors": [
+			"Jean de La Fontaine"
+		],
+		"author_sort": "Fontaine, Jean de La",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Fables - Jean de La Fontaine.epub"
+}

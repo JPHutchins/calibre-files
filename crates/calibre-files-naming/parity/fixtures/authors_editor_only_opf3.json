@@ -1,0 +1,14 @@
+{
+	"file_name": "authors_editor_only_opf3.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>T</dc:title><dc:creator id=\"e\">Ed Itor</dc:creator><meta refines=\"#e\" property=\"role\" scheme=\"marc:relators\">edt</meta></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "T",
+		"title_sort": "T",
+		"authors": [
+			"Ed Itor"
+		],
+		"author_sort": "Itor, Ed",
+		"languages": []
+	},
+	"lpath": "T - Ed Itor.epub"
+}

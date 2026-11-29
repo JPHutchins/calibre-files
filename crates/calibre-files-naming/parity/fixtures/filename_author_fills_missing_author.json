@@ -1,0 +1,14 @@
+{
+	"file_name": "Ignored Title - File Author.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Kept Title</dc:title></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Kept Title",
+		"title_sort": "Kept Title",
+		"authors": [
+			"File Author"
+		],
+		"author_sort": "Author, File",
+		"languages": []
+	},
+	"lpath": "Kept Title - File Author.epub"
+}

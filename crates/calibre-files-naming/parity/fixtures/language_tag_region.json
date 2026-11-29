@@ -1,0 +1,16 @@
+{
+	"file_name": "language_tag_region.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>The Hobbit</dc:title><dc:creator opf:role=\"aut\">Ann Author</dc:creator><dc:language>en-US</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "The Hobbit",
+		"title_sort": "Hobbit, The",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Hobbit, The - Ann Author.epub"
+}

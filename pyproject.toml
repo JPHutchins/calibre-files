@@ -40,6 +40,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tasks.py" = ["INP001"]
+"fuzz/tasks.py" = ["INP001"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

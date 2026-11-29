@@ -1,0 +1,15 @@
+{
+	"file_name": "author_sort_mixed_opf3.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>T</dc:title><dc:creator id=\"a\">Jane Doe</dc:creator><meta refines=\"#a\" property=\"file-as\">Zed, Q</meta><dc:creator id=\"b\">John Smith</dc:creator></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "T",
+		"title_sort": "T",
+		"authors": [
+			"Jane Doe",
+			"John Smith"
+		],
+		"author_sort": "Zed, Q",
+		"languages": []
+	},
+	"lpath": "T - Jane Doe & John Smith.epub"
+}

@@ -1,0 +1,14 @@
+{
+	"file_name": "title_main_and_subtitle.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title id=\"s\">There and Back Again</dc:title><meta refines=\"#s\" property=\"title-type\">subtitle</meta><dc:title id=\"m\">The Hobbit</dc:title><meta refines=\"#m\" property=\"title-type\">main</meta></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "The Hobbit: There and Back Again",
+		"title_sort": "Hobbit: There and Back Again, The",
+		"authors": [
+			"Unknown"
+		],
+		"author_sort": "Unknown",
+		"languages": []
+	},
+	"lpath": "Hobbit_ There and Back Again, The - Unknown.epub"
+}
