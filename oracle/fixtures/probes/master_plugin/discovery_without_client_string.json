@@ -1,0 +1,34 @@
+{
+ "probe": "discovery_without_client_string",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "koreader_said_hello",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "from_koreader_port",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "could_not_discover_shown",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "koreader_connected",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [],
+ "sessions": [],
+ "unscripted_connections": 0
+}

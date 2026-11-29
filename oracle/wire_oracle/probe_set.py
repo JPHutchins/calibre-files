@@ -14,9 +14,10 @@ from wire_oracle.fixture import Variant
 from wire_oracle.koreader import KoreaderConfig, KoreaderRun, sha256
 from wire_oracle.messages.metadata import BookMetadata
 from wire_oracle.observe import Check, Observed, ProbeResult, observe, result
-from wire_oracle.plan import Plan, Reply, ReplyKind, SentBook, Tail, metadata, run_plan
+from wire_oracle.plan import Held, Hold, Plan, Reply, ReplyKind, SentBook, Tail, metadata, run_plan
 from wire_oracle.server import password_hash
 from wire_oracle.subsets import KeptField, without
+from wire_oracle.udp import KOREADER_PORT, announce, bare
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -34,6 +35,10 @@ AUTHOR_QUERY: Final = "Núñez"
 LUA_RE_NIL: Final = "attempt to call field 're' (a nil value)"
 LUA_NIL_BOOK: Final = "attempt to index local 'book' (a nil value)"
 HANG_TIMEOUT_S: Final = 25.0
+NO_ACTIVITY_S: Final = 300.0
+KEEPALIVE_EVERY_S: Final = 5.0
+SERVER_NAME: Final = "calibre-files"
+NO_CONTENT_SERVER: Final = "0"
 OK: Final = Reply(kind=ReplyKind.OK)
 
 
@@ -460,7 +465,153 @@ async def search_title_and_authors_only(name: str, variant: Variant, workdir: Pa
 	)
 
 
-PROBES: Final[frozendict[str, Probe]] = frozendict(
+def hello_checks(observed: Observed) -> tuple[Check, ...]:
+	return (
+		Check(
+			name="koreader_said_hello",
+			expected=True,
+			observed=observed.hello is not None and observed.hello.data == b"hello",
+		),
+		Check(
+			name="from_koreader_port",
+			expected=True,
+			observed=observed.hello is not None and observed.hello.source_port == KOREADER_PORT,
+		),
+	)
+
+
+async def discovered_by_name(name: str, variant: Variant, workdir: Path) -> ProbeResult:
+	"""Discovery answered with a fixed server name in place of calibre's hostname, then the minimal session."""
+	book = sent(PLAIN, "plain.epub")
+	observed = await observe(
+		name,
+		KoreaderConfig(variant, 0),
+		workdir,
+		[partial(run_plan, Plan((book,), tail=Tail.FREE_SPACE))],
+		partial(announce, SERVER_NAME, NO_CONTENT_SERVER),
+	)
+	return result(
+		name,
+		variant,
+		observed,
+		(
+			*hello_checks(observed),
+			Check(
+				name="koreader_logged_discovered", expected=True, observed=observed.run.logged("(discovered)")
+			),
+			*received("book", observed.run, book),
+		),
+	)
+
+
+async def discovery_without_client_string(name: str, variant: Variant, workdir: Path) -> ProbeResult:
+	"""Discovery answered with only the name and ports; KOReader's pattern needs calibre's client string."""
+	observed = await observe(
+		name, KoreaderConfig(variant, 0), workdir, [], partial(bare, SERVER_NAME, NO_CONTENT_SERVER)
+	)
+	return result(
+		name,
+		variant,
+		observed,
+		(
+			*hello_checks(observed),
+			Check(
+				name="could_not_discover_shown",
+				expected=True,
+				observed=observed.run.logged("Couldn't discover a calibre instance"),
+			),
+			Check(name="koreader_connected", expected=False, observed=observed.unscripted_connections > 0),
+		),
+	)
+
+
+async def pushed(name: str, variant: Variant, workdir: Path, books: tuple[BookSpec, ...]) -> ProbeResult:
+	"""The push-only session: handshake, each SEND_BOOK after the previous bytes, FREE_SPACE with the last, eject."""
+	sending = tuple(sent(book, f"{book.slug}.epub") for book in books)
+	observed = await observe(
+		name,
+		KoreaderConfig(variant, 0),
+		workdir,
+		[partial(run_plan, Plan(sending, set_device_info=False, coalesce_books=True, tail=Tail.FREE_SPACE))],
+	)
+	return result(
+		name,
+		variant,
+		observed,
+		(
+			*(
+				check
+				for index, book in enumerate(sending)
+				for check in (
+					Check(
+						name=f"book_{index}_in_inbox", expected=True, observed=in_inbox(observed.run, book)
+					),
+					Check(
+						name=f"book_{index}_in_metadata_calibre",
+						expected=True,
+						observed=listed(observed.run, book.lpath),
+					),
+				)
+			),
+			Check(
+				name="free_space_answered",
+				expected=True,
+				observed=any(outcome.free_space == OK for outcome in observed.outcomes),
+			),
+			Check(
+				name="eject_answered",
+				expected=True,
+				observed=any(outcome.eject == OK for outcome in observed.outcomes),
+			),
+			Check(name="lua_re_nil_error_logged", expected=False, observed=observed.run.logged(LUA_RE_NIL)),
+			Check(
+				name="disconnected_by_calibre_logged",
+				expected=True,
+				observed=observed.run.logged("disconnected by calibre"),
+			),
+		),
+	)
+
+
+async def held_link(name: str, variant: Variant, workdir: Path, how: Hold) -> ProbeResult:
+	"""The link held after GET_DEVICE_INFORMATION, as while a user confirms the device; then one book."""
+	book = sent(PLAIN, "plain.epub")
+	observed = await observe(
+		name,
+		KoreaderConfig(variant, 0, timeout_s=how.seconds + 90.0),
+		workdir,
+		[partial(run_plan, Plan((book,), tail=Tail.FREE_SPACE, hold=how))],
+	)
+	gives_up = how.keepalive_every_s is None and how.seconds >= NO_ACTIVITY_S
+	return result(
+		name,
+		variant,
+		observed,
+		(
+			Check(
+				name="closed_by_koreader_while_held",
+				expected=gives_up,
+				observed=any(outcome.held is Held.CLOSED for outcome in observed.outcomes),
+			),
+			Check(
+				name="no_activity_logged",
+				expected=gives_up,
+				observed=observed.run.logged("calibre: no activity"),
+			),
+			Check(
+				name="keepalives_all_answered",
+				expected=True,
+				observed=all(outcome.keepalives_answered == how.keepalives for outcome in observed.outcomes),
+			),
+			Check(name="book_in_inbox", expected=not gives_up, observed=in_inbox(observed.run, book)),
+			Check(
+				name="reconnected_unprompted", expected=False, observed=observed.unscripted_connections > 0
+			),
+		),
+	)
+
+
+SCRIPTED_PROBES: Final[frozendict[str, Probe]] = frozendict(
 	(
 		("minimal", minimal),
 		("eject_with_book", eject_with_book),
@@ -480,5 +631,26 @@ PROBES: Final[frozendict[str, Probe]] = frozendict(
 		("password_rejected", partial(password, reject=True)),
 		*((f"search_without_{field.value}", partial(search_without, dropped=field)) for field in KeptField),
 		("search_title_and_authors_only", search_title_and_authors_only),
+		("push_one_book", partial(pushed, books=(PLAIN,))),
+		("push_two_books", partial(pushed, books=(PLAIN, RICH))),
 	)
 )
+DISCOVERY_PROBES: Final[frozendict[str, Probe]] = frozendict(
+	(
+		("discovered_by_name", discovered_by_name),
+		("discovery_without_client_string", discovery_without_client_string),
+	)
+)
+HELD_PROBES: Final[frozendict[str, Probe]] = frozendict(
+	(
+		*(
+			(f"held_idle_{seconds}s", partial(held_link, how=Hold(float(seconds))))
+			for seconds in (30, 120, 330)
+		),
+		(
+			"held_with_keepalives_330s",
+			partial(held_link, how=Hold(330.0, keepalive_every_s=KEEPALIVE_EVERY_S)),
+		),
+	)
+)
+PROBES: Final = frozendict((*SCRIPTED_PROBES.items(), *DISCOVERY_PROBES.items(), *HELD_PROBES.items()))

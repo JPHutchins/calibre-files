@@ -44,10 +44,14 @@ async def receive(peer: Peer, answer: Answer, timeout_s: float = REPLY_TIMEOUT_S
 
 
 async def next_frame(reader: asyncio.StreamReader, answer: Answer) -> Answered:
+	return decode_answer(answer, 0.0, await read_frame(reader))
+
+
+async def read_frame(reader: asyncio.StreamReader) -> Split:
 	"""Read `<length>[` then the rest of the array; the reader buffers whatever follows."""
 	prefix = await reader.readuntil(b"[")
 	length = int(prefix[:-1])
-	return decode_answer(answer, 0.0, Split(length, b"[" + await reader.readexactly(length - 1), b""))
+	return Split(length, b"[" + await reader.readexactly(length - 1), b"")
 
 
 async def call(peer: Peer, request: Request) -> Answered | None:

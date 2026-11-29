@@ -1,0 +1,209 @@
+{
+ "probe": "held_idle_330s",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "closed_by_koreader_while_held",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "no_activity_logged",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "keepalives_all_answered",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "book_in_inbox",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "reconnected_unprompted",
+   "expected": false,
+   "observed": false
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "password_hash": "",
+   "device_information": {
+    "kind": "OK"
+   },
+   "held": "closed",
+   "keepalives_answered": 0,
+   "send_book": [],
+   "listed": [],
+   "listed_titles": []
+  }
+ ],
+ "sessions": [
+  {
+   "name": "held_idle_330s",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.07959999857121147,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.07959999857121147,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 48.96965199804981,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 48.96965199804981,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "docx": 4,
+        "prc": 3,
+        "rtf": 3,
+        "epub": 4,
+        "doc": 3,
+        "fb2": 3,
+        "xhtml": 5,
+        "zip": 3,
+        "cbz": 3,
+        "html": 4,
+        "chm": 3,
+        "md": 2,
+        "txt": 3,
+        "djv": 3,
+        "xps": 3,
+        "azw": 3,
+        "mobi": 4,
+        "pdf": 3,
+        "djvu": 4,
+        "htm": 3,
+        "pdb": 3
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 49.58049099877826,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 49.58049099877826,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 98.44927900121547,
+     "direction": "client_to_server",
+     "size": 110
+    },
+    {
+     "kind": "device_information_answer",
+     "t_ms": 98.44927900121547,
+     "length": 107,
+     "message": [
+      0,
+      {
+       "device_info": {
+        "device_name": "KOReader (Linux)"
+       },
+       "device_version": "v2026.07.1",
+       "version": "v2026.07.1"
+      }
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 300102.1262459981,
+     "direction": "client_to_server"
+    },
+    {
+     "kind": "close",
+     "t_ms": 300102.58244799846,
+     "direction": "server_to_client"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 0
+}

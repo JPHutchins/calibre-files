@@ -6,6 +6,7 @@ import asyncio
 from enum import Enum, StrEnum, auto
 from typing import TYPE_CHECKING, Final, NamedTuple
 
+import msgspec
 from msgspec import UNSET, UnsetType
 
 from wire_oracle.fixture import (
@@ -14,11 +15,12 @@ from wire_oracle.fixture import (
 	BookIdAnswered,
 	BookMetadataAnswered,
 	DeviceInformationAnswered,
+	EmptyAnswered,
 	InitializationInfoAnswered,
 )
 from wire_oracle.frames import frame
 from wire_oracle.messages.metadata import BookMetadata, KeptMetadata, Model
-from wire_oracle.messages.replies import BookIdReply, Error, Ok
+from wire_oracle.messages.replies import BookIdReply, ClientNoop, Error, Ok
 from wire_oracle.messages.requests import (
 	BookCountArgs,
 	DisplayMessage,
@@ -36,7 +38,7 @@ from wire_oracle.messages.requests import (
 	SendBookArgs,
 	SetCalibreDeviceInfo,
 )
-from wire_oracle.server import Peer, call, receive, send, send_raw
+from wire_oracle.server import Peer, call, read_frame, receive, send, send_raw
 from wire_oracle.wire import Answer
 
 if TYPE_CHECKING:
@@ -58,8 +60,35 @@ class Tail(Enum):
 
 
 EJECT: Final = Noop(NoopArgs(ejecting=True))
+KEEPALIVE: Final = Noop(NoopArgs())
 PASSWORD_ERROR: Final = 1
 DEVICE_STORE_UUID: Final = "6f0c1b9e-6a51-4c8e-9a51-0000000000d5"
+
+
+class Hold(NamedTuple):
+	"""The link held open after the handshake, as by a server waiting on its user; idle, or with keepalive NOOPs."""
+
+	seconds: float
+	keepalive_every_s: float | None = None
+
+	@property
+	def keepalives(self) -> int:
+		"""
+		>>> Hold(330.0, 5.0).keepalives, Hold(330.0).keepalives
+		(66, 0)
+		"""
+		return 0 if self.keepalive_every_s is None else int(self.seconds // self.keepalive_every_s)
+
+
+class Held(StrEnum):
+	CONNECTED = "connected"
+	PARTING_NOOP = "parting_noop"
+	CLOSED = "closed"
+
+
+class HoldOutcome(NamedTuple):
+	held: Held
+	keepalives_answered: int
 
 
 class Plan(NamedTuple):
@@ -76,6 +105,7 @@ class Plan(NamedTuple):
 	eject: bool = True
 	reject_password: bool = False
 	query_books: bool = False
+	hold: Hold | None = None
 
 
 class ReplyKind(StrEnum):
@@ -96,6 +126,8 @@ class Outcome(Model, frozen=True):
 	password_hash: str | UnsetType = UNSET
 	device_information: Reply | UnsetType = UNSET
 	closed_by_koreader: bool | UnsetType = UNSET
+	held: Held | UnsetType = UNSET
+	keepalives_answered: int | UnsetType = UNSET
 	set_calibre_device_info: Reply | UnsetType = UNSET
 	send_book: tuple[Reply, ...] = ()
 	free_space: Reply | UnsetType = UNSET
@@ -174,6 +206,15 @@ async def run_plan(plan: Plan, peer: Peer) -> Outcome:
 	information = await call(peer, GetDeviceInformation(Empty()))
 	if not isinstance(information, DeviceInformationAnswered):
 		return Outcome(init=reply(init), device_information=SILENT, closed_by_koreader=peer.reader.at_eof())
+	held = await hold(peer, plan.hold) if plan.hold is not None else None
+	if held is not None and held.held is not Held.CONNECTED:
+		return Outcome(
+			init=reply(init),
+			password_hash=password_hash_of(init),
+			device_information=reply(information),
+			held=held.held,
+			keepalives_answered=held.keepalives_answered,
+		)
 	device_info = (
 		reply(await call(peer, SetCalibreDeviceInfo(drive_info(information))))
 		if plan.set_device_info
@@ -186,6 +227,8 @@ async def run_plan(plan: Plan, peer: Peer) -> Outcome:
 		init=reply(init),
 		password_hash=password_hash_of(init),
 		device_information=reply(information),
+		held=UNSET if held is None else held.held,
+		keepalives_answered=UNSET if held is None else held.keepalives_answered,
 		set_calibre_device_info=device_info,
 		send_book=books,
 		free_space=ending.free_space,
@@ -193,6 +236,41 @@ async def run_plan(plan: Plan, peer: Peer) -> Outcome:
 		listed_titles=library.titles,
 		eject=ending.eject,
 	)
+
+
+async def hold(peer: Peer, how: Hold) -> HoldOutcome:
+	match how.keepalive_every_s:
+		case None:
+			return HoldOutcome(await idle(peer, how.seconds), 0)
+		case every:
+			return await keep_alive(peer, every, how.keepalives, 0)
+
+
+async def idle(peer: Peer, seconds: float) -> Held:
+	"""Send nothing for `seconds`: KOReader owes nothing, so any frame from it is its parting NOOP."""
+	try:
+		await asyncio.wait_for(parting_noop(peer), seconds)
+	except TimeoutError:
+		return Held.CONNECTED
+	except ConnectionError, asyncio.IncompleteReadError:
+		return Held.CLOSED
+	return Held.PARTING_NOOP
+
+
+async def parting_noop(peer: Peer) -> ClientNoop:
+	return msgspec.json.decode((await read_frame(peer.reader)).body, type=ClientNoop)
+
+
+async def keep_alive(peer: Peer, every_s: float, remaining: int, answered: int) -> HoldOutcome:
+	"""A keepalive NOOP every `every_s`, as calibre sends while it polls a connected device."""
+	if remaining == 0:
+		return HoldOutcome(Held.CONNECTED, answered)
+	await asyncio.sleep(every_s)
+	match await call(peer, KEEPALIVE):
+		case EmptyAnswered(message=Ok()):
+			return await keep_alive(peer, every_s, remaining - 1, answered + 1)
+		case _:
+			return HoldOutcome(Held.CLOSED, answered)
 
 
 async def query_library(peer: Peer) -> Library:

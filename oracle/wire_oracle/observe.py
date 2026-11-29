@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 JP Hutchins
 """The probe harness: a scripted server behind the recording proxy, against headless KOReader."""
 
+import asyncio
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 import msgspec
@@ -13,6 +14,7 @@ from wire_oracle.messages.metadata import Model
 from wire_oracle.plan import Outcome
 from wire_oracle.proxy import recording_proxy
 from wire_oracle.server import scripted_server
+from wire_oracle.udp import Hello, answer_hello, broadcast_listener
 
 if TYPE_CHECKING:
 	from collections.abc import Awaitable, Callable, Sequence
@@ -51,6 +53,10 @@ class Observed(NamedTuple):
 	outcomes: tuple[Outcome, ...]
 	sessions: tuple[Session, ...]
 	unscripted_connections: int
+	hello: Hello | None = None
+
+
+type Announcer = Callable[[int], bytes]
 
 
 type Probe = Callable[[str, Variant, Path], Awaitable[ProbeResult]]
@@ -59,10 +65,18 @@ ORACLE_SERVER: Final = "oracle"
 
 
 async def observe(
-	name: str, config: KoreaderConfig, workdir: Path, scripts: Sequence[Script[Outcome]]
+	name: str,
+	config: KoreaderConfig,
+	workdir: Path,
+	scripts: Sequence[Script[Outcome]],
+	announcer: Announcer | None = None,
 ) -> Observed:
 	async with scripted_server(scripts) as (server_port, outcomes), recording_proxy(server_port) as proxy:
-		run = await run_koreader(config._replace(port=proxy.port), workdir)
+		run, hello = (
+			(await run_koreader(config._replace(port=proxy.port), workdir), None)
+			if announcer is None
+			else await discovered(config, workdir, announcer(proxy.port))
+		)
 	return Observed(
 		run,
 		tuple(outcomes),
@@ -79,7 +93,17 @@ async def observe(
 			for events in proxy.connections[: len(scripts)]
 		),
 		len(proxy.connections) - len(scripts),
+		hello,
 	)
+
+
+async def discovered(config: KoreaderConfig, workdir: Path, reply: bytes) -> tuple[KoreaderRun, Hello | None]:
+	"""KOReader run without an address, so it broadcasts `hello`; None when it never did."""
+	async with broadcast_listener() as listener:
+		answering = asyncio.create_task(answer_hello(listener, reply))
+		run = await run_koreader(config._replace(discover=True), workdir)
+		answering.cancel()
+		return run, answering.result() if answering.done() else None
 
 
 def result(
