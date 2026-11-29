@@ -25,7 +25,6 @@ mod linux {
     use std::rc::Rc;
 
     use async_executor::LocalExecutor;
-    use std::collections::BTreeSet;
 
     use calibre_files_core::{
         Admission, BookFile, Core, HELPER_THREAD, ReportReason, StartSend, ValidateInputs,
@@ -38,42 +37,12 @@ mod linux {
     const LONG_BOOK: [u8; 2048] = [b'x'; 2048];
     const SMALL_READS: usize = 256;
     const READS: usize = 2 * LONG_BOOK.len() / SMALL_READS;
-
-    /// The process's threads by name, from `/proc/self/task/*/comm`; one that ends while it is
-    /// read is left out.
-    fn threads() -> Vec<String> {
-        std::fs::read_dir("/proc/self/task")
-            .unwrap()
-            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
-            .map(|comm| comm.trim().to_owned())
-            .collect()
-    }
-
-    /// The threads once an ended helper has left `/proc` too.
-    fn settled() -> Vec<String> {
-        core::iter::once(())
-            .chain(
-                core::iter::repeat_with(|| {
-                    std::thread::sleep(core::time::Duration::from_millis(10));
-                })
-                .take(499),
-            )
-            .map(|()| threads())
-            .find(|now| !now.iter().any(|name| name == HELPER_THREAD))
-            .unwrap_or_else(threads)
-    }
-
-    /// The main thread and the reactor, with the session's one helper while the session lives.
-    fn within_budget(sample: &[String], main: &str) -> bool {
-        let names: BTreeSet<&str> = sample.iter().map(String::as_str).collect();
-        names.len() == sample.len()
-            && (names == BTreeSet::from([main, "async-io", HELPER_THREAD])
-                || names == BTreeSet::from([main, "async-io"]))
-    }
+    const REACTOR: &str = "async-io";
 
     pub fn two_books_stay_within_the_thread_budget() {
-        let main = threads().into_iter().next().unwrap();
-        let samples: Rc<RefCell<Vec<Vec<String>>>> = Rc::default();
+        let main = main_thread();
+        let reads: Rc<RefCell<Vec<Vec<Task>>>> = Rc::default();
+        let ends: RefCell<Vec<Vec<Task>>> = RefCell::default();
         let dir = tempfile::tempdir().unwrap();
         let books = write_books(
             dir.path(),
@@ -82,14 +51,7 @@ mod linux {
                 ("Second - Bea.txt", &LONG_BOOK),
             ],
         );
-        let chunked = Chunked::new(SMALL_READS);
-        (1..=READS).for_each(|read| {
-            let samples = Rc::clone(&samples);
-            chunked
-                .hooks()
-                .arm(read, Box::new(move || samples.borrow_mut().push(threads())));
-        });
-        let core = Core::with_hooks(chunked);
+        let core = Core::with_hooks(sampling_reads(&reads));
         let observer = core.observe();
         let executor = LocalExecutor::new();
         let (report, received) = async_io::block_on(executor.run(future::zip(
@@ -99,82 +61,37 @@ mod linux {
             }),
             async {
                 let port = listening(&observer).await;
-                samples.borrow_mut().push(threads());
+                ends.borrow_mut().push(threads());
                 let received = session(connect(port).await, &ReaderScript::default()).await;
-                samples.borrow_mut().push(threads());
+                ends.borrow_mut().push(threads());
                 received
             },
         )));
         assert_eq!(report.unwrap().reason, ReportReason::Completed);
         assert_eq!(received.unwrap().books.len(), 2);
-        let samples = samples.borrow();
+        assert_reads_name_the_helper(&reads.borrow());
+        let samples = merged(&reads, &ends);
         assert_eq!(
             samples.len(),
             READS + 2,
             "every read and both ends were sampled"
         );
-        let peak = samples.iter().map(Vec::len).max().unwrap_or(0);
-        let names: BTreeSet<&str> = samples.iter().flatten().map(String::as_str).collect();
         println!(
-            "thread budget: {count} samples, peak {peak} threads, names {names:?}",
-            count = samples.len()
+            "thread budget: {count} samples, peak {peak} threads",
+            count = samples.len(),
+            peak = samples.iter().map(Vec::len).max().unwrap_or(0)
         );
-        samples
-            .iter()
-            .for_each(|sample| assert!(within_budget(sample, &main), "over budget: {sample:?}"));
-        let after = settled();
-        assert_eq!(
-            after.iter().map(String::as_str).collect::<BTreeSet<_>>(),
-            BTreeSet::from([main.as_str(), "async-io"]),
-            "the helper ended with the session"
-        );
-        println!("thread budget: after the session, {after:?}");
-    }
-
-    /// Validate `books` again and again, sampling the threads after each, until `done`.
-    async fn validate_until<H: calibre_files_core::Hooks>(
-        core: &Core<H>,
-        books: &[BookFile],
-        done: &Cell<bool>,
-        samples: &RefCell<Vec<Vec<String>>>,
-    ) -> usize {
-        core::pin::pin!(
-            stream::repeat(())
-                .take_while(|()| !done.get())
-                .then(|()| async {
-                    assert!(
-                        core.request(ValidateInputs {
-                            books: books.into()
-                        })
-                        .await
-                        .is_ok()
-                    );
-                    samples.borrow_mut().push(threads());
-                })
-        )
-        .count()
-        .await
-    }
-
-    fn assert_within_budget(samples: &[Vec<String>], main: &str) {
-        assert_eq!(
-            samples.iter().find(|sample| !within_budget(sample, main)),
-            None,
-            "over budget"
-        );
-        assert_eq!(
-            settled()
-                .iter()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>(),
-            BTreeSet::from([main, "async-io"]),
-            "the helper ended with the last request that used it"
+        assert_within_budget(&samples, &main);
+        println!(
+            "thread budget: after the session, {after:?}",
+            after = settled(&main)
         );
     }
 
     pub fn validating_during_a_session_shares_its_helper() {
-        let main = threads().into_iter().next().unwrap();
-        let samples: Rc<RefCell<Vec<Vec<String>>>> = Rc::default();
+        let main = main_thread();
+        let reads: Rc<RefCell<Vec<Vec<Task>>>> = Rc::default();
+        let validated: RefCell<Vec<Vec<Task>>> = RefCell::default();
         let dir = tempfile::tempdir().unwrap();
         let books = write_books(
             dir.path(),
@@ -183,47 +100,46 @@ mod linux {
                 ("Second - Bea.txt", &LONG_BOOK),
             ],
         );
-        let chunked = Chunked::new(SMALL_READS);
-        (1..=READS).for_each(|read| {
-            let samples = Rc::clone(&samples);
-            chunked
-                .hooks()
-                .arm(read, Box::new(move || samples.borrow_mut().push(threads())));
-        });
-        let core = Core::with_hooks(chunked);
+        let core = Core::with_hooks(sampling_reads(&reads));
         let observer = core.observe();
         let done = Cell::new(false);
         let (validations, (report, received)) = async_io::block_on(future::zip(
-            validate_until(&core, &books, &done, &samples),
+            validate_until(&core, &books, &done, &validated),
             future::zip(
-                core.request(StartSend {
-                    books: books.clone(),
-                    options: options(Admission::Open),
-                }),
                 async {
-                    let received = session(
+                    let report = core
+                        .request(StartSend {
+                            books: books.clone(),
+                            options: options(Admission::Open),
+                        })
+                        .await;
+                    done.set(true);
+                    report
+                },
+                async {
+                    session(
                         connect(listening(&observer).await).await,
                         &ReaderScript::default(),
                     )
-                    .await;
-                    done.set(true);
-                    received
+                    .await
                 },
             ),
         ));
         assert_eq!(report.unwrap().reason, ReportReason::Completed);
         assert_eq!(received.unwrap().books.len(), 2);
         assert!(validations > 0, "a validation overlapped the session");
+        assert_reads_name_the_helper(&reads.borrow());
+        let samples = merged(&reads, &validated);
         println!(
             "thread budget: {validations} validations during the session, {count} samples",
-            count = samples.borrow().len()
+            count = samples.len()
         );
-        assert_within_budget(&samples.borrow(), &main);
+        assert_within_budget(&samples, &main);
     }
 
     pub fn two_validations_share_one_helper() {
-        let main = threads().into_iter().next().unwrap();
-        let samples: RefCell<Vec<Vec<String>>> = RefCell::default();
+        let main = main_thread();
+        let samples: RefCell<Vec<Vec<Task>>> = RefCell::default();
         let dir = tempfile::tempdir().unwrap();
         let names: Vec<String> = (0..200)
             .map(|index| format!("Book {index} - Ann.txt"))
@@ -266,5 +182,136 @@ mod linux {
         );
         println!("thread budget: {sample_count} samples during two validations");
         assert_within_budget(&samples.borrow(), &main);
+    }
+
+    /// Validate `books` again and again, sampling the threads after each, until `done`.
+    async fn validate_until<H: calibre_files_core::Hooks>(
+        core: &Core<H>,
+        books: &[BookFile],
+        done: &Cell<bool>,
+        samples: &RefCell<Vec<Vec<Task>>>,
+    ) -> usize {
+        core::pin::pin!(
+            stream::repeat(())
+                .take_while(|()| !done.get())
+                .then(|()| async {
+                    assert!(
+                        core.request(ValidateInputs {
+                            books: books.into()
+                        })
+                        .await
+                        .is_ok()
+                    );
+                    samples.borrow_mut().push(threads());
+                })
+        )
+        .count()
+        .await
+    }
+
+    /// Every read is sampled as it completes, after the helper ran it.
+    fn sampling_reads(samples: &Rc<RefCell<Vec<Vec<Task>>>>) -> Chunked {
+        let chunked = Chunked::new(SMALL_READS);
+        (1..=READS).for_each(|read| {
+            let samples = Rc::clone(samples);
+            chunked
+                .hooks()
+                .arm(read, Box::new(move || samples.borrow_mut().push(threads())));
+        });
+        chunked
+    }
+
+    fn merged(first: &RefCell<Vec<Vec<Task>>>, then: &RefCell<Vec<Vec<Task>>>) -> Vec<Vec<Task>> {
+        first
+            .borrow()
+            .iter()
+            .chain(then.borrow().iter())
+            .cloned()
+            .collect()
+    }
+
+    fn assert_reads_name_the_helper(reads: &[Vec<Task>]) {
+        assert_eq!(reads.len(), READS, "every read was sampled");
+        assert_eq!(
+            reads
+                .iter()
+                .find(|sample| !sample.iter().any(|task| task.name == HELPER_THREAD)),
+            None,
+            "a helper that ran a read has named itself"
+        );
+    }
+
+    fn assert_within_budget(samples: &[Vec<Task>], main: &Task) {
+        assert_eq!(
+            samples.iter().find(|sample| !within_budget(sample, main)),
+            None,
+            "over budget"
+        );
+        let after = settled(main);
+        assert!(
+            is_settled(&after, main),
+            "the helper ended with the last request that used it: {after:?}"
+        );
+    }
+
+    /// The main thread and at most two more: the reactor and the helper, each at most once, either
+    /// of them perhaps not yet named and so still under the name of the thread that spawned it.
+    fn within_budget(sample: &[Task], main: &Task) -> bool {
+        let named = |name: &str| sample.iter().filter(|task| task.name == name).count();
+        sample.contains(main)
+            && sample.len() <= 3
+            && named(REACTOR) <= 1
+            && named(HELPER_THREAD) <= 1
+            && sample.iter().all(|task| {
+                [main.name.as_str(), REACTOR, HELPER_THREAD].contains(&task.name.as_str())
+            })
+    }
+
+    fn is_settled(sample: &[Task], main: &Task) -> bool {
+        sample.len() == 2 && sample.contains(main) && sample.iter().any(|task| task.name == REACTOR)
+    }
+
+    /// The threads once the last helper has left `/proc` and the reactor has named itself.
+    fn settled(main: &Task) -> Vec<Task> {
+        core::iter::once(())
+            .chain(
+                core::iter::repeat_with(|| {
+                    std::thread::sleep(core::time::Duration::from_millis(10));
+                })
+                .take(499),
+            )
+            .map(|()| threads())
+            .find(|now| is_settled(now, main))
+            .unwrap_or_else(threads)
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Task {
+        tid: u32,
+        name: String,
+    }
+
+    fn main_thread() -> Task {
+        threads()
+            .into_iter()
+            .find(|task| task.tid == std::process::id())
+            .unwrap()
+    }
+
+    /// The process's threads, from `/proc/self/task`; one that ends while it is read is left out.
+    fn threads() -> Vec<Task> {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|task| {
+                let path = task.ok()?.path();
+                Some(Task {
+                    tid: path.file_name()?.to_str()?.parse().ok()?,
+                    name: std::fs::read_to_string(path.join("comm"))
+                        .ok()?
+                        .trim()
+                        .to_owned(),
+                })
+            })
+            .collect()
     }
 }
