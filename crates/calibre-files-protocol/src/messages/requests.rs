@@ -62,7 +62,8 @@ pub(crate) enum Request {
     PasswordRejected,
 }
 
-/// The eject `NOOP`, which exists only once the reader has answered the `FREE_SPACE` barrier.
+/// The eject `NOOP`, which exists only once the reader has answered the `FREE_SPACE` barrier, or
+/// while no book bytes have gone out at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Eject(());
 
@@ -96,6 +97,10 @@ impl core::fmt::Debug for Challenge {
 
 impl Eject {
     pub(crate) fn after(_answered: FreeSpaceBarrier) -> Self {
+        Self(())
+    }
+
+    pub(crate) fn before_books(_nothing_written: crate::session::NoBookBytes) -> Self {
         Self(())
     }
 }

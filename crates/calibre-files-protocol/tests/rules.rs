@@ -16,6 +16,7 @@ use common::calibre::{AnyRequest, Field};
 use common::driver::{
     FREE_SPACE, INITIALIZATION_INFO, OK, Run, error, initialization_info, plan, sent,
 };
+use rstest::rstest;
 
 fn opcodes(outputs: &[Output]) -> Vec<Opcode> {
     sent(outputs).iter().map(AnyRequest::opcode).collect()
@@ -445,19 +446,6 @@ fn an_unanswered_eject_is_a_timeout_but_the_book_stays_delivered() {
 }
 
 #[test]
-fn cancelling_mid_stream_leaves_that_book_possibly_partial_and_the_rest_not_sent() {
-    let run = Run::start(plan(&["a.epub", "b.epub", "c.epub"]))
-        .handshake()
-        .reply(30, OK)
-        .handle(35, Input::Cancel);
-    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
-    assert_eq!(
-        fates(&run),
-        [Fate::PossiblyPartial, Fate::NotSent, Fate::NotSent]
-    );
-}
-
-#[test]
 fn a_failed_stream_ends_the_session_with_the_book_possibly_partial() {
     let run = Run::start(plan(&["a.epub", "b.epub"]))
         .handshake()
@@ -569,8 +557,11 @@ fn accepting_while_a_keepalive_is_owed_waits_for_its_reply() {
 }
 
 #[test]
-fn declining_ends_the_session_with_nothing_sent() {
-    let run = confirming().handle(1_000, Input::Confirm(Decision::Decline));
+fn declining_ejects_the_reader_and_ends_with_nothing_sent() {
+    let declined = confirming().handle(1_000, Input::Confirm(Decision::Decline));
+    assert!(sent(declined.last()).iter().any(is_eject));
+    assert!(declined.end().is_none());
+    let run = declined.reply(1_100, OK);
     assert_eq!(
         run.end().unwrap().reason,
         EndReason::Declined(DeclineReason::User)
@@ -586,7 +577,9 @@ fn an_unanswered_confirmation_declines_by_timeout() {
             run.handle(due, Input::Tick).reply(due + 1, OK)
         });
     assert!(run.end().is_none());
-    let run = run.handle(120_020, Input::Tick);
+    let timed_out = run.handle(120_020, Input::Tick);
+    assert!(sent(timed_out.last()).iter().any(is_eject));
+    let run = timed_out.reply(120_030, OK);
     assert_eq!(
         run.end().unwrap().reason,
         EndReason::Declined(DeclineReason::Timeout)
@@ -714,4 +707,445 @@ fn a_late_confirmation_input_after_accepting_is_ignored() {
         .handle(1_002, Input::Confirm(Decision::Accept));
     assert!(run.end().is_none());
     assert_eq!(run.last(), []);
+}
+
+#[test]
+fn one_stale_reply_before_the_initialization_reply_is_set_aside() {
+    let run = Run::start(plan(&["a.epub"])).reply(5, OK);
+    assert!(run.end().is_none());
+    assert!(
+        run.last()
+            .contains(&Output::Trace(ProtocolTrace::StaleReplyDiscarded))
+    );
+    assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
+    let run = run.reply(10, &initialization_info());
+    assert_eq!(opcodes(run.last()), [Opcode::GetDeviceInformation]);
+}
+
+#[test]
+fn a_second_stale_reply_fails_the_handshake() {
+    let run = Run::start(plan(&["a.epub"])).reply(5, OK).reply(6, OK);
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::HandshakeFailed(HandshakeFailure::Protocol(SessionError::RepeatedStaleReply))
+    );
+}
+
+#[test]
+fn a_stale_reply_does_not_extend_the_initialization_deadline() {
+    let run = Run::start(plan(&["a.epub"]))
+        .reply(5_000, OK)
+        .handle(10_000, Input::Tick);
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::HandshakeFailed(HandshakeFailure::Protocol(SessionError::ReplyTimeout {
+            awaiting: Opcode::GetInitializationInfo
+        }))
+    );
+}
+
+#[test]
+fn declining_while_a_keepalive_is_owed_ejects_after_its_reply() {
+    let run = confirming()
+        .handle(5_020, Input::Tick)
+        .handle(5_500, Input::Confirm(Decision::Decline));
+    assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
+    let run = run.reply(6_000, OK);
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(6_100, OK);
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::Declined(DeclineReason::User)
+    );
+}
+
+#[test]
+fn cancelling_while_confirming_ejects_the_reader() {
+    let run = confirming().handle(1_000, Input::Cancel);
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.handle(1_100, Input::PeerClosed);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+    assert_eq!(fates(&run), [Fate::NotSent]);
+}
+
+#[test]
+fn cancelling_during_the_handshake_ejects_after_the_owed_reply() {
+    let run = Run::start(plan(&["a.epub"]))
+        .reply(10, &initialization_info())
+        .handle(15, Input::Cancel);
+    assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
+    let run = run.reply(20, common::driver::DEVICE_INFORMATION);
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(30, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+}
+
+fn every_book_through() -> Run {
+    Run::start(plan(&["a.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(40, Input::BookStreamed)
+}
+
+fn cancel_changes_nothing(run: Run) -> Run {
+    let cancelled = run.handle(55, Input::Cancel);
+    assert_eq!(opcodes(cancelled.last()), Vec::<Opcode>::new());
+    assert!(
+        cancelled
+            .last()
+            .contains(&Output::Trace(ProtocolTrace::CancelAfterBooks))
+    );
+    cancelled
+}
+
+#[test]
+fn a_cancel_at_the_barrier_with_every_book_through_changes_nothing() {
+    let barrier = cancel_changes_nothing(every_book_through()).reply(60, FREE_SPACE);
+    assert!(sent(barrier.last()).iter().any(is_eject));
+    let run = barrier.reply(70, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Completed);
+    assert_eq!(fates(&run), [Fate::Delivered]);
+}
+
+#[test]
+fn a_cancel_awaiting_the_eject_reply_with_every_book_through_changes_nothing() {
+    let run = cancel_changes_nothing(every_book_through().reply(50, FREE_SPACE)).reply(60, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Completed);
+    assert_eq!(fates(&run), [Fate::Delivered]);
+}
+
+#[rstest]
+#[case::reader_closes(Input::PeerClosed, SessionError::PeerClosed { awaiting: Some(Opcode::FreeSpace) })]
+#[case::deadline(Input::Tick, SessionError::ReplyTimeout { awaiting: Opcode::FreeSpace })]
+fn losing_the_reader_after_a_cancel_that_changed_nothing_still_fails(
+    #[case] lost: Input<'static>,
+    #[case] error: SessionError,
+) {
+    let run = cancel_changes_nothing(every_book_through()).handle(10_000_000, lost);
+    assert_eq!(run.end().unwrap().reason, EndReason::Failed(error));
+    assert_eq!(fates(&run), [Fate::PossiblyPartial]);
+}
+
+#[test]
+fn a_cancel_awaiting_the_last_books_send_ok_changes_nothing() {
+    let run = cancel_changes_nothing(Run::start(plan(&["a.epub"])).handshake())
+        .reply(60, OK)
+        .handle(70, Input::BookStreamed);
+    assert_eq!(opcodes(run.last()), [Opcode::FreeSpace]);
+    let run = run.reply(80, FREE_SPACE).reply(90, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Completed);
+    assert_eq!(fates(&run), [Fate::Delivered]);
+}
+
+#[test]
+fn a_cancel_while_streaming_the_last_accepted_book_keeps_later_skips() {
+    let run = cancel_changes_nothing(
+        Run::start(plan(&["a.epub", "b.cbr"]))
+            .handshake()
+            .reply(30, OK),
+    )
+    .handle(60, Input::BookStreamed);
+    assert!(run.last().contains(&Output::Outcome(BookOutcome {
+        book: BookIndex(1),
+        fate: Fate::SkippedUnacceptedExtension,
+    })));
+    let run = run.reply(70, FREE_SPACE).reply(80, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Completed);
+    assert_eq!(
+        fates(&run),
+        [Fate::Delivered, Fate::SkippedUnacceptedExtension]
+    );
+}
+
+#[test]
+fn an_abort_after_a_cancel_that_changed_nothing_still_ends_at_once() {
+    let run = cancel_changes_nothing(Run::start(plan(&["a.epub"])).handshake().reply(30, OK))
+        .handle(60, Input::Abort);
+    assert!(!sent(run.last()).iter().any(is_eject));
+    assert_eq!(run.end().unwrap().reason, EndReason::Aborted);
+    assert_eq!(fates(&run), [Fate::PossiblyPartial]);
+}
+
+#[test]
+fn a_cancel_during_a_book_with_more_to_send_still_cancels() {
+    let run = Run::start(plan(&["a.epub", "b.cbr", "c.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(35, Input::Cancel);
+    assert!(
+        !run.last()
+            .contains(&Output::Trace(ProtocolTrace::CancelAfterBooks))
+    );
+}
+
+/// After a graceful cancel: the books stop, the barrier and the eject close the link.
+fn closes_through_the_barrier(run: Run, now: u64) -> Run {
+    let barrier = run.reply(now, FREE_SPACE);
+    assert!(sent(barrier.last()).iter().any(is_eject));
+    let run = barrier.reply(now.saturating_add(10), OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+    run
+}
+
+#[test]
+fn cancelling_while_waiting_for_send_ok_finishes_that_book_and_sends_no_more() {
+    let streaming = Run::start(plan(&["a.epub", "b.epub"]))
+        .handshake()
+        .handle(25, Input::Cancel)
+        .reply(30, OK);
+    assert!(
+        streaming
+            .last()
+            .iter()
+            .any(|output| matches!(output, Output::Stream { .. }))
+    );
+    let streamed = streaming.handle(40, Input::BookStreamed);
+    assert_eq!(opcodes(streamed.last()), [Opcode::FreeSpace]);
+    let run = closes_through_the_barrier(streamed, 50);
+    assert_eq!(fates(&run), [Fate::Delivered, Fate::NotSent]);
+}
+
+#[test]
+fn cancelling_while_waiting_for_send_ok_then_a_refusal_closes_through_the_barrier() {
+    let refused = Run::start(plan(&["a.epub", "b.epub"]))
+        .handshake()
+        .handle(25, Input::Cancel)
+        .reply(30, &error("no"));
+    assert_eq!(opcodes(refused.last()), [Opcode::FreeSpace]);
+    let run = closes_through_the_barrier(refused, 40);
+    assert!(matches!(
+        fates(&run).as_slice(),
+        [Fate::Refused { .. }, Fate::NotSent]
+    ));
+}
+
+#[test]
+fn cancelling_mid_stream_finishes_that_book_and_sends_no_more() {
+    let streamed = Run::start(plan(&["a.epub", "b.epub", "c.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(35, Input::Cancel)
+        .handle(40, Input::BookStreamed);
+    assert_eq!(opcodes(streamed.last()), [Opcode::FreeSpace]);
+    let run = closes_through_the_barrier(streamed, 50);
+    assert_eq!(fates(&run), [Fate::Delivered, Fate::NotSent, Fate::NotSent]);
+}
+
+#[test]
+fn cancelling_before_the_initialization_reply_ejects_after_it() {
+    let run = Run::start(plan(&["a.epub"])).handle(5, Input::Cancel);
+    assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
+    let run = run.reply(10, &initialization_info());
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(20, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+}
+
+#[test]
+fn cancelling_while_draining_ejects_after_the_keepalive_reply() {
+    let run = confirming()
+        .handle(5_020, Input::Tick)
+        .handle(5_500, Input::Confirm(Decision::Accept))
+        .handle(5_600, Input::Cancel)
+        .reply(6_000, OK);
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(6_100, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+    assert_eq!(fates(&run), [Fate::NotSent]);
+}
+
+fn cancelled(run: Run) -> Run {
+    run.handle(1_000_000, Input::Cancel)
+}
+
+#[rstest]
+#[case::awaiting_initialization(Run::start(plan(&["a.epub", "b.epub"])), &[Fate::NotSent, Fate::NotSent])]
+#[case::closing_in_the_handshake(cancelled(Run::start(plan(&["a.epub"])).reply(10, &initialization_info())), &[Fate::NotSent])]
+#[case::confirming(confirming(), &[Fate::NotSent])]
+#[case::awaiting_send_ok(Run::start(plan(&["a.epub", "b.epub"])).handshake(), &[Fate::PossiblyPartial, Fate::NotSent])]
+#[case::streaming(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK), &[Fate::PossiblyPartial, Fate::NotSent])]
+#[case::streaming_after_a_cancel(cancelled(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK)), &[Fate::PossiblyPartial, Fate::NotSent])]
+#[case::written_but_unanswered(Run::start(plan(&["a.epub"])).handshake().reply(30, OK).handle(40, Input::BookStreamed), &[Fate::PossiblyPartial])]
+#[case::awaiting_the_eject_reply(Run::start(plan(&["a.epub"])).handshake().reply(30, OK).handle(40, Input::BookStreamed).reply(50, FREE_SPACE), &[Fate::Delivered])]
+fn aborting_ends_at_once_without_an_eject(#[case] run: Run, #[case] expected: &[Fate]) {
+    let aborted = run.handle(2_000_000, Input::Abort);
+    assert!(!sent(aborted.last()).iter().any(is_eject));
+    assert_eq!(aborted.end().unwrap().reason, EndReason::Aborted);
+    assert_eq!(fates(&aborted), expected);
+}
+
+#[rstest]
+#[case::closing_awaiting_initialization(Run::start(plan(&["a.epub"])).handle(5, Input::Cancel), EndReason::Cancelled, Opcode::GetInitializationInfo, &[Fate::NotSent])]
+#[case::closing_awaiting_device_information(Run::start(plan(&["a.epub"])).reply(10, &initialization_info()).handle(15, Input::Cancel), EndReason::Cancelled, Opcode::GetDeviceInformation, &[Fate::NotSent])]
+#[case::closing_after_a_decline_while_a_keepalive_is_owed(confirming().handle(5_020, Input::Tick).handle(5_500, Input::Confirm(Decision::Decline)), EndReason::Declined(DeclineReason::User), Opcode::Noop, &[Fate::NotSent])]
+#[case::closing_while_draining(confirming().handle(5_020, Input::Tick).handle(5_500, Input::Confirm(Decision::Accept)).handle(5_600, Input::Cancel), EndReason::Cancelled, Opcode::Noop, &[Fate::NotSent])]
+#[case::awaiting_the_eject_reply_after_a_cancel(confirming().handle(1_000, Input::Cancel), EndReason::Cancelled, Opcode::Noop, &[Fate::NotSent])]
+#[case::awaiting_the_eject_reply_after_a_decline(confirming().handle(1_000, Input::Confirm(Decision::Decline)), EndReason::Declined(DeclineReason::User), Opcode::Noop, &[Fate::NotSent])]
+#[case::awaiting_the_barrier_after_a_mid_book_cancel(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel).handle(40, Input::BookStreamed), EndReason::Cancelled, Opcode::FreeSpace, &[Fate::PossiblyPartial, Fate::NotSent])]
+#[case::awaiting_the_eject_reply_after_a_mid_book_cancel(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel).handle(40, Input::BookStreamed).reply(50, FREE_SPACE), EndReason::Cancelled, Opcode::Noop, &[Fate::Delivered, Fate::NotSent])]
+fn once_the_user_has_stopped_losing_the_reader_ends_for_the_users_reason(
+    #[case] run: Run,
+    #[case] reason: EndReason,
+    #[case] awaiting: Opcode,
+    #[case] expected: &[Fate],
+    #[values(Input::PeerClosed, Input::Tick)] lost: Input<'static>,
+) {
+    let ended = run.handle(10_000_000, lost);
+    assert!(
+        ended
+            .last()
+            .contains(&Output::Trace(ProtocolTrace::ErrorWhileClosing {
+                error: match lost {
+                    Input::PeerClosed => SessionError::PeerClosed {
+                        awaiting: Some(awaiting)
+                    },
+                    _ => SessionError::ReplyTimeout { awaiting },
+                }
+            }))
+    );
+    assert_eq!(ended.end().unwrap().reason, reason);
+    assert_eq!(fates(&ended), expected);
+}
+
+#[test]
+fn a_stale_reply_while_closing_in_the_handshake_is_set_aside_before_the_eject() {
+    let run = Run::start(plan(&["a.epub"]))
+        .handle(5, Input::Cancel)
+        .reply(8, OK);
+    assert!(
+        run.last()
+            .contains(&Output::Trace(ProtocolTrace::StaleReplyDiscarded))
+    );
+    assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
+    let run = run.reply(10, &initialization_info());
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(20, OK);
+    assert_eq!(run.end().unwrap().reason, EndReason::Cancelled);
+}
+
+#[test]
+fn a_reply_owed_while_closing_the_handshake_that_does_not_decode_fails_the_handshake() {
+    let run = Run::start(plan(&["a.epub"]))
+        .reply(10, &initialization_info())
+        .handle(15, Input::Cancel)
+        .reply(20, r#"[0,{"device_info":7}]"#);
+    assert!(!sent(run.last()).iter().any(is_eject));
+    assert!(matches!(
+        run.end().unwrap().reason,
+        EndReason::HandshakeFailed(HandshakeFailure::Protocol(SessionError::Decode {
+            awaiting: Some(Opcode::GetDeviceInformation),
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn a_second_stale_reply_while_closing_the_handshake_fails_the_handshake() {
+    let run = Run::start(plan(&["a.epub"]))
+        .handle(5, Input::Cancel)
+        .reply(8, OK)
+        .reply(9, OK);
+    assert!(!sent(run.last()).iter().any(is_eject));
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::HandshakeFailed(HandshakeFailure::Protocol(SessionError::RepeatedStaleReply))
+    );
+}
+
+#[rstest]
+#[case::after_a_cancel(confirming().handle(1_000, Input::Cancel), EndReason::Cancelled)]
+#[case::after_a_decline(confirming().handle(1_000, Input::Confirm(Decision::Decline)), EndReason::Declined(DeclineReason::User))]
+#[case::after_a_mid_book_cancel(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel).handle(40, Input::BookStreamed).reply(50, FREE_SPACE), EndReason::Cancelled)]
+fn a_failed_eject_reply_after_the_user_stopped_ends_for_the_users_reason(
+    #[case] run: Run,
+    #[case] reason: EndReason,
+    #[values("refused", "undecodable")] reply: &str,
+) {
+    let ended = run.reply(
+        2_000,
+        &match reply {
+            "refused" => error("no"),
+            _ => "[0,7]".to_owned(),
+        },
+    );
+    assert_eq!(ended.end().unwrap().reason, reason);
+    assert!(ended.last().iter().any(|output| matches!(
+        output,
+        Output::Trace(ProtocolTrace::ErrorWhileClosing {
+            error: SessionError::Refused {
+                awaiting: Opcode::Noop,
+                ..
+            } | SessionError::Decode {
+                awaiting: Some(Opcode::Noop),
+                ..
+            }
+        })
+    )));
+}
+
+#[test]
+fn a_refused_eject_after_every_book_still_fails() {
+    let run = Run::start(plan(&["a.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(40, Input::BookStreamed)
+        .reply(50, FREE_SPACE)
+        .reply(60, &error("no"));
+    assert!(matches!(
+        run.end().unwrap().reason,
+        EndReason::Failed(SessionError::Refused {
+            awaiting: Opcode::Noop,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn books_after_a_graceful_cancel_are_not_sent_even_if_unaccepted() {
+    let run = Run::start(plan(&["a.epub", "b.cbr", "c.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(35, Input::Cancel)
+        .handle(40, Input::BookStreamed);
+    assert!(!run.outputs().any(|output| matches!(
+        output,
+        Output::Trace(ProtocolTrace::ExtensionNotAccepted { .. })
+    )));
+    let run = closes_through_the_barrier(run, 50);
+    assert_eq!(fates(&run), [Fate::Delivered, Fate::NotSent, Fate::NotSent]);
+}
+
+#[test]
+fn a_cancel_after_a_decline_keeps_the_decline() {
+    let run = confirming()
+        .handle(5_020, Input::Tick)
+        .handle(5_500, Input::Confirm(Decision::Decline))
+        .handle(5_600, Input::Cancel)
+        .reply(6_000, OK);
+    assert!(sent(run.last()).iter().any(is_eject));
+    let run = run.reply(6_100, OK);
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::Declined(DeclineReason::User)
+    );
+}
+
+#[rstest]
+#[case::awaiting_send_ok_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: Some(Opcode::SendBook) })]
+#[case::awaiting_send_ok_deadline(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::Tick, SessionError::ReplyTimeout { awaiting: Opcode::SendBook })]
+#[case::streaming_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: None })]
+#[case::streaming_write_failed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::StreamFailed, SessionError::StreamFailed)]
+fn losing_the_reader_mid_book_after_a_cancel_ends_cancelled(
+    #[case] run: Run,
+    #[case] lost: Input<'static>,
+    #[case] error: SessionError,
+) {
+    let ended = run.handle(10_000_000, lost);
+    assert!(
+        ended
+            .last()
+            .contains(&Output::Trace(ProtocolTrace::ErrorWhileClosing { error }))
+    );
+    assert_eq!(ended.end().unwrap().reason, EndReason::Cancelled);
+    assert_eq!(fates(&ended), [Fate::PossiblyPartial, Fate::NotSent]);
 }

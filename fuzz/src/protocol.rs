@@ -228,6 +228,7 @@ enum Step {
     StreamFailed,
     PeerClosed,
     Cancel,
+    Abort,
 }
 
 impl Step {
@@ -241,6 +242,7 @@ impl Step {
             Self::StreamFailed => Input::StreamFailed,
             Self::PeerClosed => Input::PeerClosed,
             Self::Cancel => Input::Cancel,
+            Self::Abort => Input::Abort,
         }
     }
 }
@@ -257,7 +259,7 @@ fn inputs(script: &[u8]) -> impl Iterator<Item = (u64, Step)> + '_ {
 fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
     let (&[selector, advance], rest) = script.split_first_chunk::<2>()?;
     let advance = u64::from(advance) * 100;
-    match selector % 9 {
+    match selector % 10 {
         0 => {
             let (&length, rest) = rest.split_first()?;
             let (bytes, rest) = rest.split_at(usize::from(length).min(rest.len()));
@@ -270,6 +272,7 @@ fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
         5 => Some((rest, (advance, Step::BookStreamed))),
         6 => Some((rest, (advance, Step::StreamFailed))),
         7 => Some((rest, (advance, Step::PeerClosed))),
-        _ => Some((rest, (advance, Step::Cancel))),
+        8 => Some((rest, (advance, Step::Cancel))),
+        _ => Some((rest, (advance, Step::Abort))),
     }
 }

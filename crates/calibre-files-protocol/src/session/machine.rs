@@ -3,7 +3,7 @@
 
 use serde::de::DeserializeOwned;
 
-pub(super) use super::phase::{Keepalive, Phase};
+pub(super) use super::phase::{Ending, Keepalive, Owed, Phase, StaleReply};
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
     HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, Millis, Output, Plan, REPLY_DEADLINE,
@@ -24,6 +24,8 @@ pub struct Session {
     pub(super) fates: Box<[Fate]>,
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
+    /// Set by a graceful cancel or a decline; every clean close ends with it.
+    pub(super) ending: Ending,
 }
 
 /// A session and the outputs that got it there, in order.
@@ -44,10 +46,12 @@ impl Session {
             decoder: FrameDecoder::default(),
             phase: Phase::AwaitingInitializationInfo {
                 deadline: now.after(REPLY_DEADLINE),
+                stale_reply: StaleReply::Allowed,
             },
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
+            ending: Ending::Completed,
         })
         .send(&Request::GetInitializationInfo { password_challenge })
         .finish(None)
@@ -62,7 +66,8 @@ impl Session {
             (_, Input::Received(bytes)) => self.received(now, bytes),
             (_, Input::Tick) => self.tick(now),
             (_, Input::PeerClosed) => self.peer_closed(),
-            (_, Input::Cancel) => self.end(EndReason::Cancelled),
+            (_, Input::Cancel) => self.cancel(now),
+            (_, Input::Abort) => self.end(EndReason::Aborted),
             (Phase::Confirming { keepalive, .. }, Input::Confirm(Decision::Accept)) => {
                 match keepalive {
                     Keepalive::Due(_) => self.next_book(now),
@@ -72,7 +77,7 @@ impl Session {
                 }
             }
             (Phase::Confirming { .. }, Input::Confirm(Decision::Decline)) => {
-                self.end(EndReason::Declined(DeclineReason::User))
+                self.close(now, Ending::Declined(DeclineReason::User))
             }
             (Phase::Confirming { until, keepalive }, Input::ExtendConfirmation { by }) => {
                 Transition::idle(self)
@@ -85,7 +90,7 @@ impl Session {
                     })
             }
             (Phase::Streaming, Input::BookStreamed) => self.streamed(now),
-            (Phase::Streaming, Input::StreamFailed) => self.fail(SessionError::StreamFailed),
+            (Phase::Streaming, Input::StreamFailed) => self.lost(SessionError::StreamFailed),
             (phase, Input::Confirm(_) | Input::ExtendConfirmation { .. })
                 if self.plan.confirmation != Confirmation::Skip && phase.past_confirmation() =>
             {
@@ -134,9 +139,13 @@ impl Session {
                     .push(Output::Trace(ProtocolTrace::ClientNoop)),
                 Err(error) => self.decode_failed(error),
             },
-            (false, Phase::AwaitingInitializationInfo { .. }) => {
-                self.initialization_info(now, frame)
-            }
+            (
+                false,
+                Phase::AwaitingInitializationInfo {
+                    deadline,
+                    stale_reply,
+                },
+            ) => self.initialization_info(now, frame, deadline, stale_reply),
             (false, Phase::AwaitingDeviceInformation { .. }) => self.device_information(now, frame),
             (
                 false,
@@ -158,6 +167,9 @@ impl Session {
             }
             (false, Phase::AwaitingFreeSpace { .. }) => self.free_space(now, frame),
             (false, Phase::AwaitingEjectReply { .. }) => self.eject_reply(frame),
+            (false, Phase::Closing { deadline, owed }) => {
+                self.owed_reply(now, frame, deadline, owed)
+            }
             (
                 false,
                 Phase::Confirming {
@@ -176,11 +188,20 @@ impl Session {
         frame: &Frame,
         then: impl FnOnce(Self, Answer<T>) -> Transition,
     ) -> Transition {
+        self.answer_else(frame, Self::decode_failed, then)
+    }
+
+    pub(super) fn answer_else<T: DeserializeOwned>(
+        self,
+        frame: &Frame,
+        failed: impl FnOnce(Self, crate::DecodeError) -> Transition,
+        then: impl FnOnce(Self, Answer<T>) -> Transition,
+    ) -> Transition {
         match decode_answer::<T>(frame) {
             Ok(decoded) => Transition::idle(self)
                 .unknown_fields(u8::from(decoded.message.opcode()), decoded.ignored)
                 .and(|session| then(session, decoded.message)),
-            Err(error) => self.decode_failed(error),
+            Err(error) => failed(self, error),
         }
     }
 
@@ -194,20 +215,10 @@ impl Session {
         })
     }
 
-    fn eject_reply(self, frame: &Frame) -> Transition {
-        self.answer::<Empty>(frame, |session, answer| match answer {
-            Answer::Ok(Empty {}) => session.end(EndReason::Completed),
-            Answer::Error(error) => session.fail(SessionError::Refused {
-                awaiting: Opcode::Noop,
-                message: (&error.message).into(),
-            }),
-        })
-    }
-
     fn tick(self, now: Millis) -> Transition {
         match self.phase {
             Phase::Confirming { until, .. } if now >= until => {
-                self.end(EndReason::Declined(DeclineReason::Timeout))
+                self.close(now, Ending::Declined(DeclineReason::Timeout))
             }
             Phase::Confirming {
                 until,
@@ -221,20 +232,9 @@ impl Session {
                     })
             }
             phase => match (phase.deadline(), phase.awaiting()) {
-                (Some(deadline), Some(awaiting)) if now >= deadline => {
-                    self.fail(SessionError::ReplyTimeout { awaiting })
-                }
+                (Some(deadline), Some(awaiting)) if now >= deadline => self.reply_timeout(awaiting),
                 _ => Transition::idle(self),
             },
-        }
-    }
-
-    fn peer_closed(self) -> Transition {
-        match self.phase {
-            Phase::AwaitingEjectReply { .. } => self.end(EndReason::Completed),
-            phase => self.fail(SessionError::PeerClosed {
-                awaiting: phase.awaiting(),
-            }),
         }
     }
 
@@ -247,14 +247,18 @@ impl Session {
         self.fail(SessionError::Decode { awaiting, error })
     }
 
-    /// End on an error: before the device has identified itself, as a failed handshake.
+    /// End on an error: before the device has identified itself, even while closing, as a failed
+    /// handshake.
     pub(super) fn fail(self, error: SessionError) -> Transition {
         match self.phase {
-            Phase::AwaitingInitializationInfo { .. } | Phase::AwaitingDeviceInformation { .. } => {
-                self.end(EndReason::HandshakeFailed(HandshakeFailure::Protocol(
-                    error,
-                )))
-            }
+            Phase::AwaitingInitializationInfo { .. }
+            | Phase::AwaitingDeviceInformation { .. }
+            | Phase::Closing {
+                owed: Owed::InitializationInfo(_) | Owed::DeviceInformation,
+                ..
+            } => self.end(EndReason::HandshakeFailed(HandshakeFailure::Protocol(
+                error,
+            ))),
             _ => self.end(EndReason::Failed(error)),
         }
     }

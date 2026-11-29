@@ -1,21 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::machine::{Keepalive, Phase, Session, Transition};
+use super::machine::{Keepalive, Phase, Session, StaleReply, Transition};
 use super::{
     Authentication, Confirmation, DeviceIdentity, EndReason, HandshakeFailure, KEEPALIVE_INTERVAL,
-    Millis, Output, REPLY_DEADLINE,
+    Millis, Output, REPLY_DEADLINE, SessionError,
 };
 use crate::messages::Request;
 use crate::{
-    Answer, Challenge, DeviceInformationReply, Frame, InitializationInfoReply, PasswordHash,
-    ProtocolTrace,
+    Answer, Challenge, DeviceInformationReply, Empty, Frame, InitializationInfoReply, PasswordHash,
+    ProtocolTrace, decode_answer,
 };
 
 impl Session {
-    /// Check the password, then ask for the device information at once: the reader allows one
-    /// second between the two requests.
-    pub(super) fn initialization_info(self, now: Millis, frame: &Frame) -> Transition {
+    /// Set aside one stale reply from the reader's previous connection, then check the password and
+    /// ask for the device information at once: the reader allows one second between the two.
+    pub(super) fn initialization_info(
+        self,
+        now: Millis,
+        frame: &Frame,
+        deadline: Millis,
+        stale_reply: StaleReply,
+    ) -> Transition {
+        match (is_stale_reply(frame), stale_reply) {
+            (true, StaleReply::Allowed) => Transition::idle(self)
+                .push(Output::Trace(ProtocolTrace::StaleReplyDiscarded))
+                .enter(Phase::AwaitingInitializationInfo {
+                    deadline,
+                    stale_reply: StaleReply::Discarded,
+                }),
+            (true, StaleReply::Discarded) => self.fail(SessionError::RepeatedStaleReply),
+            (false, _) => self.initialization_reply(now, frame),
+        }
+    }
+
+    fn initialization_reply(self, now: Millis, frame: &Frame) -> Transition {
         self.answer::<InitializationInfoReply>(frame, |session, answer| match answer {
             Answer::Error(error) => {
                 session.end(EndReason::HandshakeFailed(HandshakeFailure::Refused {
@@ -77,6 +96,12 @@ impl Session {
                 }),
         })
     }
+}
+
+/// An `OK` with an empty payload: never an initialization reply, always one owed elsewhere.
+pub(super) fn is_stale_reply(frame: &Frame) -> bool {
+    decode_answer::<Empty>(frame)
+        .is_ok_and(|decoded| decoded.ignored.is_empty() && decoded.message == Answer::Ok(Empty {}))
 }
 
 /// Whether the reader proved it knows the password; `None` when none is configured.

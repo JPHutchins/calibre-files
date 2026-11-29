@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod books;
+mod closing;
 mod handshake;
 mod machine;
 mod phase;
@@ -14,6 +15,7 @@ use crate::{
 };
 
 pub use machine::Session;
+pub(crate) use phase::NoBookBytes;
 
 /// A monotonic instant or span in milliseconds, as the executor's clock reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -92,7 +94,10 @@ pub enum Input<'bytes> {
     /// The executor could not write all of them.
     StreamFailed,
     PeerClosed,
+    /// Stop gracefully: finish the book in flight, then close with an eject.
     Cancel,
+    /// Stop now, without an eject: the book in flight may be partial.
+    Abort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -161,6 +166,7 @@ pub enum EndReason {
     HandshakeFailed(HandshakeFailure),
     Declined(DeclineReason),
     Cancelled,
+    Aborted,
     Failed(SessionError),
 }
 
@@ -204,6 +210,8 @@ pub enum SessionError {
     Encoding {
         opcode: Opcode,
     },
+    /// A second reply owed to an earlier connection arrived on this one.
+    RepeatedStaleReply,
 }
 
 /// An [`Input`] without its data, to name one that arrived out of order.

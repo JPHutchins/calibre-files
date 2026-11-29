@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::{BookIndex, BookLength, FieldName, Opcode};
+use crate::{BookIndex, BookLength, FieldName, Opcode, SessionError};
 
 /// What the session observed, for the executor to forward to `tracing`. Frames appear as opcode
 /// and length only: never book bytes, the password, the challenge or the hash.
@@ -35,6 +35,15 @@ pub enum ProtocolTrace {
     },
     PasswordVerified,
     ClientNoop,
+    /// The reader's reply owed to an earlier connection, set aside.
+    StaleReplyDiscarded,
+    /// A cancel that arrived once every book was through; the session closes as it would have.
+    CancelAfterBooks,
+    /// An error after the user stopped the session, or the reader closing after the eject; the
+    /// session still ends for its planned reason.
+    ErrorWhileClosing {
+        error: SessionError,
+    },
 }
 
 /// The session's phases, as traces name them.
@@ -48,5 +57,6 @@ pub enum Phase {
     Streaming,
     AwaitingFreeSpace,
     AwaitingEjectReply,
+    Closing,
     Ended,
 }

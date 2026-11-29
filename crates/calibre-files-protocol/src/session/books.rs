@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::machine::{Phase, Session, Transition};
+use super::machine::{Ending, Phase, Session, Transition};
 use super::{BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
 use crate::messages::{Eject, FreeSpaceBarrier, Request};
 use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, OutgoingBook, ProtocolTrace};
 
 impl Session {
     /// Skip every next book the reader doesn't accept, then send the first it does; after the
-    /// last book, send the `FREE_SPACE` barrier.
+    /// last book, or once a graceful cancel has let the current one finish, send the `FREE_SPACE`
+    /// barrier.
     pub(super) fn next_book(self, now: Millis) -> Transition {
         let first = self.fates.len();
         let skips: Box<[usize]> = (first..self.plan.books.len())
             .take_while(|&index| {
-                self.plan
-                    .books
-                    .get(index)
-                    .is_some_and(|book| !self.accepts(book))
+                self.ending == Ending::Completed
+                    && self
+                        .plan
+                        .books
+                        .get(index)
+                        .is_some_and(|book| !self.accepts(book))
             })
             .collect();
         Transition::idle(Self {
@@ -44,7 +47,13 @@ impl Session {
 
     fn send_book_or_barrier(self, now: Millis) -> Transition {
         let deadline = now.after(REPLY_DEADLINE);
-        match self.plan.books.get(self.fates.len()).cloned() {
+        match self
+            .plan
+            .books
+            .get(self.fates.len())
+            .filter(|_| self.ending == Ending::Completed)
+            .cloned()
+        {
             Some(book) => {
                 let (index, length) = (BookIndex::of(self.fates.len()), book.length);
                 let request = Request::SendBook {
@@ -66,7 +75,7 @@ impl Session {
         }
     }
 
-    fn accepts(&self, book: &OutgoingBook) -> bool {
+    pub(super) fn accepts(&self, book: &OutgoingBook) -> bool {
         book.lpath
             .as_str()
             .rsplit_once('.')
