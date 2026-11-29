@@ -19,9 +19,6 @@ use crate::wire::{
     write_reply,
 };
 
-/// The ports KOReader broadcasts its `hello` to, in calibre's order.
-pub const DISCOVERY_PORTS: [u16; 5] = [54982, 48123, 39001, 44044, 59678];
-
 const KOREADER_EXTENSIONS: [&str; 21] = [
     "epub", "fb2", "mobi", "azw", "xps", "doc", "docx", "djv", "djvu", "pdf", "cbz", "htm", "html",
     "xhtml", "pdb", "prc", "rtf", "txt", "md", "chm", "zip",

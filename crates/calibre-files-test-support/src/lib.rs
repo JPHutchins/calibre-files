@@ -7,10 +7,13 @@
 
 mod hook;
 mod reader;
+mod scenario;
 mod wire;
 
 pub use hook::{Chunked, ChunkedReader, Hooks};
-pub use reader::{
-    DISCOVERY_PORTS, Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session,
+pub use reader::{Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session};
+pub use scenario::{
+    Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,
+    run,
 };
 pub use wire::{JsonCategory, SentMetadata, WireError};
