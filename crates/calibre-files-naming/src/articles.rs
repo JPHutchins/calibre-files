@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // SPDX-FileCopyrightText: 2010 Kovid Goyal <kovid@kovidgoyal.net>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's resources/default_tweaks.py (per_language_title_sort_articles).
 

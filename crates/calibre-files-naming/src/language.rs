@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // SPDX-FileCopyrightText: 2009 Kovid Goyal <kovid at kovidgoyal.net>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/utils/localization.py (canonicalize_lang).
 

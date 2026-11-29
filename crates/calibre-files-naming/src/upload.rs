@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2012 Charles Haley
 // SPDX-FileCopyrightText: 2008-2026 Kovid Goyal <kovid@kovidgoyal.net>
 // SPDX-FileCopyrightText: 2009 Kovid Goyal <kovid@kovidgoyal.net>
+// SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/devices/smart_device_app/driver.py (_create_upload_path) and
 // src/calibre/library/save_to_disk.py (get_component_metadata, get_components), for the template
