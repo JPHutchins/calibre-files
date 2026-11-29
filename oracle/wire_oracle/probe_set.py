@@ -14,7 +14,19 @@ from wire_oracle.fixture import Variant
 from wire_oracle.koreader import KoreaderConfig, KoreaderRun, sha256
 from wire_oracle.messages.metadata import BookMetadata
 from wire_oracle.observe import Check, Observed, ProbeResult, observe, result
-from wire_oracle.plan import Held, Hold, Plan, Reply, ReplyKind, SentBook, Tail, metadata, run_plan
+from wire_oracle.plan import (
+	Held,
+	Hold,
+	Plan,
+	Reply,
+	ReplyKind,
+	SentBook,
+	Tail,
+	close_with_reply_owed,
+	metadata,
+	run_plan,
+	stale_reply_then_eject,
+)
 from wire_oracle.server import password_hash
 from wire_oracle.subsets import KeptField, without
 from wire_oracle.udp import KOREADER_PORT, announce, bare
@@ -573,6 +585,31 @@ async def pushed(name: str, variant: Variant, workdir: Path, books: tuple[BookSp
 	)
 
 
+async def stale_reply_on_reconnect(name: str, variant: Variant, workdir: Path) -> ProbeResult:
+	"""The server closes while KOReader owes a reply: KOReader reconnects at once and opens with that reply."""
+	observed = await observe(
+		name, KoreaderConfig(variant, 0), workdir, [close_with_reply_owed, stale_reply_then_eject]
+	)
+	return result(
+		name,
+		variant,
+		observed,
+		(
+			Check(name="reconnected", expected=True, observed=len(observed.sessions) == 2),
+			Check(
+				name="stale_reply_opens_reconnection",
+				expected=True,
+				observed=any(outcome.stale_reply == OK for outcome in observed.outcomes),
+			),
+			Check(
+				name="eject_answered_on_reconnection",
+				expected=True,
+				observed=any(outcome.eject == OK for outcome in observed.outcomes),
+			),
+		),
+	)
+
+
 async def held_link(name: str, variant: Variant, workdir: Path, how: Hold) -> ProbeResult:
 	"""The link held after GET_DEVICE_INFORMATION, as while a user confirms the device; then one book."""
 	book = sent(PLAIN, "plain.epub")
@@ -633,6 +670,7 @@ SCRIPTED_PROBES: Final[frozendict[str, Probe]] = frozendict(
 		("search_title_and_authors_only", search_title_and_authors_only),
 		("push_one_book", partial(pushed, books=(PLAIN,))),
 		("push_two_books", partial(pushed, books=(PLAIN, RICH))),
+		("stale_reply_on_reconnect", stale_reply_on_reconnect),
 	)
 )
 DISCOVERY_PROBES: Final[frozendict[str, Probe]] = frozendict(

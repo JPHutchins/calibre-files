@@ -14,11 +14,11 @@ from wire_oracle.messages.replies import (
 	BookCountAnswer,
 	BookIdAnswer,
 	BookMetadataAnswer,
-	ClientNoop,
 	DeviceInformationAnswer,
 	EmptyAnswer,
 	FreeSpaceAnswer,
 	InitializationInfoAnswer,
+	UnowedFrame,
 )
 from wire_oracle.messages.requests import Request
 
@@ -99,7 +99,7 @@ class BookMetadataAnswered(Event, frozen=True, tag="book_metadata_answer"):
 
 class ClientNoopSent(Event, frozen=True, tag="client_noop"):
 	length: int
-	message: ClientNoop
+	message: UnowedFrame
 
 
 type Answered = (

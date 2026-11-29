@@ -1,0 +1,290 @@
+{
+ "probe": "stale_reply_on_reconnect",
+ "variant": "master_plugin",
+ "checks": [
+  {
+   "name": "reconnected",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "stale_reply_opens_reconnection",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "eject_answered_on_reconnection",
+   "expected": true,
+   "observed": true
+  },
+  {
+   "name": "koreader_quit_by_patch",
+   "expected": true,
+   "observed": true
+  }
+ ],
+ "outcomes": [
+  {
+   "init": {
+    "kind": "OK"
+   },
+   "device_information": {
+    "kind": "OK"
+   },
+   "send_book": [],
+   "listed": [],
+   "listed_titles": []
+  },
+  {
+   "init": {
+    "kind": "SILENT"
+   },
+   "stale_reply": {
+    "kind": "OK"
+   },
+   "send_book": [],
+   "listed": [],
+   "listed_titles": [],
+   "eject": {
+    "kind": "OK"
+   }
+  }
+ ],
+ "sessions": [
+  {
+   "name": "stale_reply_on_reconnect",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.06614000085392036,
+     "direction": "server_to_client",
+     "size": 34
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.06614000085392036,
+     "length": 32,
+     "message": [
+      9,
+      {
+       "calibre_version": [
+        9,
+        17,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 49.484519000543514,
+     "direction": "client_to_server",
+     "size": 787
+    },
+    {
+     "kind": "initialization_info_answer",
+     "t_ms": 49.484519000543514,
+     "length": 784,
+     "message": [
+      0,
+      {
+       "appName": "KOReader",
+       "acceptedExtensions": [
+        "epub",
+        "fb2",
+        "mobi",
+        "azw",
+        "xps",
+        "doc",
+        "docx",
+        "djv",
+        "djvu",
+        "pdf",
+        "cbz",
+        "htm",
+        "html",
+        "xhtml",
+        "pdb",
+        "prc",
+        "rtf",
+        "txt",
+        "md",
+        "chm",
+        "zip"
+       ],
+       "cacheUsesLpaths": true,
+       "canAcceptLibraryInfo": true,
+       "canDeleteMultipleBooks": true,
+       "canReceiveBookBinary": true,
+       "canSendOkToSendbook": true,
+       "canStreamBooks": true,
+       "canStreamMetadata": true,
+       "canUseCachedMetadata": true,
+       "ccVersionNumber": "v2026.07.1",
+       "coverHeight": 240,
+       "deviceKind": "Linux",
+       "deviceName": "KOReader (Linux)",
+       "extensionPathLengths": {
+        "pdb": 3,
+        "htm": 3,
+        "prc": 3,
+        "html": 4,
+        "doc": 3,
+        "cbz": 3,
+        "xhtml": 5,
+        "djv": 3,
+        "md": 2,
+        "docx": 4,
+        "pdf": 3,
+        "zip": 3,
+        "epub": 4,
+        "xps": 3,
+        "chm": 3,
+        "txt": 3,
+        "fb2": 3,
+        "rtf": 3,
+        "djvu": 4,
+        "azw": 3,
+        "mobi": 4
+       },
+       "passwordHash": "",
+       "maxBookContentPacketLen": 4096,
+       "useUuidFileNames": false,
+       "versionOK": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 50.00816299798316,
+     "direction": "server_to_client",
+     "size": 7
+    },
+    {
+     "kind": "request",
+     "t_ms": 50.00816299798316,
+     "length": 6,
+     "message": [
+      3,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 99.15248800098198,
+     "direction": "client_to_server",
+     "size": 110
+    },
+    {
+     "kind": "device_information_answer",
+     "t_ms": 99.15248800098198,
+     "length": 107,
+     "message": [
+      0,
+      {
+       "device_info": {
+        "device_name": "KOReader (Linux)"
+       },
+       "device_version": "v2026.07.1",
+       "version": "v2026.07.1"
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 99.69944099793793,
+     "direction": "server_to_client",
+     "size": 8
+    },
+    {
+     "kind": "request",
+     "t_ms": 99.69944099793793,
+     "length": 7,
+     "message": [
+      12,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 99.83722099786974,
+     "direction": "server_to_client"
+    },
+    {
+     "kind": "close",
+     "t_ms": 100.01152599943453,
+     "direction": "client_to_server"
+    }
+   ]
+  },
+  {
+   "name": "stale_reply_on_reconnect",
+   "server": "oracle",
+   "koreader_version": "v2026.07.1+calibre.koplugin@afff28b",
+   "koreader_variant": "master_plugin",
+   "events": [
+    {
+     "kind": "chunk",
+     "t_ms": 0.028817998099839315,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "client_noop",
+     "t_ms": 0.028817998099839315,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 0.3623589982453268,
+     "direction": "server_to_client",
+     "size": 24
+    },
+    {
+     "kind": "request",
+     "t_ms": 0.3623589982453268,
+     "length": 22,
+     "message": [
+      12,
+      {
+       "ejecting": true
+      }
+     ]
+    },
+    {
+     "kind": "chunk",
+     "t_ms": 43.663229000230785,
+     "direction": "client_to_server",
+     "size": 7
+    },
+    {
+     "kind": "empty_answer",
+     "t_ms": 43.663229000230785,
+     "length": 6,
+     "message": [
+      0,
+      {}
+     ]
+    },
+    {
+     "kind": "close",
+     "t_ms": 43.93411799901514,
+     "direction": "server_to_client"
+    },
+    {
+     "kind": "close",
+     "t_ms": 44.333819998428226,
+     "direction": "client_to_server"
+    }
+   ]
+  }
+ ],
+ "unscripted_connections": 0
+}

@@ -81,6 +81,8 @@ class ClientNoop(Model, frozen=True, array_like=True, tag=int(Opcode.NOOP)):
 	args: Empty
 
 
+type UnowedFrame = ClientNoop | Ok[Empty]
+
 type InitializationInfoAnswer = Ok[InitializationInfoReply] | Error
 type DeviceInformationAnswer = Ok[DeviceInformationReply] | Error
 type EmptyAnswer = Ok[Empty] | Error

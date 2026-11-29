@@ -29,12 +29,12 @@ from wire_oracle.messages.metadata import KeptMetadata
 from wire_oracle.messages.replies import (
 	BookCountReply,
 	BookIdReply,
-	ClientNoop,
 	DeviceInformationReply,
 	Error,
 	FreeSpaceReply,
 	InitializationInfoReply,
 	Ok,
+	UnowedFrame,
 )
 from wire_oracle.messages.requests import (
 	DisplayMessage,
@@ -249,10 +249,10 @@ def take_answer(wire: Wire, t_ms: float) -> tuple[Wire, AnyEvent] | None:
 
 
 def answer_or_noop(wire: Wire, t_ms: float, found: Split) -> tuple[Wire, AnyEvent]:
-	"""A frame KOReader sends while it owes nothing is its own parting NOOP."""
+	"""A frame KOReader sends while it owes nothing is its parting NOOP, or a stale reply opening a reconnection."""
 	if not wire.owed:
 		return wire, ClientNoopSent(
-			t_ms=t_ms, length=found.length, message=msgspec.json.decode(found.body, type=ClientNoop)
+			t_ms=t_ms, length=found.length, message=msgspec.json.decode(found.body, type=UnowedFrame)
 		)
 	return answered(wire._replace(owed=wire.owed[1:]), decode_answer(wire.owed[0], t_ms, found))
 

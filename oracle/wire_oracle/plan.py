@@ -128,6 +128,7 @@ class Outcome(Model, frozen=True):
 	closed_by_koreader: bool | UnsetType = UNSET
 	held: Held | UnsetType = UNSET
 	keepalives_answered: int | UnsetType = UNSET
+	stale_reply: Reply | UnsetType = UNSET
 	set_calibre_device_info: Reply | UnsetType = UNSET
 	send_book: tuple[Reply, ...] = ()
 	free_space: Reply | UnsetType = UNSET
@@ -271,6 +272,20 @@ async def keep_alive(peer: Peer, every_s: float, remaining: int, answered: int) 
 			return await keep_alive(peer, every_s, remaining - 1, answered + 1)
 		case _:
 			return HoldOutcome(Held.CLOSED, answered)
+
+
+async def close_with_reply_owed(peer: Peer) -> Outcome:
+	"""The handshake, then a keepalive NOOP, then close before KOReader's reply can be read."""
+	init = await call(peer, GetInitializationInfo(InitializationInfoArgs(calibre_version=(9, 17, 0))))
+	information = await call(peer, GetDeviceInformation(Empty()))
+	await send(peer, KEEPALIVE)
+	return Outcome(init=reply(init), device_information=reply(information))
+
+
+async def stale_reply_then_eject(peer: Peer) -> Outcome:
+	"""Read the first frame of a reconnection as the reply the closed connection left owed, then eject."""
+	stale = await receive(peer, Answer.EMPTY)
+	return Outcome(init=SILENT, stale_reply=reply(stale), eject=reply(await call(peer, EJECT)))
 
 
 async def query_library(peer: Peer) -> Library:
