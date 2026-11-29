@@ -96,6 +96,7 @@ class Reason(StrEnum):
 	WRITE_TIMED_OUT = "WriteTimedOut"
 	LISTENER = "Listener"
 	NOTHING_TO_SEND = "NothingToSend"
+	NOT_STARTED = "NotStarted"
 
 
 class Fate(StrEnum):

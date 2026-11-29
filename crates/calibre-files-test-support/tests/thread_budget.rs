@@ -81,11 +81,8 @@ mod linux {
             count = samples.len(),
             peak = samples.iter().map(Vec::len).max().unwrap_or(0)
         );
-        assert_within_budget(&samples, &main);
-        println!(
-            "thread budget: after the session, {after:?}",
-            after = settled(&main)
-        );
+        let after = assert_within_budget(&samples, &main);
+        println!("thread budget: after the session, {after:?}");
     }
 
     pub fn validating_during_a_session_shares_its_helper() {
@@ -103,8 +100,9 @@ mod linux {
         let core = Core::with_hooks(sampling_reads(&reads));
         let observer = core.observe();
         let done = Cell::new(false);
+        let listened = Cell::new(false);
         let (validations, (report, received)) = async_io::block_on(future::zip(
-            validate_until(&core, &books, &done, &validated),
+            validate_until(&core, &books, &done, &listened, &validated),
             future::zip(
                 async {
                     let report = core
@@ -117,21 +115,22 @@ mod linux {
                     report
                 },
                 async {
-                    session(
-                        connect(listening(&observer).await).await,
-                        &ReaderScript::default(),
-                    )
-                    .await
+                    let port = listening(&observer).await;
+                    listened.set(true);
+                    session(connect(port).await, &ReaderScript::default()).await
                 },
             ),
         ));
         assert_eq!(report.unwrap().reason, ReportReason::Completed);
         assert_eq!(received.unwrap().books.len(), 2);
-        assert!(validations > 0, "a validation overlapped the session");
+        assert!(
+            validations > 0,
+            "a validation finished while the session listened"
+        );
         assert_reads_name_the_helper(&reads.borrow());
         let samples = merged(&reads, &validated);
         println!(
-            "thread budget: {validations} validations during the session, {count} samples",
+            "thread budget: {validations} validations while the session listened, {count} samples",
             count = samples.len()
         );
         assert_within_budget(&samples, &main);
@@ -184,11 +183,13 @@ mod linux {
         assert_within_budget(&samples.borrow(), &main);
     }
 
-    /// Validate `books` again and again, sampling the threads after each, until `done`.
+    /// Validate `books` again and again, sampling the threads after each, until `done`; how many
+    /// finished while `listening`.
     async fn validate_until<H: calibre_files_core::Hooks>(
         core: &Core<H>,
         books: &[BookFile],
         done: &Cell<bool>,
+        listening: &Cell<bool>,
         samples: &RefCell<Vec<Vec<Task>>>,
     ) -> usize {
         core::pin::pin!(
@@ -203,7 +204,9 @@ mod linux {
                         .is_ok()
                     );
                     samples.borrow_mut().push(threads());
+                    listening.get()
                 })
+                .filter(|while_listening| *while_listening)
         )
         .count()
         .await
@@ -241,7 +244,8 @@ mod linux {
         );
     }
 
-    fn assert_within_budget(samples: &[Vec<Task>], main: &Task) {
+    /// Every sample within the budget, then the settled threads it checked.
+    fn assert_within_budget(samples: &[Vec<Task>], main: &Task) -> Vec<Task> {
         assert_eq!(
             samples.iter().find(|sample| !within_budget(sample, main)),
             None,
@@ -252,10 +256,12 @@ mod linux {
             is_settled(&after, main),
             "the helper ended with the last request that used it: {after:?}"
         );
+        after
     }
 
     /// The main thread and at most two more: the reactor and the helper, each at most once, either
-    /// of them perhaps not yet named and so still under the name of the thread that spawned it.
+    /// of them perhaps not yet named and so still under the main thread's name, as both are
+    /// spawned from it.
     fn within_budget(sample: &[Task], main: &Task) -> bool {
         let named = |name: &str| sample.iter().filter(|task| task.name == name).count();
         sample.contains(main)

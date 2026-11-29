@@ -100,17 +100,24 @@ pub enum StartSendError {
     TooManyBooks {
         most: usize,
     },
+    /// The session was made but couldn't start; it ends like any other, with `SessionEnded`.
+    NotStarted(StartFailure),
+}
+
+/// Why a session couldn't start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum StartFailure {
+    /// The OS couldn't supply randomness for the password challenge.
+    Entropy,
+    /// The book I/O thread couldn't be started.
+    Helper {
+        kind: IoKind,
+    },
     PortInUse {
         port: u16,
     },
     Bind {
         port: u16,
-        kind: IoKind,
-    },
-    /// The OS couldn't supply randomness for the password challenge.
-    Entropy,
-    /// The session's book I/O thread couldn't be started.
-    Helper {
         kind: IoKind,
     },
 }
@@ -227,6 +234,7 @@ pub enum ReportReason {
     WriteTimedOut,
     Listener(IoKind),
     NothingToSend,
+    NotStarted(StartFailure),
 }
 
 /// `io::ErrorKind`, which isn't serializable.

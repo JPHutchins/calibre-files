@@ -28,8 +28,8 @@ pub use api::{
     Admission, BookFile, BookOutcome, BookReport, Cancel, ConfirmDevice, ConfirmError,
     Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery, ExtendError, ExtendTimeout,
     InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind, ReportReason, SendOptions,
-    SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs,
-    Validated,
+    SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped, UnknownSession,
+    ValidateInputs, Validated,
 };
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use helper::HELPER_THREAD;

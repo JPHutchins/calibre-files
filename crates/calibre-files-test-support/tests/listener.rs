@@ -13,8 +13,8 @@ use std::net::TcpListener;
 
 use calibre_files_core::{
     Admission, AttemptFailure, Cancel, ConfirmDevice, Core, Deadline, DeadlineKind, EventKind,
-    ExtendTimeout, Milliseconds, ReportReason, SendOptions, SessionId, SourcePolicy, StartSend,
-    StartSendError, Stopped,
+    ExtendTimeout, Milliseconds, ReportReason, SendOptions, SessionId, SourcePolicy, StartFailure,
+    StartSend, StartSendError, Stopped,
 };
 use calibre_files_test_support::{Ending, ReaderScript, session};
 use common::{TEXT_BOOK, connect, listening, options, send_to_reader, until, write_books};
@@ -193,7 +193,10 @@ fn a_taken_port_is_a_typed_error_and_never_another_port() {
             ..options(Admission::Open)
         },
     }));
-    assert_eq!(report, Err(StartSendError::PortInUse { port }));
+    assert_eq!(
+        report,
+        Err(StartSendError::NotStarted(StartFailure::PortInUse { port }))
+    );
 }
 
 #[test]
@@ -265,7 +268,7 @@ fn a_reader_that_only_parts_with_a_noop_is_reader_left_and_counted() {
 }
 
 #[test]
-fn an_extension_asked_while_books_are_prepared_extends_the_connect_deadline() {
+fn an_extension_queued_before_preparation_extends_the_connect_deadline() {
     let dir = tempfile::tempdir().unwrap();
     let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();

@@ -84,6 +84,7 @@ pub enum Reason {
     WriteTimedOut,
     Listener,
     NothingToSend,
+    NotStarted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,7 @@ impl From<&SessionReport> for Verdict {
                 ReportReason::Failed(_) => Reason::Failed,
                 ReportReason::WriteTimedOut => Reason::WriteTimedOut,
                 ReportReason::Listener(_) => Reason::Listener,
+                ReportReason::NotStarted(_) => Reason::NotStarted,
                 ReportReason::NothingToSend => Reason::NothingToSend,
             },
             attempts: report.attempts,
@@ -257,7 +259,8 @@ mod tests {
         use std::net::TcpListener;
 
         use calibre_files_core::{
-            Admission, Discovery, SendOptions, SourcePolicy, StartSend, StartSendError,
+            Admission, Discovery, SendOptions, SourcePolicy, StartFailure, StartSend,
+            StartSendError,
         };
         use futures_lite::FutureExt;
 
@@ -289,6 +292,9 @@ mod tests {
                 timeout = crate::CONNECT_TIMEOUT
             );
         }));
-        assert_eq!(outcome, Err(StartSendError::PortInUse { port }));
+        assert_eq!(
+            outcome,
+            Err(StartSendError::NotStarted(StartFailure::PortInUse { port }))
+        );
     }
 }
