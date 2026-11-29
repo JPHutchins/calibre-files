@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core's decisions, as the traces it gives for them.
+//! The core's decisions, as the traces it gives for them, and no secret in any trace or event.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -13,8 +13,9 @@ use calibre_files_core::{
     Admission, Cancel, ConfirmDevice, ConfirmError, Core, CoreTrace, EventKind, ExtendTimeout,
     Milliseconds, RefusedRequest, ReportReason, SendOptions, SessionId, StartSend, Trace,
 };
-use calibre_files_test_support::{Chunked, ReaderScript, session};
-use common::{TEXT_BOOK, connect, listening, options, send_to_reader, until, write_books};
+use calibre_files_protocol::Password;
+use calibre_files_test_support::{Chunked, Heard, ReaderScript, session};
+use common::{TEXT_BOOK, connect, events, listening, options, send_to_reader, until, write_books};
 use futures_lite::{StreamExt, future, stream};
 
 const LONG_BOOK: [u8; 2048] = [b'x'; 2048];
@@ -183,5 +184,78 @@ fn ten_failed_attempts_are_traced_as_exhausted() {
     assert_eq!(report.unwrap().reason, ReportReason::AttemptsExhausted);
     assert!(
         core_traces_of(&traces.borrow()).contains(&CoreTrace::AttemptsExhausted { attempts: 10 })
+    );
+}
+
+/// A password session's every trace and event, the secrets the reader saw, and the password.
+fn password_session(given: &str) -> (Vec<String>, [Box<str>; 3]) {
+    const PASSWORD: &str = "oracle-password";
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Locked - Ann.txt", TEXT_BOOK)]);
+    let chunked = Chunked::new(SMALL_READS);
+    let traces = chunked.traces();
+    let core = Core::with_hooks(chunked);
+    let observer = core.observe();
+    let (report, (received, seen)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                connect_timeout: Milliseconds(1_000),
+                ..options(Admission::Password(Password::new(PASSWORD).unwrap()))
+            },
+        }),
+        async {
+            let port = listening(&observer).await;
+            let received = session(
+                connect(port).await,
+                &ReaderScript {
+                    password: Some(given.into()),
+                    ..ReaderScript::default()
+                },
+            )
+            .await;
+            (received, events(&observer).await)
+        },
+    ));
+    let (challenge, answer) = received
+        .unwrap()
+        .heard
+        .iter()
+        .find_map(|heard| match heard {
+            Heard::InitializationInfo {
+                challenge: Some(challenge),
+                answer,
+            } => Some((challenge.clone(), answer.clone())),
+            _ => None,
+        })
+        .unwrap();
+    let shown = traces
+        .borrow()
+        .iter()
+        .map(|trace| format!("{trace:?}"))
+        .chain(seen.iter().map(|kind| format!("{kind:?}")))
+        .chain([format!("{report:?}")])
+        .collect();
+    (shown, [PASSWORD.into(), challenge, answer])
+}
+
+#[rstest::rstest]
+#[case::the_right_password("oracle-password")]
+#[case::a_wrong_password("not-the-password")]
+fn no_secret_is_in_any_trace_or_event(#[case] given: &str) {
+    let (shown, secrets) = password_session(given);
+    assert!(shown.len() > 10, "{shown:?}");
+    assert!(
+        secrets.iter().all(|secret| secret.len() >= 15),
+        "{secrets:?}"
+    );
+    assert_eq!(
+        secrets
+            .iter()
+            .map(|secret| &**secret)
+            .chain([given])
+            .find(|secret| shown.iter().any(|line| line.contains(secret))),
+        None,
+        "a secret was shown"
     );
 }

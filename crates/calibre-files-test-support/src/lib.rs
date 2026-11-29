@@ -11,7 +11,9 @@ mod scenario;
 mod wire;
 
 pub use hook::{Chunked, Reads};
-pub use reader::{Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session};
+pub use reader::{
+    Ending, Heard, ReaderError, ReaderScript, Received, ReceivedBook, discover, session,
+};
 pub use scenario::{
     Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,
     run,

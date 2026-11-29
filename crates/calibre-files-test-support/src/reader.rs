@@ -62,6 +62,24 @@ pub struct Received {
     pub books: Box<[ReceivedBook]>,
     pub messages: Box<[Box<str>]>,
     pub ending: Ending,
+    /// Every message the server sent, in order.
+    pub heard: Box<[Heard]>,
+}
+
+/// One message from the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// With the challenge it carried and the hash answered.
+    InitializationInfo {
+        challenge: Option<Box<str>>,
+        answer: Box<str>,
+    },
+    DeviceInformation,
+    SendBook,
+    FreeSpace,
+    Noop,
+    Eject,
+    Message,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,15 +179,20 @@ pub async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     if script.opens_with_stale_reply {
         write_reply(&mut link, &Reply::Empty).await?;
     }
-    let steps: Vec<Step> = stream::unfold(Some(link), |link| async move {
+    let handled: Vec<(Option<Heard>, Step)> = stream::unfold(Some(link), |link| async move {
         let mut link = link?;
-        let step = next(&mut link, script).await;
-        let open = matches!(step, Ok(Step::Answered | Step::Book(_) | Step::Message(_)));
-        Some((step, open.then_some(link)))
+        let handled = next(&mut link, script).await;
+        let open = matches!(
+            handled,
+            Ok((_, Step::Answered | Step::Book(_) | Step::Message(_)))
+        );
+        Some((handled, open.then_some(link)))
     })
     .try_collect()
     .await?;
+    let (heard, steps): (Vec<Option<Heard>>, Vec<Step>) = handled.into_iter().unzip();
     Ok(Received {
+        heard: heard.into_iter().flatten().collect(),
         ending: steps
             .iter()
             .find_map(|step| match step {
@@ -197,13 +220,33 @@ pub async fn session<S: AsyncRead + AsyncWrite + Unpin>(
 async fn next<S: AsyncRead + AsyncWrite + Unpin>(
     link: &mut S,
     script: &ReaderScript,
+) -> Result<(Option<Heard>, Step), ReaderError> {
+    let message = match read_frame(link).await {
+        Err(WireError::Closed) => return Ok((None, Step::End(Ending::Closed))),
+        frame => decode(&frame?)?,
+    };
+    let heard = match &message {
+        FromServer::GetInitializationInfo(arguments) => Heard::InitializationInfo {
+            challenge: arguments.password_challenge.clone(),
+            answer: password_hash(script, arguments.password_challenge.as_deref()).into(),
+        },
+        FromServer::GetDeviceInformation => Heard::DeviceInformation,
+        FromServer::SendBook(_) => Heard::SendBook,
+        FromServer::FreeSpace => Heard::FreeSpace,
+        FromServer::Noop(NoopArgs { ejecting: false }) => Heard::Noop,
+        FromServer::Noop(NoopArgs { ejecting: true }) => Heard::Eject,
+        FromServer::DisplayMessage(_) => Heard::Message,
+    };
+    Ok((Some(heard), handle(link, script, message).await?))
+}
+
+async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
+    link: &mut S,
+    script: &ReaderScript,
+    message: FromServer,
 ) -> Result<Step, ReaderError> {
     use async_io::Timer;
 
-    let message = match read_frame(link).await {
-        Err(WireError::Closed) => return Ok(Step::End(Ending::Closed)),
-        frame => decode(&frame?)?,
-    };
     match message {
         FromServer::GetInitializationInfo(arguments) => {
             let password_hash = password_hash(script, arguments.password_challenge.as_deref());
