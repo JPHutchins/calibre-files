@@ -12,6 +12,9 @@ publish = false
 
 [dependencies]
 serde.workspace = true
+serde_ignored = "0.1.14"
+serde_json = "1.0.154"
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 proptest = "1.12"
