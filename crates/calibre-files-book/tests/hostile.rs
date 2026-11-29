@@ -238,7 +238,7 @@ fn oversized_container() -> Hostile {
 }
 
 fn long_entry_names() -> Hostile {
-    let name = |index: u8| format!("{index:02}{}", "n".repeat(65_533));
+    let name = |index: u8| format!("{index:02}{tail}", tail = "n".repeat(65_533));
     Hostile {
         book: archive(
             &(0..17)
@@ -282,8 +282,8 @@ fn many_metadata_elements() -> Hostile {
 fn attributed_elements(count: usize, last: usize) -> String {
     let element = |attributes: usize| {
         format!(
-            "<x{}/>",
-            (0..attributes)
+            "<x{attributes}/>",
+            attributes = (0..attributes)
                 .map(|index| format!(r#" a{index}="v""#))
                 .collect::<Vec<_>>()
                 .concat()

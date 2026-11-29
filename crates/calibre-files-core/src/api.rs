@@ -223,6 +223,8 @@ pub enum ReportReason {
     Cancelled,
     Aborted,
     Failed(SessionError),
+    /// The reader took no bytes for the write deadline, so the link was dropped.
+    WriteTimedOut,
     Listener(IoKind),
     NothingToSend,
 }

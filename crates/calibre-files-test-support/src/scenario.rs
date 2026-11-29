@@ -81,6 +81,7 @@ pub enum Reason {
     Cancelled,
     Aborted,
     Failed,
+    WriteTimedOut,
     Listener,
     NothingToSend,
 }
@@ -110,6 +111,7 @@ impl From<&SessionReport> for Verdict {
                 ReportReason::Cancelled => Reason::Cancelled,
                 ReportReason::Aborted => Reason::Aborted,
                 ReportReason::Failed(_) => Reason::Failed,
+                ReportReason::WriteTimedOut => Reason::WriteTimedOut,
                 ReportReason::Listener(_) => Reason::Listener,
                 ReportReason::NothingToSend => Reason::NothingToSend,
             },
@@ -181,7 +183,7 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
 }
 
 /// The scripted user: says where the core listens, and answers the confirmation as told.
-async fn user<H: calibre_files_core::ReadHooks>(
+async fn user<H: calibre_files_core::Hooks>(
     core: &Core<H>,
     observer: &Observer<Event>,
     answer: Option<Answer>,

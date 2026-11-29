@@ -4,6 +4,7 @@
 //! The executor: real sockets, files and timers behind typed requests and an event stream. The
 //! host owns the executor and the terminal; the core only returns futures for it to drive.
 
+mod abort;
 mod addresses;
 mod api;
 mod challenge;
@@ -31,7 +32,7 @@ pub use api::{
 };
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use helper::HELPER_THREAD;
-pub use hooks::{CHUNK_BYTES, NoHooks, ReadHooks};
+pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};
 pub use observe::Observer;
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;
@@ -61,7 +62,7 @@ impl Default for Core<NoHooks> {
     }
 }
 
-impl<H: ReadHooks> Core<H> {
+impl<H: Hooks> Core<H> {
     /// A core whose book reads `hooks` sizes and hears about.
     pub fn with_hooks(hooks: H) -> Self {
         Self {

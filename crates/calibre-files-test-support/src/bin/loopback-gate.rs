@@ -32,7 +32,8 @@ fn main() -> ExitCode {
 }
 
 fn gate() -> Result<[String; 2], String> {
-    let directory = std::env::temp_dir().join(format!("calibre-files-gate-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("calibre-files-gate-{id}", id = std::process::id()));
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let book = directory.join(BOOK_NAME);
     std::fs::write(&book, BOOK).map_err(|error| error.to_string())?;
@@ -61,7 +62,7 @@ fn gate() -> Result<[String; 2], String> {
         "loopback-gate: rebinding TCP {PORT} right after the session: {rebind}",
         rebind = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
             Ok(_) => "ok".to_owned(),
-            Err(error) => format!("{:?}", error.kind()),
+            Err(error) => format!("{kind:?}", kind = error.kind()),
         }
     );
     drop(std::fs::remove_dir_all(&directory));

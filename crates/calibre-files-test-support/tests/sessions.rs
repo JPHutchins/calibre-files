@@ -402,3 +402,112 @@ fn an_abort_mid_book_drops_the_link_and_marks_it_possibly_partial() {
     );
     assert_eq!(received, Err(ReaderError::Wire(WireError::Truncated)));
 }
+
+#[test]
+fn an_empty_book_is_delivered_and_the_next_one_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(
+        dir.path(),
+        &[("Empty - Ann.txt", b""), ("After - Bea.txt", TEXT_BOOK)],
+    );
+    let (report, received) = send_to_reader(
+        &Core::new(),
+        StartSend {
+            books,
+            options: options(Admission::Open),
+        },
+        &ReaderScript::default(),
+    );
+    let (report, received) = (report.unwrap(), received.unwrap());
+    assert_eq!(report.reason, ReportReason::Completed);
+    assert_eq!(
+        fates(&report),
+        [
+            BookOutcome::Sent(Fate::Delivered),
+            BookOutcome::Sent(Fate::Delivered)
+        ]
+    );
+    assert_eq!(received.books.len(), 2);
+}
+
+#[test]
+fn a_cancel_while_books_are_prepared_ends_the_session_before_it_listens() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing =
+        calibre_files_core::BookFile(dir.path().join("missing.txt").to_str().unwrap().into());
+    let core = Core::new();
+    let (report, stopped) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books: Box::new([missing]),
+            options: options(Admission::Open),
+        }),
+        core.request(Cancel {
+            session: SessionId(1),
+        }),
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(stopped, Ok(Stopped::Cancelled));
+}
+
+#[test]
+fn two_cancels_before_the_session_listens_end_it_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let cancel = || {
+        core.request(Cancel {
+            session: SessionId(1),
+        })
+    };
+    let (report, (stopped, seen)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Open),
+        }),
+        async {
+            (
+                future::zip(cancel(), cancel()).await,
+                events(&observer).await,
+            )
+        },
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(stopped, (Ok(Stopped::Cancelled), Ok(Stopped::Cancelled)));
+    assert!(
+        !seen
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Listening { .. })),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn a_cancel_while_ready_books_are_prepared_never_listens() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, (stopped, seen)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Open),
+        }),
+        async {
+            let stopped = core
+                .request(Cancel {
+                    session: SessionId(1),
+                })
+                .await;
+            (stopped, events(&observer).await)
+        },
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(stopped, Ok(Stopped::Cancelled));
+    assert!(
+        !seen
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Listening { .. })),
+        "{seen:?}"
+    );
+}

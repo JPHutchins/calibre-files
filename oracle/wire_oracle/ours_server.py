@@ -93,6 +93,7 @@ class Reason(StrEnum):
 	CANCELLED = "Cancelled"
 	ABORTED = "Aborted"
 	FAILED = "Failed"
+	WRITE_TIMED_OUT = "WriteTimedOut"
 	LISTENER = "Listener"
 	NOTHING_TO_SEND = "NothingToSend"
 

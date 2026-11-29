@@ -35,6 +35,7 @@ pub enum CoreTrace {
     ChunkWritten { index: BookIndex, bytes: usize },
     ConnectionClosed,
     Io { kind: IoKind },
+    WriteTimedOut,
     MetadataCut { field: MetadataField, chars: usize },
     AuthorsDropped { kept: usize, given: usize },
     SeriesIndexOutOfBounds,
@@ -88,6 +89,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::Answered { .. }
             | CoreTrace::ConnectionClosed
             | CoreTrace::Io { .. }
+            | CoreTrace::WriteTimedOut
             | CoreTrace::MetadataCut { .. }
             | CoreTrace::AuthorsDropped { .. }
             | CoreTrace::SeriesIndexOutOfBounds => Verbosity::Debug,

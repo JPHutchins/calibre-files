@@ -112,8 +112,8 @@ mod linux {
         let peak = samples.iter().map(Vec::len).max().unwrap_or(0);
         let names: BTreeSet<&str> = samples.iter().flatten().map(String::as_str).collect();
         println!(
-            "thread budget: {} samples, peak {peak} threads, names {names:?}",
-            samples.len()
+            "thread budget: {count} samples, peak {peak} threads, names {names:?}",
+            count = samples.len()
         );
         samples
             .iter()

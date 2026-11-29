@@ -10,22 +10,24 @@ use std::io;
 use std::net::{TcpListener, UdpSocket};
 use std::time::Instant;
 
-use async_channel::Receiver;
+use async_channel::{Receiver, Sender};
 use async_io::Async;
 use calibre_files_protocol::{
     Authentication, BookIndex, Books, Confirmation, EndReason, Fate, Millis, OutgoingBook,
 };
 use futures_lite::{StreamExt, stream};
 
+use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, BookOutcome, BookReport, ConnectedDevice, Discovery, IoKind, ReportReason,
-    SendOptions, SessionId, SessionReport, StartSendError, Stopped,
+    Admission, BookFile, BookOutcome, BookReport, ConnectedDevice, Deadline, Discovery,
+    ExtendError, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartSendError,
+    Stopped,
 };
-use crate::control::Control;
+use crate::control::{Control, respond};
 use crate::drive::{self, Ended, Fixed};
 use crate::event::{DiscoveryStatus, EventKind};
 use crate::helper::Helper;
-use crate::hooks::ReadHooks;
+use crate::hooks::Hooks;
 use crate::prepare::{Prepared, prepare};
 use crate::trace::{CoreTrace, Trace};
 use crate::{Core, addresses, challenge};
@@ -33,13 +35,16 @@ use crate::{Core, addresses, challenge};
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
 pub const DISCOVERY_PORTS: [u16; 5] = [54982, 48123, 39001, 44044, 59678];
 
-pub(crate) async fn session<H: ReadHooks>(
+pub(crate) async fn session<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     books: Box<[BookFile]>,
     options: SendOptions,
     control: Receiver<Control>,
+    abort: &Abort,
 ) -> Result<SessionReport, StartSendError> {
+    use crate::api::DeadlineKind;
+
     let (authentication, confirmation) = admission(&options.admission)?;
     let helper = Helper::start().map_err(|error| StartSendError::Helper {
         kind: error.kind().into(),
@@ -57,9 +62,136 @@ pub(crate) async fn session<H: ReadHooks>(
         .enumerate()
         .filter_map(|(index, book)| book.book.as_ref().ok().map(|ready| (index, ready.clone())))
         .collect();
-    let Some(plan_books) = Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) else {
-        return Ok(core.ended(report(id, &prepared, &[], Ended::nothing_to_send())));
+    let Early {
+        cancels: early,
+        extensions,
+    } = early(&control);
+    let plan_books = match Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) {
+        Some(plan_books) if early.is_empty() => plan_books,
+        unsent => {
+            let reason = if early.is_empty() && unsent.is_none() {
+                ReportReason::NothingToSend
+            } else {
+                ReportReason::Cancelled
+            };
+            let ended = Ended {
+                cancels: early.into_boxed_slice(),
+                ..Ended::stopped_before_listening(reason)
+            };
+            return Ok(closed(
+                core,
+                &control,
+                report(id, &prepared, &[], ended.clone()),
+                &ended,
+            ));
+        }
     };
+    let Listening {
+        listener,
+        port,
+        discovery,
+    } = listen(core, id, &options)?;
+    let connect_timeout = Millis(
+        extensions
+            .iter()
+            .fold(options.connect_timeout.0, |timeout, (by, _)| {
+                timeout.saturating_add(by.0)
+            }),
+    );
+    for (_, reply) in &extensions {
+        respond(
+            reply,
+            Ok(Deadline {
+                which: DeadlineKind::Connect,
+                remaining: connect_timeout.into(),
+            }),
+        );
+    }
+    let plan_to_user: Box<[usize]> = ready.iter().map(|(index, _)| *index).collect();
+    let files: Box<[BookFile]> = ready
+        .iter()
+        .filter_map(|(index, _)| prepared.get(*index).map(|book| book.file.clone()))
+        .collect();
+    let ended = drive::drive(Fixed {
+        core,
+        id,
+        listener,
+        discovery,
+        announcement: NonZeroU16::new(port).map(calibre_files_protocol::announcement),
+        sources: options.sources,
+        connect_timeout,
+        books: plan_books,
+        files,
+        lpaths: ready.iter().map(|(_, book)| book.lpath.clone()).collect(),
+        plan_to_user,
+        authentication,
+        confirmation,
+        control: &control,
+        abort,
+        helper: &helper,
+        start: Instant::now(),
+    })
+    .await;
+    drop(helper);
+    Ok(closed(
+        core,
+        &control,
+        report(id, &prepared, &ready, ended.clone()),
+        &ended,
+    ))
+}
+
+/// The session is over: every pending Cancel hears how it ended, every request still queued is
+/// refused, and observers get the report.
+fn closed<H>(
+    core: &Core<H>,
+    control: &Receiver<Control>,
+    report: SessionReport,
+    ended: &Ended,
+) -> SessionReport {
+    drive::resolve(&ended.cancels, &stopped(&report.reason));
+    control.close();
+    core::iter::from_fn(|| control.try_recv().ok())
+        .for_each(|late| late.refuse(&stopped(&report.reason)));
+    core.ended(report)
+}
+
+/// What was asked while the books were being prepared: Cancels, and extensions of the connect
+/// deadline. A confirmation is refused, since no reader can be awaiting one yet.
+#[derive(Default)]
+struct Early {
+    cancels: Vec<Sender<Stopped>>,
+    extensions: Vec<(Millis, Sender<Result<Deadline, ExtendError>>)>,
+}
+
+fn early(control: &Receiver<Control>) -> Early {
+    use crate::api::ConfirmError;
+
+    core::iter::from_fn(|| control.try_recv().ok()).fold(Early::default(), |early, asked| {
+        match asked {
+            Control::Cancel { reply } => Early {
+                cancels: early.cancels.into_iter().chain([reply]).collect(),
+                ..early
+            },
+            Control::Extend { by, reply } => Early {
+                extensions: early.extensions.into_iter().chain([(by, reply)]).collect(),
+                ..early
+            },
+            Control::Confirm { reply, .. } => {
+                respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
+                early
+            }
+        }
+    })
+}
+
+/// Bind the session's TCP port and, when asked, the first free discovery port, then tell the
+/// observers where the session listens.
+fn listen<H>(
+    core: &Core<H>,
+    id: SessionId,
+    options: &SendOptions,
+) -> Result<Listening, StartSendError> {
     let listener = bind(options.port)?;
     let port = listener
         .get_ref()
@@ -94,37 +226,18 @@ pub(crate) async fn session<H: ReadHooks>(
             discovery: discovery_status,
         },
     );
-    let plan_to_user: Box<[usize]> = ready.iter().map(|(index, _)| *index).collect();
-    let files: Box<[BookFile]> = ready
-        .iter()
-        .filter_map(|(index, _)| prepared.get(*index).map(|book| book.file.clone()))
-        .collect();
-    let ended = drive::drive(Fixed {
-        core,
-        id,
+    Ok(Listening {
         listener,
+        port,
         discovery: discovery.map(|(socket, _)| socket),
-        announcement: NonZeroU16::new(port).map(calibre_files_protocol::announcement),
-        sources: options.sources,
-        connect_timeout: options.connect_timeout.into(),
-        books: plan_books,
-        files,
-        lpaths: ready.iter().map(|(_, book)| book.lpath.clone()).collect(),
-        plan_to_user,
-        authentication,
-        confirmation,
-        control: &control,
-        helper: &helper,
-        start: Instant::now(),
     })
-    .await;
-    drop(helper);
-    let report = report(id, &prepared, &ready, ended.clone());
-    drive::resolve(&ended.cancels, &stopped(&report.reason));
-    control.close();
-    core::iter::from_fn(|| control.try_recv().ok())
-        .for_each(|late| late.refuse(&stopped(&report.reason)));
-    Ok(core.ended(report))
+}
+
+/// The session's sockets, bound.
+struct Listening {
+    listener: Async<TcpListener>,
+    port: u16,
+    discovery: Option<Async<UdpSocket>>,
 }
 
 fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), StartSendError> {

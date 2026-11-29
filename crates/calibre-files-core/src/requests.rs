@@ -3,11 +3,12 @@
 
 //! The one entry point: `request(r) -> Result<R::Response, R::Error>`, never fire-and-forget.
 
-use core::convert::identity;
+use core::cell::Cell;
 use core::future::Future;
 use core::pin::Pin;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use async_channel::Sender;
 use calibre_files_naming::Extension;
@@ -15,6 +16,7 @@ use calibre_files_protocol::Books;
 use futures_lite::{StreamExt, future, stream};
 use serde::Serialize;
 
+use crate::abort::Abort;
 use crate::api::{
     Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline, ExtendError, ExtendTimeout,
     InputProblem, InvalidInputs, IoKind, ProblemKind, SessionId, SessionReport, StartSend,
@@ -22,7 +24,7 @@ use crate::api::{
 };
 use crate::control::Control;
 use crate::helper::Helper;
-use crate::hooks::ReadHooks;
+use crate::hooks::Hooks;
 use crate::{Core, run};
 
 /// A request's response, once its effect is complete.
@@ -38,13 +40,15 @@ pub trait Request: sealed::Sealed + Sized {
     type Error: Serialize;
 
     #[doc(hidden)]
-    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self>;
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self>;
 }
 
 /// The running session, as requests reach it.
 pub(crate) struct Running {
     id: SessionId,
     control: Sender<Control>,
+    cancels: Cell<u8>,
+    abort: Rc<Abort>,
 }
 
 /// Frees the core for the next `StartSend` however its future ends, dropped included.
@@ -73,7 +77,7 @@ impl Request for StartSend {
     type Response = SessionReport;
     type Error = StartSendError;
 
-    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let refusal = match self.books.len() {
             _ if core.running.borrow().is_some() => Some(StartSendError::SessionBusy),
             0 => Some(StartSendError::NoBooks),
@@ -86,10 +90,16 @@ impl Request for StartSend {
         let id = SessionId(core.sessions.get().wrapping_add(1));
         core.sessions.set(id.0);
         let (control, requests) = async_channel::unbounded();
-        core.running.replace(Some(Running { id, control }));
+        let abort = Rc::new(Abort::default());
+        core.running.replace(Some(Running {
+            id,
+            control,
+            cancels: Cell::new(0),
+            abort: Rc::clone(&abort),
+        }));
         let vacate = Vacate(core);
         Box::pin(async move {
-            let report = run::session(core, id, self.books, self.options, requests).await;
+            let report = run::session(core, id, self.books, self.options, requests, &abort).await;
             drop(vacate);
             report
         })
@@ -101,7 +111,7 @@ impl Request for ConfirmDevice {
     type Response = Confirmation;
     type Error = ConfirmError;
 
-    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
         match running(core, self.session) {
             None => refused::<Self>(ConfirmError::UnknownSession),
@@ -126,17 +136,30 @@ impl Request for Cancel {
     type Response = Stopped;
     type Error = UnknownSession;
 
-    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
-        match running(core, self.session).map(|control| control.try_send(Control::Cancel { reply }))
-        {
-            Some(Ok(())) => Box::pin(async move {
+        let queued = core
+            .running
+            .borrow()
+            .as_ref()
+            .filter(|running| running.id == self.session)
+            .is_some_and(|running| {
+                let queued = running.control.try_send(Control::Cancel { reply }).is_ok();
+                running.cancels.set(running.cancels.get().saturating_add(1));
+                if queued && running.cancels.get() > 1 {
+                    running.abort.raise();
+                }
+                queued
+            });
+        if queued {
+            Box::pin(async move {
                 response
                     .recv()
                     .await
                     .map_err(|_| UnknownSession::UnknownSession)
-            }),
-            None | Some(Err(_)) => refused::<Self>(UnknownSession::UnknownSession),
+            })
+        } else {
+            refused::<Self>(UnknownSession::UnknownSession)
         }
     }
 }
@@ -146,7 +169,7 @@ impl Request for ExtendTimeout {
     type Response = Deadline;
     type Error = ExtendError;
 
-    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
         match running(core, self.session).map(|control| {
             control.try_send(Control::Extend {
@@ -170,7 +193,9 @@ impl Request for ValidateInputs {
     type Response = Validated;
     type Error = InvalidInputs;
 
-    fn submit<H: ReadHooks>(self, _core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, _core: &Core<H>) -> Pending<'_, Self> {
+        use core::convert::identity;
+
         Box::pin(async move {
             let problems: Box<[InputProblem]> = match Helper::start() {
                 Ok(helper) => stream::iter(self.books)

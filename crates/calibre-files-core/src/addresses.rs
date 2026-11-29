@@ -8,28 +8,24 @@ use std::net::UdpSocket;
 
 use calibre_files_book::Text;
 
-use crate::SourcePolicy;
 use crate::event::Address;
 
 /// TEST-NET-1: connecting a UDP socket to it sends nothing, but picks the outgoing interface.
 const UNROUTED: (Ipv4Addr, u16) = (Ipv4Addr::new(192, 0, 2, 1), 9);
 
-/// Every local IPv4 address a reader could connect from, the primary one first.
+/// Every local, non-loopback IPv4 address, the primary one first. Which peers may connect is the
+/// source policy's business; these are the addresses a reader can be told to use.
 pub(crate) fn addresses() -> Box<[Address]> {
     let primary = primary();
     let (first, rest): (Vec<Address>, Vec<Address>) = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|interface| match interface.ip() {
-            IpAddr::V4(address)
-                if !address.is_loopback() && SourcePolicy::default().allows(address) =>
-            {
-                Some(Address {
-                    address,
-                    interface: Text::sanitized(&interface.name).0,
-                    primary: Some(address) == primary,
-                })
-            }
+            IpAddr::V4(address) if !address.is_loopback() => Some(Address {
+                address,
+                interface: Text::sanitized(&interface.name).0,
+                primary: Some(address) == primary,
+            }),
             IpAddr::V4(_) | IpAddr::V6(_) => None,
         })
         .partition(|address| address.primary);

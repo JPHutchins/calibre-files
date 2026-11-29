@@ -7,6 +7,7 @@
 use core::net::Ipv4Addr;
 use std::io;
 use std::net::UdpSocket;
+use std::time::Duration;
 
 use async_io::Async;
 use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, StreamExt, stream};
@@ -34,6 +35,10 @@ pub struct ReaderScript {
     pub refused: Box<[Box<str>]>,
     /// Open the connection with the empty `OK` a reconnecting KOReader still owes.
     pub opens_with_stale_reply: bool,
+    /// Answer `SEND_BOOK`, then hold the link without reading the book, as a reader that hangs.
+    pub stalls_on_book: Option<Duration>,
+    /// Answer `SEND_BOOK`, wait this long, then read the book, as a reader that pauses.
+    pub pauses_on_book: Option<Duration>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +90,8 @@ impl Default for ReaderScript {
                 .collect(),
             refused: Box::new([]),
             opens_with_stale_reply: false,
+            stalls_on_book: None,
+            pauses_on_book: None,
         }
     }
 }
@@ -191,6 +198,8 @@ async fn next<S: AsyncRead + AsyncWrite + Unpin>(
     link: &mut S,
     script: &ReaderScript,
 ) -> Result<Step, ReaderError> {
+    use async_io::Timer;
+
     let message = match read_frame(link).await {
         Err(WireError::Closed) => return Ok(Step::End(Ending::Closed)),
         frame => decode(&frame?)?,
@@ -226,8 +235,16 @@ async fn next<S: AsyncRead + AsyncWrite + Unpin>(
             )
             .await
         }
+        FromServer::SendBook(_) if let Some(stall) = script.stalls_on_book => {
+            write_reply(link, &Reply::Empty).await?;
+            Timer::after(stall).await;
+            Ok(Step::End(Ending::Closed))
+        }
         FromServer::SendBook(book) => {
             write_reply(link, &Reply::Empty).await?;
+            if let Some(pause) = script.pauses_on_book {
+                Timer::after(pause).await;
+            }
             let mut bytes = vec![0_u8; usize::try_from(book.length).unwrap_or(usize::MAX)];
             link.read_exact(&mut bytes).await?;
             Ok(Step::Book(ReceivedBook {

@@ -4,7 +4,6 @@
 //! The session's one task: it waits on requests, the listener, discovery, its timer and the
 //! reader's link at once, and hands each wake to the protocol session or the listener's rules.
 
-use core::convert::identity;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::io;
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -18,6 +17,7 @@ use calibre_files_protocol::{
 };
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
+use crate::abort::Abort;
 use crate::api::{
     BookFile, ConfirmError, Confirmation as Confirmed, Deadline, DeadlineKind, ExtendError,
     ReportReason, SessionId, Stopped,
@@ -26,13 +26,17 @@ use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Helper;
-use crate::hooks::ReadHooks;
+use crate::hooks::Hooks;
 use crate::run::io_kind;
 use crate::trace::{CoreTrace, DropReason};
 use crate::{Core, SourcePolicy};
 
 /// At most this many connections may fail their handshake before the session gives up.
 pub(crate) const MAX_ATTEMPTS: u8 = 10;
+/// How long accepting pauses after a failure that wasn't one peer giving up.
+const ACCEPT_BACKOFF: Millis = Millis(100);
+/// Such failures, counted while no reader is in session, before the listener counts as failed.
+const MAX_ACCEPT_FAILURES: u8 = 50;
 /// Discovery sources remembered for `DeviceDiscovered`; later ones are traced only.
 const MAX_DISCOVERED: usize = 64;
 
@@ -52,6 +56,7 @@ pub(crate) struct Fixed<'a, H> {
     pub(crate) authentication: Authentication,
     pub(crate) confirmation: Confirmation,
     pub(crate) control: &'a Receiver<Control>,
+    pub(crate) abort: &'a Abort,
     pub(crate) helper: &'a Helper,
     pub(crate) start: Instant,
 }
@@ -73,6 +78,9 @@ pub(crate) struct Loop {
     pub(crate) discovered: Box<[Ipv4Addr]>,
     pub(crate) cancels: Box<[Sender<Stopped>]>,
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
+    /// The accept failures that count toward the listener having failed.
+    pub(crate) accept_failures: u8,
+    pub(crate) accepts_from: Option<Millis>,
 }
 
 pub(crate) enum Next {
@@ -88,7 +96,9 @@ enum Wake {
     Link(connection::Activity),
 }
 
-pub(crate) async fn drive<H: ReadHooks>(fixed: Fixed<'_, H>) -> Ended {
+pub(crate) async fn drive<H: Hooks>(fixed: Fixed<'_, H>) -> Ended {
+    use core::convert::identity;
+
     let first = Loop {
         connection: None,
         attempts: 0,
@@ -96,6 +106,8 @@ pub(crate) async fn drive<H: ReadHooks>(fixed: Fixed<'_, H>) -> Ended {
         discovered: Box::new([]),
         cancels: Box::new([]),
         device: None,
+        accept_failures: 0,
+        accepts_from: None,
     };
     stream::unfold(Some(first), |state| {
         let fixed = &fixed;
@@ -113,14 +125,12 @@ pub(crate) async fn drive<H: ReadHooks>(fixed: Fixed<'_, H>) -> Ended {
     .unwrap_or_else(Ended::nothing_to_send)
 }
 
-async fn step<H: ReadHooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
+async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
     let wake = wake(fixed, &mut state).await;
     match wake {
         Wake::Control(control) => on_control(fixed, state, control).await,
         Wake::Accepted(Ok((link, address))) => accepted(fixed, state, link, address).await,
-        Wake::Accepted(Err(error)) => {
-            Next::Done(state.end(ReportReason::Listener(io_kind(&error))))
-        }
+        Wake::Accepted(Err(error)) => refused(fixed, state, &error),
         Wake::Datagram(Ok((datagram, SocketAddr::V4(source)))) => {
             discovered(fixed, state, &datagram, *source.ip(), source.port()).await
         }
@@ -130,9 +140,21 @@ async fn step<H: ReadHooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
     }
 }
 
-/// The next thing to happen. Requests win ties, so a stop is seen before the next chunk; a chunk
-/// in flight is never interrupted, since half a chunk would corrupt the book.
-async fn wake<H: ReadHooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
+/// The next thing to happen. Requests win ties, so a stop is seen before the next chunk. A chunk
+/// in flight is interrupted only by an Abort, since half a chunk would corrupt a book that goes
+/// on; after an Abort the link drops anyway.
+async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
+    use crate::connection::Health;
+
+    if state
+        .connection
+        .as_ref()
+        .is_some_and(|connection| connection.health != Health::Sound)
+    {
+        return Wake::Link(connection::Activity::Received(Err(io::Error::from(
+            io::ErrorKind::BrokenPipe,
+        ))));
+    }
     if let Some(streaming) = state
         .connection
         .as_mut()
@@ -140,7 +162,17 @@ async fn wake<H: ReadHooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
     {
         return match fixed.control.try_recv() {
             Ok(control) => Wake::Control(control),
-            Err(_) => Wake::Link(streaming.await),
+            Err(_) => {
+                async { Wake::Link(streaming.await) }
+                    .or(async {
+                        fixed.abort.raised().await;
+                        match fixed.control.recv().await {
+                            Ok(control) => Wake::Control(control),
+                            Err(_) => future::pending().await,
+                        }
+                    })
+                    .await
+            }
         };
     }
     let timer = match &state.connection {
@@ -168,7 +200,12 @@ async fn wake<H: ReadHooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
             None => future::pending().await,
         }
     };
-    let accepts = async { Wake::Accepted(fixed.listener.accept().await) };
+    let accepts = async {
+        if let Some(at) = state.accepts_from {
+            Timer::at(fixed.instant(at)).await;
+        }
+        Wake::Accepted(fixed.listener.accept().await)
+    };
     let datagrams = async {
         match &fixed.discovery {
             Some(socket) => Wake::Datagram(receive(socket).await),
@@ -178,13 +215,42 @@ async fn wake<H: ReadHooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
     requests.or(link).or(ticks).or(accepts).or(datagrams).await
 }
 
+/// A failed accept: one peer giving up is not the listener failing, and a persistent failure must
+/// not spin the loop.
+fn refused<H>(fixed: &Fixed<'_, H>, state: Loop, error: &io::Error) -> Next {
+    crate::trace::core(CoreTrace::Io {
+        kind: io_kind(error),
+    });
+    let failures = state.accept_failures.saturating_add(1);
+    match error.kind() {
+        io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::Interrupted
+        | io::ErrorKind::NetworkDown
+        | io::ErrorKind::NetworkUnreachable
+        | io::ErrorKind::HostUnreachable => Next::Continue(state),
+        _ if state.connection.is_some() => Next::Continue(Loop {
+            accepts_from: Some(Millis(fixed.now().0.saturating_add(ACCEPT_BACKOFF.0))),
+            ..state
+        }),
+        _ if failures >= MAX_ACCEPT_FAILURES => {
+            Next::Done(state.end(ReportReason::Listener(io_kind(error))))
+        }
+        _ => Next::Continue(Loop {
+            accept_failures: failures,
+            accepts_from: Some(Millis(fixed.now().0.saturating_add(ACCEPT_BACKOFF.0))),
+            ..state
+        }),
+    }
+}
+
 async fn receive(socket: &Async<UdpSocket>) -> io::Result<(Box<[u8]>, SocketAddr)> {
     let mut datagram = [0_u8; HELLO_MAX_BYTES + 1];
     let (length, source) = socket.recv_from(&mut datagram).await?;
     Ok((datagram.get(..length).unwrap_or_default().into(), source))
 }
 
-async fn on_control<H: ReadHooks>(fixed: &Fixed<'_, H>, state: Loop, control: Control) -> Next {
+async fn on_control<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, control: Control) -> Next {
     let confirming = state
         .connection
         .as_ref()
@@ -272,7 +338,7 @@ async fn on_control<H: ReadHooks>(fixed: &Fixed<'_, H>, state: Loop, control: Co
     }
 }
 
-async fn accepted<H: ReadHooks>(
+async fn accepted<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
     link: Async<TcpStream>,
@@ -295,11 +361,20 @@ async fn accepted<H: ReadHooks>(
     } else {
         crate::trace::core(CoreTrace::Accepted { from });
         let (session, outputs) = Session::start(fixed.plan(), fixed.now());
-        connection::apply(fixed, state, Connection::new(link, from, session), &outputs).await
+        connection::apply(
+            fixed,
+            Loop {
+                accept_failures: 0,
+                ..state
+            },
+            Connection::new(link, from, session),
+            &outputs,
+        )
+        .await
     }
 }
 
-async fn discovered<H: ReadHooks>(
+async fn discovered<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
     datagram: &[u8],
@@ -343,7 +418,7 @@ async fn discovered<H: ReadHooks>(
     })
 }
 
-async fn tick<H: ReadHooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
+async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     let now = fixed.now();
     match &state.connection {
         None if now >= state.connect_deadline => Next::Done(state.end(ReportReason::NoDevice)),
@@ -419,8 +494,13 @@ impl Loop {
 
 impl Ended {
     pub(crate) fn nothing_to_send() -> Self {
+        Self::stopped_before_listening(ReportReason::NothingToSend)
+    }
+
+    /// Ended before anything listened, so no book was sent.
+    pub(crate) fn stopped_before_listening(reason: ReportReason) -> Self {
         Self {
-            reason: ReportReason::NothingToSend,
+            reason,
             outcomes: Box::new([]),
             device: None,
             attempts: 0,

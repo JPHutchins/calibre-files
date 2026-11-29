@@ -231,3 +231,38 @@ fn a_reader_that_only_parts_with_a_noop_is_reader_left_and_counted() {
     assert_eq!(report.attempts, 1);
     assert_eq!(report.reason, ReportReason::Cancelled);
 }
+
+#[test]
+fn an_extension_asked_while_books_are_prepared_extends_the_connect_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (report, (deadline, stopped)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                connect_timeout: Milliseconds(1_000),
+                ..options(Admission::Open)
+            },
+        }),
+        async {
+            let extended = core.request(ExtendTimeout {
+                session: SessionId(1),
+                by: Milliseconds(60_000),
+            });
+            listening(&observer).await;
+            (extended.await, core.request(CANCEL).await)
+        },
+    ));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(
+        deadline,
+        Ok(Deadline {
+            which: DeadlineKind::Connect,
+            remaining: Milliseconds(61_000),
+        }),
+        "answered as the session starts listening, with the whole extended deadline"
+    );
+    assert_eq!(stopped, Ok(Stopped::Cancelled));
+}
