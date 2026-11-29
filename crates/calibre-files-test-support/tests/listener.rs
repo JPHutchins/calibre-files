@@ -270,23 +270,21 @@ fn an_extension_asked_while_books_are_prepared_extends_the_connect_deadline() {
     let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();
     let observer = core.observe();
-    let (report, (deadline, stopped)) = async_io::block_on(future::zip(
-        core.request(StartSend {
-            books,
-            options: SendOptions {
-                connect_timeout: Milliseconds(1_000),
-                ..options(Admission::Open)
-            },
-        }),
-        async {
-            let extended = core.request(ExtendTimeout {
-                session: SessionId(1),
-                by: Milliseconds(60_000),
-            });
-            listening(&observer).await;
-            (extended.await, core.request(CANCEL).await)
+    let started = core.request(StartSend {
+        books,
+        options: SendOptions {
+            connect_timeout: Milliseconds(1_000),
+            ..options(Admission::Open)
         },
-    ));
+    });
+    let extended = core.request(ExtendTimeout {
+        session: SessionId(1),
+        by: Milliseconds(60_000),
+    });
+    let (report, (deadline, stopped)) = async_io::block_on(future::zip(started, async {
+        listening(&observer).await;
+        (extended.await, core.request(CANCEL).await)
+    }));
     assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
     assert_eq!(
         deadline,

@@ -460,18 +460,14 @@ fn two_cancels_before_the_session_listens_end_it_cancelled() {
             session: SessionId(1),
         })
     };
-    let (report, (stopped, seen)) = async_io::block_on(future::zip(
-        core.request(StartSend {
-            books,
-            options: options(Admission::Open),
-        }),
-        async {
-            (
-                future::zip(cancel(), cancel()).await,
-                events(&observer).await,
-            )
-        },
-    ));
+    let started = core.request(StartSend {
+        books,
+        options: options(Admission::Open),
+    });
+    let cancelled = future::zip(cancel(), cancel());
+    let (report, (stopped, seen)) = async_io::block_on(future::zip(started, async {
+        (cancelled.await, events(&observer).await)
+    }));
     assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
     assert_eq!(stopped, (Ok(Stopped::Cancelled), Ok(Stopped::Cancelled)));
     assert!(
@@ -488,20 +484,16 @@ fn a_cancel_while_ready_books_are_prepared_never_listens() {
     let books = write_books(dir.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();
     let observer = core.observe();
-    let (report, (stopped, seen)) = async_io::block_on(future::zip(
-        core.request(StartSend {
-            books,
-            options: options(Admission::Open),
-        }),
-        async {
-            let stopped = core
-                .request(Cancel {
-                    session: SessionId(1),
-                })
-                .await;
-            (stopped, events(&observer).await)
-        },
-    ));
+    let started = core.request(StartSend {
+        books,
+        options: options(Admission::Open),
+    });
+    let cancelled = core.request(Cancel {
+        session: SessionId(1),
+    });
+    let (report, (stopped, seen)) = async_io::block_on(future::zip(started, async {
+        (cancelled.await, events(&observer).await)
+    }));
     assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
     assert_eq!(stopped, Ok(Stopped::Cancelled));
     assert!(
