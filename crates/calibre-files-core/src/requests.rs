@@ -195,8 +195,12 @@ impl Request for ValidateInputs {
     fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         use core::convert::identity;
 
-        let helper = core.helper();
         Box::pin(async move {
+            let helper = core.helper().inspect_err(|error| {
+                core.trace_core(crate::trace::CoreTrace::HelperFailed {
+                    kind: error.kind().into(),
+                });
+            });
             let problems: Box<[InputProblem]> = match helper {
                 Ok(helper) => stream::iter(self.books)
                     .then(|book| async {

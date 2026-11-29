@@ -23,6 +23,7 @@ use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Helper;
 use crate::hooks::Hooks;
+use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
 
 mod accept;
@@ -130,7 +131,13 @@ async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
         Wake::Datagram(Ok((datagram, SocketAddr::V4(source)))) => {
             discovered(fixed, state, &datagram, *source.ip(), source.port()).await
         }
-        Wake::Datagram(_) => Next::Continue(state),
+        Wake::Datagram(Err(error)) => {
+            fixed.core.trace_core(CoreTrace::Io {
+                kind: crate::run::io_kind(&error),
+            });
+            Next::Continue(state)
+        }
+        Wake::Datagram(Ok(_)) => Next::Continue(state),
         Wake::Tick => tick(fixed, state).await,
         Wake::Link(activity) => connection::on_activity(fixed, state, activity).await,
     }
@@ -214,7 +221,10 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
 async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     let now = fixed.now();
     match &state.connection {
-        None if now >= state.connect_deadline => Next::Done(state.end(ReportReason::NoDevice)),
+        None if now >= state.connect_deadline => {
+            fixed.core.trace_core(CoreTrace::ConnectDeadlinePassed);
+            Next::Done(state.end(ReportReason::NoDevice))
+        }
         None => Next::Continue(state),
         Some(_) => connection::feed(fixed, state, Input::Tick).await,
     }

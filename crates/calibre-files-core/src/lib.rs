@@ -38,7 +38,9 @@ pub use observe::Observer;
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;
 pub use sources::{Ipv4Net, Prefix, Source, SourcePolicy, classify};
-pub use trace::{CoreTrace, DropReason, MetadataField, Trace, Verbosity, verbosity};
+pub use trace::{
+    CoreTrace, DropReason, MetadataField, RefusedRequest, Trace, Verbosity, verbosity,
+};
 
 use crate::observe::Observers;
 

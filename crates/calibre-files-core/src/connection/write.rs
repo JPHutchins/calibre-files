@@ -160,11 +160,11 @@ pub(crate) async fn written(
 }
 
 /// The link's health after a failed write, traced.
-pub(crate) fn failed_write(error: &io::Error) -> Health {
+pub(crate) fn failed_write<H: Hooks>(core: &crate::Core<H>, error: &io::Error) -> Health {
     use crate::run::io_kind;
     use crate::trace::CoreTrace;
 
-    crate::trace::core(match Health::after(error) {
+    core.trace_core(match Health::after(error) {
         Health::TimedOut => CoreTrace::WriteTimedOut,
         Health::Sound | Health::Broken => CoreTrace::Io {
             kind: io_kind(error),

@@ -162,7 +162,9 @@ fn advanced<H: Hooks>(
                     .sent
                     .saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
                 let index = fixed.user_index(streaming.book);
-                crate::trace::core(CoreTrace::ChunkWritten { index, bytes });
+                fixed
+                    .core
+                    .trace_core(CoreTrace::ChunkWritten { index, bytes });
                 fixed.emit(EventKind::Progress {
                     index,
                     sent,
@@ -192,7 +194,7 @@ fn advanced<H: Hooks>(
             ),
         },
         (Some(connection), Err(error)) => {
-            let health = failed_write(&error);
+            let health = failed_write(fixed.core, &error);
             (
                 Loop {
                     connection: Some(Connection {
@@ -313,7 +315,7 @@ pub(crate) async fn apply<H: Hooks>(
         Err(error) => Applied {
             stream: None,
             connection: Connection {
-                health: failed_write(&error),
+                health: failed_write(fixed.core, &error),
                 ..applied.connection
             },
             ..applied
@@ -387,7 +389,7 @@ fn ended<H: Hooks>(
     use crate::event::AttemptFailure;
     use crate::run;
 
-    crate::trace::core(CoreTrace::ConnectionClosed);
+    fixed.core.trace_core(CoreTrace::ConnectionClosed);
     match end.reason {
         EndReason::HandshakeFailed(reason) => {
             fixed.emit(EventKind::AttemptEnded {
@@ -406,8 +408,12 @@ fn ended<H: Hooks>(
             if !state.cancels.is_empty() {
                 Next::Done(state.end(ReportReason::Cancelled))
             } else if state.attempts >= MAX_ATTEMPTS {
+                fixed.core.trace_core(CoreTrace::AttemptsExhausted {
+                    attempts: state.attempts,
+                });
                 Next::Done(state.end(ReportReason::AttemptsExhausted))
             } else if fixed.now() >= state.connect_deadline {
+                fixed.core.trace_core(CoreTrace::ConnectDeadlinePassed);
                 Next::Done(state.end(ReportReason::NoDevice))
             } else {
                 Next::Continue(state)
@@ -436,7 +442,7 @@ struct Applied {
 }
 
 impl Applied {
-    fn with<H>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
+    fn with<H: Hooks>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
         use crate::api::BookOutcome;
         use crate::trace::Trace;
 
@@ -490,7 +496,7 @@ impl Applied {
                 self
             }
             Output::Trace(trace) => {
-                crate::trace::forward(&Trace::Protocol(trace.clone()));
+                fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {
                     connection: Connection {
                         stale: self.connection.stale

@@ -28,7 +28,7 @@ use crate::drive::{self, Ended, Fixed};
 use crate::event::{DiscoveryStatus, EventKind};
 use crate::hooks::Hooks;
 use crate::prepare::{Prepared, prepare};
-use crate::trace::{CoreTrace, Trace};
+use crate::trace::CoreTrace;
 use crate::{Core, addresses, challenge};
 
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
@@ -45,9 +45,7 @@ pub(crate) async fn session<H: Hooks>(
     use crate::api::DeadlineKind;
 
     let (authentication, confirmation) = admission(&options.admission)?;
-    let helper = core.helper().map_err(|error| StartSendError::Helper {
-        kind: error.kind().into(),
-    })?;
+    let helper = core.helper().map_err(|error| helper_failed(core, &error))?;
     let prepared: Vec<Prepared> = stream::iter(books)
         .then(|book| prepare(&helper, book))
         .collect()
@@ -55,7 +53,7 @@ pub(crate) async fn session<H: Hooks>(
     prepared
         .iter()
         .flat_map(|book| book.traces.iter())
-        .for_each(crate::trace::forward);
+        .for_each(|trace| core.trace(trace));
     let ready: Vec<(usize, OutgoingBook)> = prepared
         .iter()
         .enumerate()
@@ -64,7 +62,7 @@ pub(crate) async fn session<H: Hooks>(
     let Early {
         cancels: early,
         extensions,
-    } = early(&control);
+    } = early(core, &control);
     let plan_books = match Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) {
         Some(plan_books) if early.is_empty() => plan_books,
         unsent => {
@@ -143,7 +141,7 @@ pub(crate) async fn session<H: Hooks>(
 
 /// The session is over: every pending Cancel hears how it ended, every request still queued is
 /// refused, and observers get the report.
-fn closed<H>(
+fn closed<H: Hooks>(
     core: &Core<H>,
     control: &Receiver<Control>,
     report: SessionReport,
@@ -152,7 +150,7 @@ fn closed<H>(
     drive::resolve(&ended.cancels, &stopped(&report.reason));
     control.close();
     core::iter::from_fn(|| control.try_recv().ok())
-        .for_each(|late| late.refuse(&stopped(&report.reason)));
+        .for_each(|late| core.trace_core(late.refuse(&stopped(&report.reason))));
     core.ended(report)
 }
 
@@ -164,20 +162,36 @@ struct Early {
     extensions: Vec<(Millis, Sender<Result<Deadline, ExtendError>>)>,
 }
 
-fn early(control: &Receiver<Control>) -> Early {
+fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartSendError {
+    core.trace_core(CoreTrace::HelperFailed {
+        kind: io_kind(error),
+    });
+    StartSendError::Helper {
+        kind: io_kind(error),
+    }
+}
+
+fn early<H: Hooks>(core: &Core<H>, control: &Receiver<Control>) -> Early {
     use crate::api::ConfirmError;
+    use crate::trace::RefusedRequest;
 
     core::iter::from_fn(|| control.try_recv().ok()).fold(Early::default(), |early, asked| {
         match asked {
-            Control::Cancel { reply } => Early {
-                cancels: early.cancels.into_iter().chain([reply]).collect(),
-                ..early
-            },
+            Control::Cancel { reply } => {
+                core.trace_core(CoreTrace::CancelReceived);
+                Early {
+                    cancels: early.cancels.into_iter().chain([reply]).collect(),
+                    ..early
+                }
+            }
             Control::Extend { by, reply } => Early {
                 extensions: early.extensions.into_iter().chain([(by, reply)]).collect(),
                 ..early
             },
             Control::Confirm { reply, .. } => {
+                core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::Confirm,
+                });
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
                 early
             }
@@ -187,7 +201,7 @@ fn early(control: &Receiver<Control>) -> Early {
 
 /// Bind the session's TCP port and, when asked, the first free discovery port, then tell the
 /// observers where the session listens.
-fn listen<H>(
+fn listen<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     options: &SendOptions,
@@ -212,12 +226,12 @@ fn listen<H>(
         (Some((_, port)), Discovery::Answer) => DiscoveryStatus::Answering { port: *port },
         (None, Discovery::Answer) => DiscoveryStatus::Unavailable,
     };
-    crate::trace::forward(&Trace::Core(CoreTrace::Listening { port }));
-    crate::trace::forward(&Trace::Core(match discovery_status {
+    core.trace_core(CoreTrace::Listening { port });
+    core.trace_core(match discovery_status {
         DiscoveryStatus::Answering { port } => CoreTrace::DiscoveryBound { port },
         DiscoveryStatus::Unavailable => CoreTrace::DiscoveryUnavailable,
         DiscoveryStatus::Off => CoreTrace::DiscoveryOff,
-    }));
+    });
     core.emit(
         id,
         EventKind::Listening {

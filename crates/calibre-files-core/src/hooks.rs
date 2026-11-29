@@ -3,9 +3,11 @@
 
 //! What a test may tune about how book bytes go out: how many are read at a time, a word as each
 //! read completes (on the executor's thread, before its bytes are written), and how long a write
-//! may make no progress. Production uses the defaults.
+//! may make no progress, and every trace. Production uses the defaults.
 
 use core::time::Duration;
+
+use crate::trace::Trace;
 
 /// The most book bytes read and written in one step.
 pub const CHUNK_BYTES: usize = 65_536;
@@ -25,6 +27,9 @@ pub trait Hooks {
     fn write_deadline(&self) -> Duration {
         WRITE_DEADLINE
     }
+
+    /// A trace, as it goes out to `tracing`.
+    fn traced(&self, _trace: &Trace) {}
 }
 
 /// Production's reads and writes.

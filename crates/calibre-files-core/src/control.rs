@@ -7,6 +7,7 @@ use async_channel::Sender;
 use calibre_files_protocol::Millis;
 
 use crate::api::{ConfirmError, Confirmation, Deadline, ExtendError, Stopped};
+use crate::trace::{CoreTrace, RefusedRequest};
 
 pub(crate) enum Control {
     Confirm {
@@ -23,14 +24,25 @@ pub(crate) enum Control {
 }
 
 impl Control {
-    /// Answer a request that arrived as the session ended.
-    pub(crate) fn refuse(self, stopped: &Stopped) {
+    /// Answer a request that arrived as the session ended, and say what was asked.
+    pub(crate) fn refuse(self, stopped: &Stopped) -> CoreTrace {
         match self {
             Self::Confirm { reply, .. } => {
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
+                CoreTrace::RequestRefused {
+                    request: RefusedRequest::Confirm,
+                }
             }
-            Self::Cancel { reply } => respond(&reply, stopped.clone()),
-            Self::Extend { reply, .. } => respond(&reply, Err(ExtendError::NothingToExtend)),
+            Self::Cancel { reply } => {
+                respond(&reply, stopped.clone());
+                CoreTrace::CancelReceived
+            }
+            Self::Extend { reply, .. } => {
+                respond(&reply, Err(ExtendError::NothingToExtend));
+                CoreTrace::RequestRefused {
+                    request: RefusedRequest::Extend,
+                }
+            }
         }
     }
 }

@@ -11,7 +11,9 @@ use calibre_files_naming::NamingTrace;
 use calibre_files_protocol::{BookIndex, ProtocolTrace};
 use serde::Serialize;
 
+use crate::Core;
 use crate::api::IoKind;
+use crate::hooks::Hooks;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Trace {
@@ -36,9 +38,26 @@ pub enum CoreTrace {
     ConnectionClosed,
     Io { kind: IoKind },
     WriteTimedOut,
+    ConnectDeadlinePassed,
+    CancelReceived,
+    AbortReceived,
+    RequestRefused { request: RefusedRequest },
+    AttemptsExhausted { attempts: u8 },
+    AcceptTolerated { kind: IoKind },
+    AcceptBackedOff { kind: IoKind, counted: u8 },
+    ListenerFailed { kind: IoKind, counted: u8 },
+    HelperFailed { kind: IoKind },
+    DiscoveredUnreported { from: Ipv4Addr },
     MetadataCut { field: MetadataField, chars: usize },
     AuthorsDropped { kept: usize, given: usize },
     SeriesIndexOutOfBounds,
+}
+
+/// A request the session couldn't act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub enum RefusedRequest {
+    Confirm,
+    Extend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -85,7 +104,11 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
         Trace::Naming(_) | Trace::Book(_) => Verbosity::Debug,
         Trace::Core(core) => match core {
             CoreTrace::ChunkWritten { .. } | CoreTrace::DatagramIgnored { .. } => Verbosity::Trace,
-            CoreTrace::Dropped { .. }
+            CoreTrace::RequestRefused { .. }
+            | CoreTrace::AcceptTolerated { .. }
+            | CoreTrace::AcceptBackedOff { .. }
+            | CoreTrace::DiscoveredUnreported { .. }
+            | CoreTrace::Dropped { .. }
             | CoreTrace::Answered { .. }
             | CoreTrace::ConnectionClosed
             | CoreTrace::Io { .. }
@@ -97,13 +120,31 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::DiscoveryBound { .. }
             | CoreTrace::DiscoveryUnavailable
             | CoreTrace::DiscoveryOff
-            | CoreTrace::Accepted { .. } => Verbosity::Info,
+            | CoreTrace::Accepted { .. }
+            | CoreTrace::ConnectDeadlinePassed
+            | CoreTrace::CancelReceived
+            | CoreTrace::AbortReceived
+            | CoreTrace::AttemptsExhausted { .. }
+            | CoreTrace::ListenerFailed { .. }
+            | CoreTrace::HelperFailed { .. } => Verbosity::Info,
         },
     }
 }
 
+impl<H: Hooks> Core<H> {
+    /// Every trace goes out here: to the hooks, then to `tracing`.
+    pub(crate) fn trace(&self, trace: &Trace) {
+        self.hooks().traced(trace);
+        forward(trace);
+    }
+
+    pub(crate) fn trace_core(&self, trace: CoreTrace) {
+        self.trace(&Trace::Core(trace));
+    }
+}
+
 /// Each source crate is its own target, so a filter can pick one.
-pub(crate) fn forward(trace: &Trace) {
+fn forward(trace: &Trace) {
     macro_rules! emit {
         ($target:literal) => {
             match verbosity(trace) {
@@ -119,10 +160,6 @@ pub(crate) fn forward(trace: &Trace) {
         Trace::Book(_) => emit!("calibre_files::book"),
         Trace::Core(_) => emit!("calibre_files::core"),
     }
-}
-
-pub(crate) fn core(trace: CoreTrace) {
-    forward(&Trace::Core(trace));
 }
 
 #[cfg(test)]
