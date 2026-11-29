@@ -194,6 +194,7 @@ name = "calibre-files"
 version = "0.0.0"
 dependencies = [
  "apple-native-keyring-store",
+ "async-channel",
  "calibre-files-protocol",
  "clap",
  "dbus",
