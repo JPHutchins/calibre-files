@@ -57,10 +57,16 @@
           // args;
         in
         craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
-      default = crate ((crane.mkLib pkgs).overrideToolchain (_: rust)) { };
-      windows = crate ((crane.mkLib pkgsCross).overrideToolchain (_: rust)) {
-        CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
+      shipped = {
+        cargoExtraArgs = "--locked --package calibre-files";
       };
+      default = crate ((crane.mkLib pkgs).overrideToolchain (_: rust)) shipped;
+      windows = crate ((crane.mkLib pkgsCross).overrideToolchain (_: rust)) (
+        shipped
+        // {
+          CARGO_BUILD_TARGET = "x86_64-pc-windows-gnu";
+        }
+      );
       python = pkgs.python315;
       oracle = pkgs.callPackage ./nix/oracle.nix { inherit python; };
       devShell = pkgs.mkShell {
