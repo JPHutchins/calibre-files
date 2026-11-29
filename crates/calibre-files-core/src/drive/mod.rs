@@ -4,7 +4,7 @@
 //! The session's one task: it waits on requests, the listener, discovery, its timer and the
 //! reader's link at once, and hands each wake to the protocol session or the listener's rules.
 
-use core::net::{IpAddr, Ipv4Addr, SocketAddr};
+use core::net::{Ipv4Addr, SocketAddr};
 use std::io;
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
@@ -12,33 +12,29 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use async_io::{Async, Timer};
 use calibre_files_protocol::{
-    Authentication, BookIndex, Books, Confirmation, Decision, DeviceIdentity, HELLO_MAX_BYTES,
-    Input, Lpath, Millis, Plan, Session, parse_hello,
+    Authentication, BookIndex, Books, Confirmation, DeviceIdentity, Input, Lpath, Millis, Plan,
 };
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
 use crate::abort::Abort;
-use crate::api::{
-    BookFile, ConfirmError, Confirmation as Confirmed, Deadline, DeadlineKind, ExtendError,
-    ReportReason, SessionId, Stopped,
-};
+use crate::api::{BookFile, ReportReason, SessionId, Stopped};
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Helper;
 use crate::hooks::Hooks;
-use crate::run::io_kind;
-use crate::trace::{CoreTrace, DropReason};
 use crate::{Core, SourcePolicy};
+
+mod accept;
+mod control;
+mod discover;
+
+use accept::{accepted, refused};
+use control::on_control;
+use discover::{discovered, receive};
 
 /// At most this many connections may fail their handshake before the session gives up.
 pub(crate) const MAX_ATTEMPTS: u8 = 10;
-/// How long accepting pauses after a failure that wasn't one peer giving up.
-const ACCEPT_BACKOFF: Millis = Millis(100);
-/// Such failures, counted while no reader is in session, before the listener counts as failed.
-const MAX_ACCEPT_FAILURES: u8 = 50;
-/// Discovery sources remembered for `DeviceDiscovered`; later ones are traced only.
-const MAX_DISCOVERED: usize = 64;
 
 /// What stays the same for the whole session.
 pub(crate) struct Fixed<'a, H> {
@@ -213,209 +209,6 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
         }
     };
     requests.or(link).or(ticks).or(accepts).or(datagrams).await
-}
-
-/// A failed accept: one peer giving up is not the listener failing, and a persistent failure must
-/// not spin the loop.
-fn refused<H>(fixed: &Fixed<'_, H>, state: Loop, error: &io::Error) -> Next {
-    crate::trace::core(CoreTrace::Io {
-        kind: io_kind(error),
-    });
-    let failures = state.accept_failures.saturating_add(1);
-    match error.kind() {
-        io::ErrorKind::ConnectionAborted
-        | io::ErrorKind::ConnectionReset
-        | io::ErrorKind::Interrupted
-        | io::ErrorKind::NetworkDown
-        | io::ErrorKind::NetworkUnreachable
-        | io::ErrorKind::HostUnreachable => Next::Continue(state),
-        _ if state.connection.is_some() => Next::Continue(Loop {
-            accepts_from: Some(Millis(fixed.now().0.saturating_add(ACCEPT_BACKOFF.0))),
-            ..state
-        }),
-        _ if failures >= MAX_ACCEPT_FAILURES => {
-            Next::Done(state.end(ReportReason::Listener(io_kind(error))))
-        }
-        _ => Next::Continue(Loop {
-            accept_failures: failures,
-            accepts_from: Some(Millis(fixed.now().0.saturating_add(ACCEPT_BACKOFF.0))),
-            ..state
-        }),
-    }
-}
-
-async fn receive(socket: &Async<UdpSocket>) -> io::Result<(Box<[u8]>, SocketAddr)> {
-    let mut datagram = [0_u8; HELLO_MAX_BYTES + 1];
-    let (length, source) = socket.recv_from(&mut datagram).await?;
-    Ok((datagram.get(..length).unwrap_or_default().into(), source))
-}
-
-async fn on_control<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, control: Control) -> Next {
-    let confirming = state
-        .connection
-        .as_ref()
-        .and_then(|connection| connection.confirming);
-    let identified = state
-        .connection
-        .as_ref()
-        .is_some_and(|connection| connection.identified);
-    match control {
-        Control::Cancel { reply } if state.connection.is_none() => {
-            Next::Done(state.with_cancel(reply).end(ReportReason::Cancelled))
-        }
-        Control::Cancel { reply } => {
-            let input = if state.cancels.is_empty() {
-                Input::Cancel
-            } else {
-                Input::Abort
-            };
-            connection::feed(fixed, state.with_cancel(reply), input).await
-        }
-        Control::Confirm { accept, reply } if confirming.is_some() => {
-            let next = connection::feed(
-                fixed,
-                state.confirmed(),
-                Input::Confirm(if accept {
-                    Decision::Accept
-                } else {
-                    Decision::Decline
-                }),
-            )
-            .await;
-            respond(
-                &reply,
-                Ok(if accept {
-                    Confirmed::Confirmed
-                } else {
-                    Confirmed::Rejected
-                }),
-            );
-            next
-        }
-        Control::Confirm { reply, .. } => {
-            respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
-            Next::Continue(state)
-        }
-        Control::Extend { by, reply } if !identified => {
-            let deadline = state.connect_deadline.0.saturating_add(by.0);
-            respond(
-                &reply,
-                Ok(Deadline {
-                    which: DeadlineKind::Connect,
-                    remaining: fixed.remaining(Millis(deadline)),
-                }),
-            );
-            Next::Continue(Loop {
-                connect_deadline: Millis(deadline),
-                ..state
-            })
-        }
-        Control::Extend { by, reply } if confirming.is_some() => {
-            let next = connection::feed(fixed, state, Input::ExtendConfirmation { by }).await;
-            respond(
-                &reply,
-                match &next {
-                    Next::Continue(Loop {
-                        connection:
-                            Some(Connection {
-                                confirming: Some(until),
-                                ..
-                            }),
-                        ..
-                    }) => Ok(Deadline {
-                        which: DeadlineKind::Confirmation,
-                        remaining: fixed.remaining(*until),
-                    }),
-                    _ => Err(ExtendError::NothingToExtend),
-                },
-            );
-            next
-        }
-        Control::Extend { reply, .. } => {
-            respond(&reply, Err(ExtendError::NothingToExtend));
-            Next::Continue(state)
-        }
-    }
-}
-
-async fn accepted<H: Hooks>(
-    fixed: &Fixed<'_, H>,
-    state: Loop,
-    link: Async<TcpStream>,
-    address: SocketAddr,
-) -> Next {
-    let from = match address.ip() {
-        IpAddr::V4(from) => from,
-        IpAddr::V6(_) => Ipv4Addr::UNSPECIFIED,
-    };
-    let refusal = if !fixed.sources.allows(from) {
-        Some(DropReason::FilteredSource)
-    } else if state.connection.is_some() {
-        Some(DropReason::Busy)
-    } else {
-        None
-    };
-    if let Some(reason) = refusal {
-        crate::trace::core(CoreTrace::Dropped { from, reason });
-        Next::Continue(state)
-    } else {
-        crate::trace::core(CoreTrace::Accepted { from });
-        let (session, outputs) = Session::start(fixed.plan(), fixed.now());
-        connection::apply(
-            fixed,
-            Loop {
-                accept_failures: 0,
-                ..state
-            },
-            Connection::new(link, from, session),
-            &outputs,
-        )
-        .await
-    }
-}
-
-async fn discovered<H: Hooks>(
-    fixed: &Fixed<'_, H>,
-    state: Loop,
-    datagram: &[u8],
-    from: Ipv4Addr,
-    port: u16,
-) -> Next {
-    if parse_hello(datagram).is_err() {
-        crate::trace::core(CoreTrace::DatagramIgnored {
-            from,
-            length: datagram.len(),
-        });
-        return Next::Continue(state);
-    }
-    let answered = fixed.sources.allows(from);
-    match (&fixed.discovery, &fixed.announcement, answered) {
-        (Some(socket), Some(announcement), true) => {
-            match socket.send_to(announcement, (from, port)).await {
-                Ok(_) => crate::trace::core(CoreTrace::Answered { to: from }),
-                Err(error) => crate::trace::core(CoreTrace::Io {
-                    kind: io_kind(&error),
-                }),
-            }
-        }
-        _ => crate::trace::core(CoreTrace::Dropped {
-            from,
-            reason: DropReason::FilteredSource,
-        }),
-    }
-    let first = !state.discovered.contains(&from) && state.discovered.len() < MAX_DISCOVERED;
-    if first {
-        fixed.emit(EventKind::DeviceDiscovered { from, answered });
-    }
-    Next::Continue(Loop {
-        discovered: state
-            .discovered
-            .iter()
-            .copied()
-            .chain(first.then_some(from))
-            .collect(),
-        ..state
-    })
 }
 
 async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
