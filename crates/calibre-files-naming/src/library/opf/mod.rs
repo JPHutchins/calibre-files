@@ -13,6 +13,7 @@ mod opf3;
 
 use calibre_files_book::{Element, Package};
 
+use super::LibrarySeries;
 use crate::python::strip;
 
 pub(super) const OPF: &str = "http://www.idpf.org/2007/opf";
@@ -20,14 +21,18 @@ pub(super) const DC: &str = "http://purl.org/dc/elements/1.1/";
 pub(super) const MARC: &str = "http://id.loc.gov/vocabulary/";
 
 /// What the OPF says, before calibre fills in anything missing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Read {
     pub(crate) title: Option<String>,
     pub(crate) title_sort: Option<String>,
     pub(crate) authors: Vec<String>,
     pub(crate) author_sort: Option<String>,
     pub(crate) languages: Vec<String>,
+    pub(crate) series: Option<LibrarySeries>,
 }
+
+/// calibre's index for a series that names none.
+pub(super) const DEFAULT_SERIES_INDEX: f64 = 1.0;
 
 pub(crate) fn read(package: &Package) -> Read {
     match (version(&package.root), &package.metadata) {
@@ -90,13 +95,11 @@ pub(super) fn name_ends_with(element: &Element, needle: &str) -> bool {
         .ends_with(needle)
 }
 
-/// `get_text`: a `meta` element's `content`, otherwise its text.
+/// `get_text`: a `meta` element's `content` when it has one, otherwise its text.
 pub(super) fn text(element: &Element) -> &str {
-    if name_ends_with(element, "meta") {
-        attribute(element, None, "content").unwrap_or_default()
-    } else {
-        element.text.as_str()
-    }
+    attribute(element, None, "content")
+        .filter(|_| name_ends_with(element, "meta"))
+        .unwrap_or(element.text.as_str())
 }
 
 pub(super) fn file_as(element: &Element) -> Option<&str> {

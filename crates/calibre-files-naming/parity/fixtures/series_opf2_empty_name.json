@@ -1,0 +1,15 @@
+{
+	"file_name": "series_opf2_empty_name.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>series_opf2_empty_name</dc:title><dc:creator>Ann Author</dc:creator><meta name=\"calibre:series\" content=\"\"/><meta name=\"calibre:series_index\" content=\"6\"/></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "series_opf2_empty_name",
+		"title_sort": "series_opf2_empty_name",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [],
+		"series": null
+	},
+	"lpath": "series_opf2_empty_name - Ann Author.epub"
+}

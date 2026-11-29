@@ -1,0 +1,18 @@
+{
+	"file_name": "series_opf3_legacy_first_named.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>series_opf3_legacy_first_named</dc:title><dc:creator>Ann Author</dc:creator><meta name=\"calibre:series\" content=\"   \"/><meta name=\"calibre:series\" content=\"Second Saga\"/><meta name=\"calibre:series_index\" content=\"13\"/></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "series_opf3_legacy_first_named",
+		"title_sort": "series_opf3_legacy_first_named",
+		"authors": [
+			"Ann Author"
+		],
+		"author_sort": "Author, Ann",
+		"languages": [],
+		"series": {
+			"name": "Second Saga",
+			"index": 13.0
+		}
+	},
+	"lpath": "series_opf3_legacy_first_named - Ann Author.epub"
+}

@@ -21,12 +21,16 @@ from wire_oracle.koreader import KoreaderConfig, KoreaderRun, koreader_version, 
 from wire_oracle.masks import mask_session
 from wire_oracle.messages.metadata import Model
 from wire_oracle.observe import Check
+from wire_oracle.ours_server import Admission, Fate, Options, Scenario, Sources, StartSend, Verdict
+from wire_oracle.ours_server import serving as serving_ours
 from wire_oracle.proxy import recording_proxy
 
 DRIVE: Final = Path(__file__).parent.parent / "calibre" / "drive.py"
 LISTENING: Final = b"drive: listening"
 LIBRARY: Final = "oracle-library"
 CALIBRE_SERVER: Final = "calibre"
+CALIBRE_FILES_SERVER: Final = "calibre-files"
+CONNECT_TIMEOUT_MS: Final = 60_000
 
 
 class SessionSpec(NamedTuple):
@@ -65,7 +69,11 @@ class Calibre(NamedTuple):
 	"""calibre's own wireless driver, run headless by `drive.py`."""
 
 
-type ServerUnderTest = Calibre
+class CalibreFiles(NamedTuple):
+	"""calibre-files' own server: its core, driven with fixed answers by a test binary."""
+
+
+type ServerUnderTest = Calibre | CalibreFiles
 
 
 class Recorded(NamedTuple):
@@ -197,12 +205,53 @@ async def serving(server: ServerUnderTest, spec: SessionSpec, workdir: Path) -> 
 		case Calibre():
 			async with running_drive(spec, workdir) as drive:
 				yield drive
+		case CalibreFiles():
+			(workdir / "books").mkdir()
+			paths = tuple(write(book, workdir / "books") for book in spec.books)
+			async with serving_ours(ours_scenario(spec, paths), workdir) as running:
+				yield Drive(
+					running.listening.port,
+					(),
+					asyncio.create_task(delivered(running.verdict, paths)),
+					running.process,
+				)
+
+
+def ours_scenario(spec: SessionSpec, paths: tuple[Path, ...]) -> Scenario:
+	"""The session as calibre-files sends it: no confirmation, the password if there is one."""
+	return Scenario(
+		send=StartSend(
+			books=tuple(str(path) for path in paths),
+			options=Options(
+				port=0,
+				connect_timeout=CONNECT_TIMEOUT_MS,
+				admission="Open"
+				if isinstance(spec.password, UnsetType)
+				else Admission(password=spec.password),
+				sources=Sources(local=True),
+				discovery="Off",
+			),
+		)
+	)
+
+
+async def delivered(verdict: asyncio.Task[Verdict], paths: tuple[Path, ...]) -> DriveResult:
+	"""Where calibre-files put each book it delivered, as calibre's driver reports it."""
+	return DriveResult(
+		locations=tuple(
+			Location(lpath=book.lpath, size=path.stat().st_size)
+			for book, path in zip((await verdict).books, paths, strict=True)
+			if book.fate is Fate.DELIVERED and book.lpath is not None
+		)
+	)
 
 
 def server_name(server: ServerUnderTest) -> str:
 	match server:
 		case Calibre():
 			return CALIBRE_SERVER
+		case CalibreFiles():
+			return CALIBRE_FILES_SERVER
 
 
 async def record(server: ServerUnderTest, spec: SessionSpec, variant: Variant, workdir: Path) -> Recorded:

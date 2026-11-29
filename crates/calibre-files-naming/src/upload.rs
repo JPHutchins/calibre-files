@@ -25,6 +25,7 @@ use crate::python::strip;
 ///     authors: vec!["J. R. R. Tolkien".into()],
 ///     author_sort: "Tolkien, J. R. R.".into(),
 ///     languages: vec!["eng".into()],
+///     series: None,
 /// };
 /// assert_eq!(upload_path(&library, ".epub"), "Hobbit, The - J. R. R. Tolkien.epub");
 /// ```

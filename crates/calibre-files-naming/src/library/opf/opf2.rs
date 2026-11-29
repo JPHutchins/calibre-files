@@ -5,13 +5,17 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 //
 // Ported from calibre's src/calibre/ebooks/metadata/opf2.py: the OPF class's title, title_sort,
-// authors, author_sort and languages, with its case-insensitive matching on element names.
+// authors, author_sort, languages, series and series_index, with its case-insensitive matching on
+// element names.
 
 use calibre_files_book::{Element, MetadataTree};
 
-use super::{OPF, Read, attribute, file_as, name_contains, name_ends_with, text};
+use super::{
+    DEFAULT_SERIES_INDEX, OPF, Read, attribute, file_as, name_contains, name_ends_with, text,
+};
+use crate::LibrarySeries;
 use crate::language::canonicalize_lang;
-use crate::python::{collapse_whitespace, strip};
+use crate::python::{collapse_whitespace, float, strip};
 use crate::sorting::string_to_authors;
 
 fn roles(element: &Element) -> (Option<&str>, Option<&str>) {
@@ -82,5 +86,27 @@ pub(super) fn read(metadata: &MetadataTree) -> Read {
             .filter(|language| !language.is_empty())
             .filter_map(|language| canonicalize_lang(language).map(String::from))
             .collect(),
+        series: series(metadata),
     }
+}
+
+/// `MetadataField`'s lookup: the last element whose name ends with `field`, or a `meta` named
+/// `calibre:<field>`.
+fn field<'tree>(metadata: &'tree MetadataTree, field: &str) -> Option<&'tree Element> {
+    metadata.descendants.iter().rfind(|element| {
+        name_ends_with(element, field)
+            || (name_ends_with(element, "meta")
+                && attribute(element, None, "name")
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&format!("calibre:{field}"))))
+    })
+}
+
+/// `series`, and `series_index` as a float, 1 when absent or unreadable.
+fn series(metadata: &MetadataTree) -> Option<LibrarySeries> {
+    field(metadata, "series").map(|series| LibrarySeries {
+        name: strip(text(series)).to_owned(),
+        index: field(metadata, "series_index")
+            .and_then(|index| float(text(index)))
+            .unwrap_or(DEFAULT_SERIES_INDEX),
+    })
 }

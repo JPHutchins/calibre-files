@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 pub use filenames::{ascii_filename, sanitize_file_name, shorten_components_to};
 pub use language::canonicalize_lang;
-pub use library::{Library, add};
+pub use library::{Library, LibrarySeries, add};
 pub use sorting::{author_to_author_sort, authors_to_string, string_to_authors, title_sort};
 pub use unihandecode::ascii_text;
 pub use upload::upload_path;
@@ -71,9 +71,11 @@ pub enum NamingTrace {
     UuidFallback { refused: LpathError },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Named {
     pub lpath: Lpath,
+    /// The record calibre's library holds for the book, which the lpath was made from.
+    pub library: Library,
     pub traces: Box<[NamingTrace]>,
 }
 
@@ -113,6 +115,7 @@ pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, Nam
     match hardened {
         Ok(lpath) => Ok(Named {
             lpath,
+            library,
             traces: traces.collect(),
         }),
         Err(refused) => Lpath::new(&format!(
@@ -122,6 +125,7 @@ pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, Nam
         ))
         .map(|lpath| Named {
             lpath,
+            library,
             traces: traces
                 .chain([NamingTrace::UuidFallback { refused }])
                 .collect(),

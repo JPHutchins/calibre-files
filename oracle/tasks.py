@@ -2,16 +2,22 @@
 # SPDX-FileCopyrightText: 2026 JP Hutchins
 """The wire oracle's checks, golden sessions and probes."""
 
+import shlex
+from pathlib import Path
 lazy from collections.abc import Iterable
 
-from camas import Claude, Config, Parallel, Sequential, Task
+from camas import Claude, Config, Parallel, Pipe, Sequential, Task
 
 from wire_oracle.fixture import Variant
+from wire_oracle.ours import RECORDED, held_runs
+from wire_oracle.ours import runs as scripted_runs
 from wire_oracle.probe_catalog import DISCOVERY_PROBES, HELD_PROBES, SCRIPTED_PROBES
 from wire_oracle.sessions import SESSIONS
 
 VARIANTS = tuple(variant.value for variant in Variant)
 ORACLE = "nix develop ..#oracle -c uv run python -m wire_oracle"
+OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours"
+TARGET = Path(__file__).parent.parent / "target"
 
 
 def oracle(command: str, mutates: bool = False) -> Task:
@@ -37,6 +43,10 @@ def probes(verb: str, names: Iterable[str], mutates: bool = False) -> tuple[Task
 	)
 
 
+def ours(names: Iterable[str]) -> tuple[Task, ...]:
+	return tuple(Task(f"{OURS} check {name} --variant {variant}") for name in names for variant in VARIANTS)
+
+
 fix = Task("uv run ruff check --fix --exit-zero {paths}", paths=".", mutates=True) + Task(
 	"uv run ruff format {paths}", paths=".", mutates=True
 )
@@ -55,7 +65,14 @@ calibre_chain = Sequential(
 )
 probe_chain = Sequential(*probes("check", SCRIPTED_PROBES))
 hold_chain = Parallel(*probes("check", HELD_PROBES))
-gate = check + ((calibre_chain + probe_chain) | hold_chain)
+loopback_reference = Pipe(
+	"nix shell ..#test-support -c loopback-gate",
+	Task(f"tee {shlex.quote(str(TARGET / 'expected-loopback.txt'))}", mutates=True),
+	help="the loopback gate's output on this machine, the reference the Windows gate must match",
+)
+ours_chain = Sequential(*ours((*RECORDED, *scripted_runs())), loopback_reference)
+ours_hold = Parallel(*ours(held_runs()))
+gate = check + ((calibre_chain + probe_chain + ours_chain) | hold_chain | ours_hold)
 
 record = Sequential(
 	*runs("record", mutates=True),

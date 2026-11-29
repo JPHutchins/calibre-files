@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! The executor: real sockets, files and timers behind typed requests and an event stream. The
+//! host owns the executor and the terminal; the core only returns futures for it to drive.
+
+mod abort;
+mod addresses;
+mod api;
+mod challenge;
+mod connection;
+mod control;
+mod drive;
+mod event;
+mod helper;
+mod hooks;
+mod observe;
+mod prepare;
+mod requests;
+mod run;
+mod sources;
+mod trace;
+
+use core::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+pub use api::{
+    Admission, BookFile, BookOutcome, BookReport, Cancel, ConfirmDevice, ConfirmError,
+    Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery, ExtendError, ExtendTimeout,
+    InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind, ReportReason, SendOptions,
+    SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs,
+    Validated,
+};
+pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
+pub use helper::HELPER_THREAD;
+pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};
+pub use observe::Observer;
+pub use requests::{Pending, Request};
+pub use run::DISCOVERY_PORTS;
+pub use sources::{Ipv4Net, Prefix, Source, SourcePolicy, classify};
+pub use trace::{
+    CoreTrace, DropReason, MetadataField, RefusedRequest, Trace, Verbosity, verbosity,
+};
+
+use crate::observe::Observers;
+
+/// The core, on the host's executor thread: requests go in, events come out.
+pub struct Core<H = NoHooks> {
+    hooks: H,
+    running: RefCell<Option<requests::Running>>,
+    helper: RefCell<Weak<helper::Helper>>,
+    sessions: Cell<u64>,
+    observers: Observers<Event>,
+}
+
+impl Core<NoHooks> {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_hooks(NoHooks)
+    }
+}
+
+impl Default for Core<NoHooks> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<H: Hooks> Core<H> {
+    /// A core whose book reads `hooks` sizes and hears about.
+    pub fn with_hooks(hooks: H) -> Self {
+        Self {
+            hooks,
+            running: RefCell::new(None),
+            helper: RefCell::new(Weak::new()),
+            sessions: Cell::new(0),
+            observers: Observers::new(),
+        }
+    }
+
+    /// Make a request. Whatever it asks of a running session is queued before this returns; the
+    /// response comes once its effect is complete.
+    pub fn request<R: Request>(&self, request: R) -> Pending<'_, R> {
+        request.submit(self)
+    }
+
+    /// Every event from now on, until the core is dropped.
+    pub fn observe(&self) -> Observer<Event> {
+        self.observers.subscribe()
+    }
+}
+
+impl<H> Core<H> {
+    pub(crate) fn hooks(&self) -> &H {
+        &self.hooks
+    }
+
+    /// The core's one helper thread, shared by whatever needs it while it lives; the last to let
+    /// it go joins it.
+    pub(crate) fn helper(&self) -> std::io::Result<Rc<helper::Helper>> {
+        let live = self.helper.borrow().upgrade();
+        live.map_or_else(
+            || {
+                helper::Helper::start().map(Rc::new).inspect(|started| {
+                    self.helper.replace(Rc::downgrade(started));
+                })
+            },
+            Ok,
+        )
+    }
+
+    pub(crate) fn emit(&self, session: SessionId, kind: EventKind) {
+        self.observers.publish(&Event { session, kind });
+    }
+
+    pub(crate) fn ended(&self, report: SessionReport) -> SessionReport {
+        self.emit(
+            report.session,
+            EventKind::SessionEnded {
+                report: report.clone(),
+            },
+        );
+        report
+    }
+}
+
+impl<H> Drop for Core<H> {
+    fn drop(&mut self) {
+        self.observers.close();
+    }
+}

@@ -35,8 +35,13 @@ tasks_fix = Task("uv run ruff check --fix --exit-zero tasks.py", mutates=True) +
 tasks_check = (
 	Task("uv run ruff format --check tasks.py") | Task("uv run ruff check tasks.py") | Task("uv run mypy")
 )
-build_windows = Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}") + Pipe(
-	"nix run .#default", f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}"
+build_windows = (
+	Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}", mutates=True)
+	+ Pipe("nix run .#default", Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True))
+	+ Task(
+		f"nix build .#test-support-windows --out-link {shlex.quote(str(TARGET_DIR / 'loopback-windows'))}",
+		mutates=True,
+	)
 )
 flake = Task("nix flake check")
 PARITY = Path(__file__).parent / "crates" / "calibre-files-naming" / "parity"
