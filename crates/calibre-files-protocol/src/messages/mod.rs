@@ -14,7 +14,8 @@ use crate::Frame;
 
 pub use keyed::KeyedSlice;
 pub use metadata::{
-    Authors, BookLength, BookUuid, Timestamp, WireMetadata, WireText, WireTextError,
+    Authors, BookLength, BookUuid, Series, SeriesIndex, Timestamp, WireMetadata, WireText,
+    WireTextError,
 };
 pub use opcode::Opcode;
 pub use replies::{

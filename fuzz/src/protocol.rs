@@ -207,6 +207,7 @@ fn book(index: usize) -> OutgoingBook {
                 .expect("one author"),
             author_sort: WireText::new("Author").expect("valid text"),
             last_modified: Timestamp::from_unix_seconds(0).expect("the epoch"),
+            series: None,
         },
     }
 }

@@ -184,7 +184,7 @@ struct SendBookArgs<'a> {
 }
 
 /// The ten fields the reader keeps in `.metadata.calibre`; lpath and size come from the `SEND_BOOK`
-/// itself, so they can't disagree with it.
+/// itself, so they can't disagree with it, and a book without a series sends `null` for both.
 #[derive(Serialize)]
 struct SendBookMetadata<'a> {
     uuid: super::BookUuid,
@@ -195,8 +195,8 @@ struct SendBookMetadata<'a> {
     authors: &'a super::Authors,
     author_sort: &'a super::WireText,
     tags: [(); 0],
-    series: Option<()>,
-    series_index: Option<()>,
+    series: Option<&'a super::WireText>,
+    series_index: Option<super::SeriesIndex>,
 }
 
 #[derive(Serialize)]
@@ -240,8 +240,8 @@ impl<'a> SendBookArgs<'a> {
                 authors: &book.metadata.authors,
                 author_sort: &book.metadata.author_sort,
                 tags: [],
-                series: None,
-                series_index: None,
+                series: book.metadata.series.as_ref().map(|series| &series.name),
+                series_index: book.metadata.series.as_ref().map(|series| series.index),
             },
         }
     }

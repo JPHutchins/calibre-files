@@ -632,3 +632,30 @@ fn the_device_reply_must_be_what_was_asked_for() {
         }))
     ));
 }
+
+#[test]
+fn a_book_in_a_series_sends_its_name_and_index() {
+    let book = calibre_files_protocol::OutgoingBook {
+        metadata: calibre_files_protocol::WireMetadata {
+            series: Some(calibre_files_protocol::Series {
+                name: calibre_files_protocol::WireText::new("Oracle Séries").unwrap(),
+                index: calibre_files_protocol::SeriesIndex::new(2.5).unwrap(),
+            }),
+            ..common::driver::book("a.epub", 3).metadata
+        },
+        ..common::driver::book("a.epub", 3)
+    };
+    let run = Run::start(calibre_files_protocol::Plan {
+        books: calibre_files_protocol::Books::new(Box::new([book])).unwrap(),
+        ..plan(&["a.epub"])
+    })
+    .handshake();
+    match sent(run.last()).as_slice() {
+        [AnyRequest::SendBook(args)] => {
+            let metadata = args.metadata.value().unwrap();
+            assert_eq!(metadata.series, Field::Value("Oracle Séries".to_owned()));
+            assert_eq!(metadata.series_index, Field::Value(2.5));
+        }
+        other => panic!("{other:?}"),
+    }
+}

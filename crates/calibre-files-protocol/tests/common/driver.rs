@@ -38,6 +38,7 @@ pub fn book(lpath: &str, length: u64) -> OutgoingBook {
             authors: Authors::new(Box::new([WireText::new("Ada Author").unwrap()])).unwrap(),
             author_sort: WireText::new("Author, Ada").unwrap(),
             last_modified: Timestamp::from_unix_seconds(1_767_225_600).unwrap(),
+            series: None,
         },
     }
 }

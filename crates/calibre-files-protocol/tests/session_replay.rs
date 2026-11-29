@@ -14,8 +14,8 @@ use std::path::Path;
 
 use calibre_files_protocol::{
     Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation, EndReason,
-    HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, Timestamp,
-    WireMetadata, WireText,
+    HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, Series,
+    SeriesIndex, Timestamp, WireMetadata, WireText,
 };
 use common::calibre::{AnyRequest, BookMetadata, Field, SendBookArgs};
 use common::driver::{Run, sent};
@@ -98,6 +98,10 @@ fn outgoing(args: &SendBookArgs) -> OutgoingBook {
             .unwrap(),
             author_sort: text(&metadata.author_sort, "Unknown"),
             last_modified: Timestamp::from_unix_seconds(0).unwrap(),
+            series: metadata.series.value().map(|name| Series {
+                name: WireText::new(name).unwrap(),
+                index: SeriesIndex::new(*metadata.series_index.value().unwrap()).unwrap(),
+            }),
         },
     }
 }
@@ -198,7 +202,7 @@ fn masked(args: &SendBookArgs) -> SendBookArgs {
     }
 }
 
-/// Whether the oracle sent the shape calibre-files sends: all ten kept fields, without a series.
+/// Whether the oracle sent the shape calibre-files sends: all ten kept fields.
 fn has_our_shape(args: &SendBookArgs) -> bool {
     args.metadata.value().is_some_and(|metadata| {
         [
@@ -210,8 +214,8 @@ fn has_our_shape(args: &SendBookArgs) -> bool {
             !metadata.authors.is_absent(),
             !metadata.author_sort.is_absent(),
             !metadata.tags.is_absent(),
-            metadata.series == Field::Null,
-            metadata.series_index == Field::Null,
+            !metadata.series.is_absent(),
+            !metadata.series_index.is_absent(),
         ]
         .iter()
         .all(|present| *present)

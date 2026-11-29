@@ -11,7 +11,33 @@ pub struct WireMetadata {
     pub authors: Authors,
     pub author_sort: WireText,
     pub last_modified: Timestamp,
+    pub series: Option<Series>,
 }
+
+/// The series a book belongs to, and its place in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Series {
+    pub name: WireText,
+    pub index: SeriesIndex,
+}
+
+/// A finite position in a series, from 0 to [`SeriesIndex::MAX`].
+///
+/// ```
+/// use calibre_files_protocol::SeriesIndex;
+///
+/// assert_eq!(serde_json::to_string(&SeriesIndex::new(2.5).unwrap()).unwrap(), "2.5");
+/// assert_eq!(serde_json::to_string(&SeriesIndex::new(1.0).unwrap()).unwrap(), "1.0");
+/// assert!(SeriesIndex::new(0.0).is_some());
+/// assert!(SeriesIndex::new(SeriesIndex::MAX).is_some());
+/// assert!(SeriesIndex::new(-0.5).is_none());
+/// assert!(SeriesIndex::new(SeriesIndex::MAX * 2.0).is_none());
+/// assert!(SeriesIndex::new(f64::NAN).is_none());
+/// assert!(SeriesIndex::new(f64::INFINITY).is_none());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct SeriesIndex(f64);
 
 /// Text calibre-files sends: no control characters, at most [`WireText::MAX_CHARS`].
 ///
@@ -220,6 +246,18 @@ impl Timestamp {
         )
     }
 }
+
+impl SeriesIndex {
+    pub const MAX: f64 = 1_000_000.0;
+
+    #[must_use]
+    pub fn new(index: f64) -> Option<Self> {
+        (index.is_finite() && (0.0..=Self::MAX).contains(&index)).then_some(Self(index))
+    }
+}
+
+/// Never NaN, so equality is reflexive.
+impl Eq for SeriesIndex {}
 
 impl BookLength {
     pub const MAX: u64 = 9_007_199_254_740_991;
