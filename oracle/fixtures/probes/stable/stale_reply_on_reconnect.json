@@ -59,13 +59,13 @@
    "events": [
     {
      "kind": "chunk",
-     "t_ms": 0.16238299940596335,
+     "t_ms": 0.07415599975502118,
      "direction": "server_to_client",
      "size": 34
     },
     {
      "kind": "request",
-     "t_ms": 0.16238299940596335,
+     "t_ms": 0.07415599975502118,
      "length": 32,
      "message": [
       9,
@@ -80,13 +80,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 49.51726099898224,
+     "t_ms": 49.48330999832251,
      "direction": "client_to_server",
      "size": 808
     },
     {
      "kind": "initialization_info_answer",
-     "t_ms": 49.51726099898224,
+     "t_ms": 49.48330999832251,
      "length": 805,
      "message": [
       0,
@@ -128,27 +128,27 @@
        "deviceKind": "Linux",
        "deviceName": "KOReader (Linux)",
        "extensionPathLengths": {
-        "zip": 37,
-        "htm": 37,
-        "pdf": 37,
-        "html": 37,
-        "xps": 37,
-        "txt": 37,
-        "azw": 37,
-        "djvu": 37,
-        "pdb": 37,
-        "docx": 37,
-        "prc": 37,
         "rtf": 37,
-        "epub": 37,
-        "chm": 37,
-        "md": 37,
-        "fb2": 37,
-        "djv": 37,
-        "mobi": 37,
-        "xhtml": 37,
+        "azw": 37,
         "doc": 37,
-        "cbz": 37
+        "docx": 37,
+        "xps": 37,
+        "xhtml": 37,
+        "epub": 37,
+        "zip": 37,
+        "fb2": 37,
+        "htm": 37,
+        "html": 37,
+        "djvu": 37,
+        "chm": 37,
+        "txt": 37,
+        "mobi": 37,
+        "md": 37,
+        "pdf": 37,
+        "djv": 37,
+        "pdb": 37,
+        "cbz": 37,
+        "prc": 37
        },
        "passwordHash": "",
        "maxBookContentPacketLen": 4096,
@@ -159,13 +159,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 50.031342998408945,
+     "t_ms": 49.99296899768524,
      "direction": "server_to_client",
      "size": 7
     },
     {
      "kind": "request",
-     "t_ms": 50.031342998408945,
+     "t_ms": 49.99296899768524,
      "length": 6,
      "message": [
       3,
@@ -174,13 +174,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 98.93293599816388,
+     "t_ms": 99.05040800003917,
      "direction": "client_to_server",
      "size": 110
     },
     {
      "kind": "device_information_answer",
-     "t_ms": 98.93293599816388,
+     "t_ms": 99.05040800003917,
      "length": 107,
      "message": [
       0,
@@ -195,13 +195,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 99.49384799983818,
+     "t_ms": 99.61133999968297,
      "direction": "server_to_client",
      "size": 8
     },
     {
      "kind": "request",
-     "t_ms": 99.49384799983818,
+     "t_ms": 99.61133999968297,
      "length": 7,
      "message": [
       12,
@@ -210,12 +210,12 @@
     },
     {
      "kind": "close",
-     "t_ms": 99.62229699885938,
+     "t_ms": 99.74695200071437,
      "direction": "server_to_client"
     },
     {
      "kind": "close",
-     "t_ms": 99.76145699693006,
+     "t_ms": 99.89380499973777,
      "direction": "client_to_server"
     }
    ]
@@ -228,13 +228,13 @@
    "events": [
     {
      "kind": "chunk",
-     "t_ms": 0.028751001082127914,
+     "t_ms": 0.0324079992424231,
      "direction": "client_to_server",
      "size": 7
     },
     {
-     "kind": "client_noop",
-     "t_ms": 0.028751001082127914,
+     "kind": "stale_reply",
+     "t_ms": 0.0324079992424231,
      "length": 6,
      "message": [
       0,
@@ -243,13 +243,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 0.38431100256275386,
+     "t_ms": 0.3645010001491755,
      "direction": "server_to_client",
      "size": 24
     },
     {
      "kind": "request",
-     "t_ms": 0.38431100256275386,
+     "t_ms": 0.3645010001491755,
      "length": 22,
      "message": [
       12,
@@ -260,13 +260,13 @@
     },
     {
      "kind": "chunk",
-     "t_ms": 28.52005599925178,
+     "t_ms": 4.542891001619864,
      "direction": "client_to_server",
      "size": 7
     },
     {
      "kind": "empty_answer",
-     "t_ms": 28.52005599925178,
+     "t_ms": 4.542891001619864,
      "length": 6,
      "message": [
       0,
@@ -275,12 +275,12 @@
     },
     {
      "kind": "close",
-     "t_ms": 28.809374001866672,
+     "t_ms": 4.745704001834383,
      "direction": "server_to_client"
     },
     {
      "kind": "close",
-     "t_ms": 28.96404800048913,
+     "t_ms": 4.87703199905809,
      "direction": "client_to_server"
     }
    ]

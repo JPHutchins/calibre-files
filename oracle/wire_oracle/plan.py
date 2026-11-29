@@ -20,7 +20,7 @@ from wire_oracle.fixture import (
 )
 from wire_oracle.frames import frame
 from wire_oracle.messages.metadata import BookMetadata, KeptMetadata, Model
-from wire_oracle.messages.replies import BookIdReply, ClientNoop, Error, Ok
+from wire_oracle.messages.replies import BookIdReply, Error, Ok, UnowedFrame
 from wire_oracle.messages.requests import (
 	BookCountArgs,
 	DisplayMessage,
@@ -84,6 +84,7 @@ class Held(StrEnum):
 	CONNECTED = "connected"
 	PARTING_NOOP = "parting_noop"
 	CLOSED = "closed"
+	UNANSWERED = "unanswered"
 
 
 class HoldOutcome(NamedTuple):
@@ -248,9 +249,9 @@ async def hold(peer: Peer, how: Hold) -> HoldOutcome:
 
 
 async def idle(peer: Peer, seconds: float) -> Held:
-	"""Send nothing for `seconds`: KOReader owes nothing, so any frame from it is its parting NOOP."""
+	"""Send nothing for `seconds`: KOReader owes nothing, so any frame from it is unowed, its parting NOOP or a stale reply."""
 	try:
-		await asyncio.wait_for(parting_noop(peer), seconds)
+		await asyncio.wait_for(unowed_frame(peer), seconds)
 	except TimeoutError:
 		return Held.CONNECTED
 	except ConnectionError, asyncio.IncompleteReadError:
@@ -258,24 +259,25 @@ async def idle(peer: Peer, seconds: float) -> Held:
 	return Held.PARTING_NOOP
 
 
-async def parting_noop(peer: Peer) -> ClientNoop:
-	return msgspec.json.decode((await read_frame(peer.reader)).body, type=ClientNoop)
+async def unowed_frame(peer: Peer) -> UnowedFrame:
+	return msgspec.json.decode((await read_frame(peer.reader)).body, type=UnowedFrame)
 
 
 async def keep_alive(peer: Peer, every_s: float, remaining: int, answered: int) -> HoldOutcome:
-	"""A keepalive NOOP every `every_s`, as calibre sends while it polls a connected device."""
+	"""Each keepalive is sent `every_s` after the previous reply, so at most one is ever owed."""
 	if remaining == 0:
 		return HoldOutcome(Held.CONNECTED, answered)
 	await asyncio.sleep(every_s)
 	match await call(peer, KEEPALIVE):
 		case EmptyAnswered(message=Ok()):
 			return await keep_alive(peer, every_s, remaining - 1, answered + 1)
-		case _:
+		case _ if peer.reader.at_eof():
 			return HoldOutcome(Held.CLOSED, answered)
+		case _:
+			return HoldOutcome(Held.UNANSWERED, answered)
 
 
 async def close_with_reply_owed(peer: Peer) -> Outcome:
-	"""The handshake, then a keepalive NOOP, then close before KOReader's reply can be read."""
 	init = await call(peer, GetInitializationInfo(InitializationInfoArgs(calibre_version=(9, 17, 0))))
 	information = await call(peer, GetDeviceInformation(Empty()))
 	await send(peer, KEEPALIVE)
@@ -283,7 +285,6 @@ async def close_with_reply_owed(peer: Peer) -> Outcome:
 
 
 async def stale_reply_then_eject(peer: Peer) -> Outcome:
-	"""Read the first frame of a reconnection as the reply the closed connection left owed, then eject."""
 	stale = await receive(peer, Answer.EMPTY)
 	return Outcome(init=SILENT, stale_reply=reply(stale), eject=reply(await call(peer, EJECT)))
 

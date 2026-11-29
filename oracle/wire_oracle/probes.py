@@ -11,7 +11,7 @@ from cyclopts import App, Parameter
 
 from wire_oracle.fixture import Variant
 from wire_oracle.observe import ProbeResult, difference, dump_probe, load_probe, probe_path
-from wire_oracle.probe_set import PROBES
+from wire_oracle.probe_catalog import PROBES
 
 app: Final = App()
 

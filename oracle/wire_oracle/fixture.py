@@ -14,13 +14,14 @@ from wire_oracle.messages.replies import (
 	BookCountAnswer,
 	BookIdAnswer,
 	BookMetadataAnswer,
+	ClientNoop,
 	DeviceInformationAnswer,
 	EmptyAnswer,
 	FreeSpaceAnswer,
 	InitializationInfoAnswer,
-	UnowedFrame,
+	Ok,
 )
-from wire_oracle.messages.requests import Request
+from wire_oracle.messages.requests import Empty, Request
 
 
 class Direction(StrEnum):
@@ -99,7 +100,14 @@ class BookMetadataAnswered(Event, frozen=True, tag="book_metadata_answer"):
 
 class ClientNoopSent(Event, frozen=True, tag="client_noop"):
 	length: int
-	message: UnowedFrame
+	message: ClientNoop
+
+
+class StaleReplySent(Event, frozen=True, tag="stale_reply"):
+	"""The reply KOReader owed a connection the server closed, sent as the first frame of its reconnection."""
+
+	length: int
+	message: Ok[Empty]
 
 
 type Answered = (
@@ -111,6 +119,7 @@ type Answered = (
 	| BookIdAnswered
 	| BookMetadataAnswered
 	| ClientNoopSent
+	| StaleReplySent
 )
 type AnyEvent = Chunk | Raw | Close | Requested | Answered
 

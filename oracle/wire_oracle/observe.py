@@ -101,8 +101,10 @@ async def discovered(config: KoreaderConfig, workdir: Path, reply: bytes) -> tup
 	"""KOReader run without an address, so it broadcasts `hello`; None when it never did."""
 	async with broadcast_listener() as listener:
 		answering = asyncio.create_task(answer_hello(listener, reply))
-		run = await run_koreader(config._replace(discover=True), workdir)
-		answering.cancel()
+		try:
+			run = await run_koreader(config._replace(discover=True), workdir)
+		finally:
+			answering.cancel()
 		return run, answering.result() if answering.done() else None
 
 

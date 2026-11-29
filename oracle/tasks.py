@@ -7,7 +7,7 @@ lazy from collections.abc import Iterable
 from camas import Claude, Config, Parallel, Sequential, Task
 
 from wire_oracle.fixture import Variant
-from wire_oracle.probe_set import DISCOVERY_PROBES, HELD_PROBES, SCRIPTED_PROBES
+from wire_oracle.probe_catalog import DISCOVERY_PROBES, HELD_PROBES, SCRIPTED_PROBES
 from wire_oracle.sessions import SESSIONS
 
 VARIANTS = tuple(variant.value for variant in Variant)
