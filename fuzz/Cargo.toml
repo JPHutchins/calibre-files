@@ -17,6 +17,8 @@ calibre-files-naming = { path = "../crates/calibre-files-naming" }
 calibre-files-protocol = { path = "../crates/calibre-files-protocol" }
 libfuzzer-sys = "0.4.13"
 rawzip = "=0.5.3"
+serde = "1.0.229"
+serde_json = "1.0.154"
 
 [workspace]
 members = ["."]
@@ -44,6 +46,34 @@ bench = false
 [[bin]]
 name = "lpath"
 path = "fuzz_targets/lpath.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reply"
+path = "fuzz_targets/reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "discovery"
+path = "fuzz_targets/discovery.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
 test = false
 doc = false
 bench = false

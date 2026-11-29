@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod discovery;
+mod frame;
 mod lpath;
+mod messages;
+mod session;
+mod text;
+mod trace;
 
+pub use discovery::{DiscoveryError, HELLO_MAX_BYTES, Hello, announcement, parse_hello};
+pub use frame::{Fed, Frame, FrameDecoder, FrameError, FrameLength};
 pub use lpath::{Lpath, LpathError};
+pub use messages::{
+    Answer, Authors, BookLength, BookUuid, DecodeError, Decoded, DeviceInfo,
+    DeviceInformationReply, Empty, ErrorReply, FieldName, FreeSpaceReply, IgnoredFields,
+    InitializationInfoReply, JsonCategory, JsonFault, KeyedSlice, Opcode, PasswordHash, Series,
+    SeriesIndex, Timestamp, WireMetadata, WireText, WireTextError, decode_answer,
+    decode_unprompted, opcode_of,
+};
+pub use messages::{CALIBRE_VERSION, CalibreVersion, Challenge, OutgoingBook};
+pub use session::{
+    Authentication, BookIndex, BookOutcome, Books, CONFIRMATION_TIMEOUT, Confirmation, Decision,
+    DeclineReason, DeviceIdentity, EndReason, Fate, HandshakeFailure, Input, InputKind,
+    KEEPALIVE_INTERVAL, Millis, Output, Password, Plan, REPLY_DEADLINE, Session, SessionEnd,
+    SessionError,
+};
+pub use text::{DeviceText, PeerText};
+pub use trace::{Phase, ProtocolTrace};

@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+use super::handshake::is_stale_reply;
+use super::machine::{Ending, Keepalive, Owed, Phase, Session, StaleReply, Transition};
+use super::{Millis, Output, REPLY_DEADLINE, SessionError};
+use crate::messages::{Eject, Request};
+use crate::{
+    Answer, DeviceInformationReply, Empty, Frame, InitializationInfoReply, Opcode, ProtocolTrace,
+};
+
+impl Session {
+    /// Nothing is left to cancel once no book after the current one would be sent: the current
+    /// book, the barrier and the eject go on.
+    pub(super) fn cancel(self, now: Millis) -> Transition {
+        match (self.phase, self.ending) {
+            (
+                Phase::AwaitingSendOk { .. }
+                | Phase::Streaming
+                | Phase::AwaitingFreeSpace { .. }
+                | Phase::AwaitingEjectReply { .. },
+                Ending::Completed,
+            ) if self.nothing_to_send_after_the_current_book() => {
+                Transition::idle(self).push(Output::Trace(ProtocolTrace::CancelAfterBooks))
+            }
+            (
+                Phase::AwaitingSendOk { .. }
+                | Phase::Streaming
+                | Phase::AwaitingFreeSpace { .. }
+                | Phase::AwaitingEjectReply { .. }
+                | Phase::AwaitingInitializationInfo { .. }
+                | Phase::AwaitingDeviceInformation { .. }
+                | Phase::Confirming { .. }
+                | Phase::Draining { .. }
+                | Phase::Closing { .. }
+                | Phase::Ended,
+                _,
+            ) => self.close(now, Ending::Cancelled),
+        }
+    }
+
+    fn nothing_to_send_after_the_current_book(&self) -> bool {
+        (self.fates.len().saturating_add(1)..self.plan.books.len()).all(|index| {
+            self.plan
+                .books
+                .get(index)
+                .is_some_and(|book| !self.accepts(book))
+        })
+    }
+
+    /// End with an eject whenever the link allows: at once if nothing is owed; before any book,
+    /// after the owed reply; mid-book, after the current book and the barrier. The first reason
+    /// to stop is the one the session ends with.
+    pub(super) fn close(self, now: Millis, ending: Ending) -> Transition {
+        let closing = Self {
+            ending: match self.ending {
+                Ending::Completed => ending,
+                first => first,
+            },
+            ..self
+        };
+        match closing.phase {
+            Phase::Confirming {
+                keepalive: Keepalive::Due(_),
+                ..
+            } => closing.eject_before_books(now),
+            Phase::Confirming {
+                keepalive: Keepalive::Owed(deadline),
+                ..
+            }
+            | Phase::Draining { deadline } => Transition::idle(closing).enter(Phase::Closing {
+                deadline,
+                owed: Owed::Keepalive,
+            }),
+            Phase::AwaitingInitializationInfo {
+                deadline,
+                stale_reply,
+            } => Transition::idle(closing).enter(Phase::Closing {
+                deadline,
+                owed: Owed::InitializationInfo(stale_reply),
+            }),
+            Phase::AwaitingDeviceInformation { deadline } => {
+                Transition::idle(closing).enter(Phase::Closing {
+                    deadline,
+                    owed: Owed::DeviceInformation,
+                })
+            }
+            Phase::AwaitingSendOk { .. }
+            | Phase::Streaming
+            | Phase::AwaitingFreeSpace { .. }
+            | Phase::AwaitingEjectReply { .. }
+            | Phase::Closing { .. }
+            | Phase::Ended => Transition::idle(closing),
+        }
+    }
+
+    pub(super) fn eject_before_books(self, now: Millis) -> Transition {
+        if let Some(nothing_written) = self.phase.no_book_bytes() {
+            Transition::idle(self)
+                .send(&Request::Eject(Eject::before_books(nothing_written)))
+                .enter(Phase::AwaitingEjectReply {
+                    deadline: now.after(REPLY_DEADLINE),
+                })
+        } else {
+            let reason = self.ending.reason();
+            self.end(reason)
+        }
+    }
+
+    /// The reply owed when the close began, decoded as its request implies, then the eject; one
+    /// stale reply from the reader's previous connection is set aside first, as in the handshake.
+    pub(super) fn owed_reply(
+        self,
+        now: Millis,
+        frame: &Frame,
+        deadline: Millis,
+        owed: Owed,
+    ) -> Transition {
+        match owed {
+            Owed::InitializationInfo(stale_reply) => match (is_stale_reply(frame), stale_reply) {
+                (true, StaleReply::Allowed) => Transition::idle(self)
+                    .push(Output::Trace(ProtocolTrace::StaleReplyDiscarded))
+                    .enter(Phase::Closing {
+                        deadline,
+                        owed: Owed::InitializationInfo(StaleReply::Discarded),
+                    }),
+                (true, StaleReply::Discarded) => self.fail(SessionError::RepeatedStaleReply),
+                (false, _) => self.answer::<InitializationInfoReply>(frame, |session, _| {
+                    session.eject_before_books(now)
+                }),
+            },
+            Owed::DeviceInformation => self
+                .answer::<DeviceInformationReply>(frame, |session, _| {
+                    session.eject_before_books(now)
+                }),
+            Owed::Keepalive => {
+                self.answer::<Empty>(frame, |session, _| session.eject_before_books(now))
+            }
+        }
+    }
+
+    pub(super) fn eject_reply(self, frame: &Frame) -> Transition {
+        self.answer_else::<Empty>(
+            frame,
+            |session, error| {
+                session.lost(SessionError::Decode {
+                    awaiting: Some(Opcode::Noop),
+                    error,
+                })
+            },
+            |session, answer| match answer {
+                Answer::Ok(Empty {}) => {
+                    let reason = session.ending.reason();
+                    session.end(reason)
+                }
+                Answer::Error(error) => session.lost(SessionError::Refused {
+                    awaiting: Opcode::Noop,
+                    message: (&error.message).into(),
+                }),
+            },
+        )
+    }
+
+    pub(super) fn peer_closed(self) -> Transition {
+        let awaiting = self.phase.awaiting();
+        self.lost(SessionError::PeerClosed { awaiting })
+    }
+
+    pub(super) fn reply_timeout(self, awaiting: Opcode) -> Transition {
+        self.lost(SessionError::ReplyTimeout { awaiting })
+    }
+
+    /// Once the user has stopped the session, the link failing on the way to the eject, or the
+    /// eject's reply failing, doesn't change how it ends; nor does the reader closing after an
+    /// eject.
+    pub(super) fn lost(self, error: SessionError) -> Transition {
+        let as_planned = match (self.phase, &error) {
+            (Phase::AwaitingEjectReply { .. }, SessionError::PeerClosed { .. }) => true,
+            (
+                Phase::AwaitingSendOk { .. }
+                | Phase::Streaming
+                | Phase::AwaitingFreeSpace { .. }
+                | Phase::AwaitingEjectReply { .. }
+                | Phase::Closing { .. },
+                _,
+            ) => self.ending != Ending::Completed,
+            (
+                Phase::AwaitingInitializationInfo { .. }
+                | Phase::AwaitingDeviceInformation { .. }
+                | Phase::Confirming { .. }
+                | Phase::Draining { .. }
+                | Phase::Ended,
+                _,
+            ) => false,
+        };
+        if as_planned {
+            let reason = self.ending.reason();
+            Transition::idle(self)
+                .push(Output::Trace(ProtocolTrace::ErrorWhileClosing { error }))
+                .and(|session| session.end(reason))
+        } else {
+            self.fail(error)
+        }
+    }
+}

@@ -12,6 +12,16 @@ publish = false
 
 [dependencies]
 serde.workspace = true
+serde_ignored = "0.1.14"
+serde_json = "1.0.154"
+sha1 = "0.11"
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+proptest = "1.12"
+rstest.workspace = true
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+serde-transcode = "1.2"
 
 [lints]
 workspace = true
