@@ -35,12 +35,16 @@
           "nightly"
         ];
       };
+      calibreTables = pkgs.callPackage ./nix/calibre-tables.nix {
+        script = ./nix/calibre-tables.py;
+      };
       crate =
         craneLib: args:
         let
           common = {
             src = craneLib.cleanCargoSource ./.;
             strictDeps = true;
+            CALIBRE_FILES_TABLES = "${calibreTables}";
             inherit (craneLib.crateNameFromCargoToml { cargoToml = ./crates/calibre-files/Cargo.toml; }) pname;
           }
           // args;
@@ -63,6 +67,7 @@
           pkgs.cargo-fuzz
         ];
         CALIBRE_FILES_DEV_SHELL = "1";
+        CALIBRE_FILES_TABLES = "${calibreTables}";
         CARGO_BUILD_JOBS = "8";
         UV_PYTHON = pkgs.lib.getExe python;
         UV_PYTHON_DOWNLOADS = "never";
@@ -85,9 +90,12 @@
 
       packages.${system} = {
         inherit default windows;
+        inherit (pkgs) calibre;
+        calibre-tables = calibreTables;
         nixcache-prepare = pkgs.callPackage ./nix/nixcache.nix { };
         nixcache-roots = pkgs.linkFarm "nixcache-roots" {
           dev-shell = devShell.inputDerivation;
+          calibre-tables = calibreTables;
           inherit default windows;
           default-deps = default.cargoArtifacts;
           windows-deps = windows.cargoArtifacts;
