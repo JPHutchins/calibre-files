@@ -11,7 +11,7 @@ check = (
 	Task("uv run ruff format --check {paths}", paths=".")
 	| Task("uv run ruff check {paths}", paths=".")
 	| Task("uv run mypy")
-	| Task("uv run pytest -q")
+	| Task("uv run pytest -q -p no:cacheprovider", env={"PYTHONDONTWRITEBYTECODE": "1"})
 )
 all = fix + check
 
