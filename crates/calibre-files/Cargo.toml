@@ -18,6 +18,8 @@ rpassword = "7.5"
 serde.workspace = true
 serde_ignored = "0.1.14"
 toml = "1.2"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt", "std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = "0.9.12"

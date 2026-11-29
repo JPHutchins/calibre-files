@@ -5,4 +5,5 @@
 //! core's requests and events.
 
 pub mod config;
+pub mod logging;
 pub mod password;
