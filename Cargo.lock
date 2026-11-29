@@ -253,6 +253,7 @@ dependencies = [
 name = "calibre-files-test-support"
 version = "0.0.0"
 dependencies = [
+ "async-executor",
  "async-io",
  "calibre-files-core",
  "calibre-files-protocol",
