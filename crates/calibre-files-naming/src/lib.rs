@@ -71,9 +71,11 @@ pub enum NamingTrace {
     UuidFallback { refused: LpathError },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Named {
     pub lpath: Lpath,
+    /// The record calibre's library holds for the book, which the lpath was made from.
+    pub library: Library,
     pub traces: Box<[NamingTrace]>,
 }
 
@@ -113,6 +115,7 @@ pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, Nam
     match hardened {
         Ok(lpath) => Ok(Named {
             lpath,
+            library,
             traces: traces.collect(),
         }),
         Err(refused) => Lpath::new(&format!(
@@ -122,6 +125,7 @@ pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, Nam
         ))
         .map(|lpath| Named {
             lpath,
+            library,
             traces: traces
                 .chain([NamingTrace::UuidFallback { refused }])
                 .collect(),
