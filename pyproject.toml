@@ -9,6 +9,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "calibre-files-nightly-report",
     "calibre-files-oracle",
     "camas[mcp]==0.1.31",
     "mypy",
@@ -19,6 +20,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
+calibre-files-nightly-report = { path = "nightly-report", editable = true }
 calibre-files-oracle = { path = "oracle", editable = true }
 
 [tool.mypy]
