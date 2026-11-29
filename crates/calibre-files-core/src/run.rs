@@ -20,12 +20,13 @@ use futures_lite::{StreamExt, stream};
 use crate::abort::Abort;
 use crate::api::{
     Admission, BookFile, BookOutcome, BookReport, ConnectedDevice, Deadline, Discovery,
-    ExtendError, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartSendError,
-    Stopped,
+    ExtendError, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartFailure,
+    StartSendError, Stopped,
 };
 use crate::control::{Control, respond};
 use crate::drive::{self, Ended, Fixed};
 use crate::event::{DiscoveryStatus, EventKind};
+use crate::helper::Helper;
 use crate::hooks::Hooks;
 use crate::prepare::{Prepared, prepare};
 use crate::trace::CoreTrace;
@@ -44,16 +45,15 @@ pub(crate) async fn session<H: Hooks>(
 ) -> Result<SessionReport, StartSendError> {
     use crate::api::DeadlineKind;
 
-    let (authentication, confirmation) = admission(&options.admission)?;
-    let helper = core.helper().map_err(|error| helper_failed(core, &error))?;
-    let prepared: Vec<Prepared> = stream::iter(books)
-        .then(|book| prepare(&helper, book))
-        .collect()
-        .await;
-    prepared
-        .iter()
-        .flat_map(|book| book.traces.iter())
-        .for_each(|trace| core.trace(trace));
+    let unstarted = |prepared, extensions, failure| {
+        not_started(core, id, &books, prepared, &control, extensions, failure)
+    };
+    let (authentication, confirmation) =
+        admission(&options.admission).map_err(|failure| unstarted(None, Vec::new(), failure))?;
+    let helper = core
+        .helper()
+        .map_err(|error| unstarted(None, Vec::new(), helper_failed(core, &error)))?;
+    let prepared = prepared(core, &helper, &books).await;
     let ready: Vec<(usize, OutgoingBook)> = prepared
         .iter()
         .enumerate()
@@ -66,6 +66,7 @@ pub(crate) async fn session<H: Hooks>(
     let plan_books = match Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) {
         Some(plan_books) if early.is_empty() => plan_books,
         unsent => {
+            refuse_extensions(core, extensions);
             let reason = if early.is_empty() && unsent.is_none() {
                 ReportReason::NothingToSend
             } else {
@@ -87,7 +88,10 @@ pub(crate) async fn session<H: Hooks>(
         listener,
         port,
         discovery,
-    } = listen(core, id, &options)?;
+    } = match listen(core, id, &options) {
+        Ok(listening) => listening,
+        Err(failure) => return Err(unstarted(Some(&prepared), extensions, failure)),
+    };
     let connect_timeout = Millis(
         extensions
             .iter()
@@ -154,19 +158,71 @@ fn closed<H: Hooks>(
     core.ended(report)
 }
 
+/// Every book read, hashed and named on the helper, one after another, with their traces out.
+async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile]) -> Vec<Prepared> {
+    let prepared: Vec<Prepared> = stream::iter(books.iter().cloned())
+        .then(|book| prepare(helper, book))
+        .collect()
+        .await;
+    prepared
+        .iter()
+        .flat_map(|book| book.traces.iter())
+        .for_each(|trace| core.trace(trace));
+    prepared
+}
+
+/// A session that couldn't start ends like any other: what was asked early is refused, a
+/// pending Cancel hears why, and observers get the report, before the error goes back.
+fn not_started<H: Hooks>(
+    core: &Core<H>,
+    id: SessionId,
+    books: &[BookFile],
+    prepared: Option<&[Prepared]>,
+    control: &Receiver<Control>,
+    extensions: Vec<Extension>,
+    failure: StartFailure,
+) -> StartSendError {
+    refuse_extensions(core, extensions);
+    let ended = Ended::stopped_before_listening(ReportReason::NotStarted(failure.clone()));
+    closed(
+        core,
+        control,
+        match prepared {
+            Some(prepared) => report(id, prepared, &[], ended.clone()),
+            None => unprepared(id, books, ended.reason.clone()),
+        },
+        &ended,
+    );
+    StartSendError::NotStarted(failure)
+}
+
+/// Extensions asked early, for a session that won't listen.
+fn refuse_extensions<H: Hooks>(core: &Core<H>, extensions: Vec<Extension>) {
+    use crate::trace::RefusedRequest;
+
+    for (_, reply) in extensions {
+        core.trace_core(CoreTrace::RequestRefused {
+            request: RefusedRequest::Extend,
+        });
+        respond(&reply, Err(ExtendError::NothingToExtend));
+    }
+}
+
 /// What was asked while the books were being prepared: Cancels, and extensions of the connect
 /// deadline. A confirmation is refused, since no reader can be awaiting one yet.
 #[derive(Default)]
 struct Early {
     cancels: Vec<Sender<Stopped>>,
-    extensions: Vec<(Millis, Sender<Result<Deadline, ExtendError>>)>,
+    extensions: Vec<Extension>,
 }
 
-fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartSendError {
+type Extension = (Millis, Sender<Result<Deadline, ExtendError>>);
+
+fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartFailure {
     core.trace_core(CoreTrace::HelperFailed {
         kind: io_kind(error),
     });
-    StartSendError::Helper {
+    StartFailure::Helper {
         kind: io_kind(error),
     }
 }
@@ -205,12 +261,12 @@ fn listen<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     options: &SendOptions,
-) -> Result<Listening, StartSendError> {
+) -> Result<Listening, StartFailure> {
     let listener = bind(options.port)?;
     let port = listener
         .get_ref()
         .local_addr()
-        .map_err(|error| StartSendError::Bind {
+        .map_err(|error| StartFailure::Bind {
             port: options.port,
             kind: error.kind().into(),
         })?
@@ -254,7 +310,7 @@ struct Listening {
     discovery: Option<Async<UdpSocket>>,
 }
 
-fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), StartSendError> {
+fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), StartFailure> {
     Ok(match admission {
         Admission::Confirm { timeout } => (
             Authentication::Open,
@@ -265,7 +321,7 @@ fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), St
         Admission::Password(password) => (
             Authentication::Password {
                 password: password.clone(),
-                challenge: challenge::challenge().ok_or(StartSendError::Entropy)?,
+                challenge: challenge::challenge().ok_or(StartFailure::Entropy)?,
             },
             Confirmation::Skip,
         ),
@@ -276,12 +332,12 @@ fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), St
 /// The session's TCP listener on every IPv4 interface, with std's defaults: on Unix that is
 /// `SO_REUSEADDR`, so the port rebinds through `TIME_WAIT`; on Windows no option, so another
 /// user's process can't take the port over.
-fn bind(port: u16) -> Result<Async<TcpListener>, StartSendError> {
+fn bind(port: u16) -> Result<Async<TcpListener>, StartFailure> {
     TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(Async::new)
         .map_err(|error| match error.kind() {
-            io::ErrorKind::AddrInUse => StartSendError::PortInUse { port },
-            kind => StartSendError::Bind {
+            io::ErrorKind::AddrInUse => StartFailure::PortInUse { port },
+            kind => StartFailure::Bind {
                 port,
                 kind: kind.into(),
             },
@@ -341,6 +397,24 @@ fn report(
             .device
             .map(|(from, identity)| ConnectedDevice { from, identity }),
         attempts: ended.attempts,
+    }
+}
+
+/// Every book not sent, for a session that ended before preparing any.
+fn unprepared(id: SessionId, books: &[BookFile], reason: ReportReason) -> SessionReport {
+    SessionReport {
+        session: id,
+        reason,
+        books: books
+            .iter()
+            .map(|book| BookReport {
+                book: book.clone(),
+                lpath: None,
+                outcome: BookOutcome::Sent(Fate::NotSent),
+            })
+            .collect(),
+        device: None,
+        attempts: 0,
     }
 }
 
