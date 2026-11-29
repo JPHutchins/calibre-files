@@ -73,7 +73,7 @@ def posted(repository: str, label: str, title: str, body: Path) -> Issue:
 
 
 def commented(repository: str, issue: Issue, text: str) -> Issue:
-	gh(f"repos/{repository}/issues/{issue.number}/comments", "-f", f"body={text}")
+	gh(f"repos/{repository}/issues/{issue.number}/comments", "-F", "body=@-", stdin=text.encode())
 	return issue
 
 
@@ -91,9 +91,9 @@ def clean(repository: str, label: str, ref: str, run_url: str) -> tuple[Issue, .
 def closes(ref: str, repository: Repository) -> bool:
 	"""Only a clean run on the default branch closes the issue; a clean branch run leaves it open.
 
-	>>> closes("refs/heads/main", Repository("main")), closes("refs/heads/phase-2d", Repository("main"))
+	>>> closes("refs/heads/main", Repository("main")), closes("refs/heads/topic", Repository("main"))
 	(True, False)
-	>>> closes("refs/pull/26/merge", Repository("main")), closes("main", Repository("main"))
+	>>> closes("refs/pull/1/merge", Repository("main")), closes("main", Repository("main"))
 	(False, False)
 	"""
 	return ref == f"refs/heads/{repository.default_branch}"
@@ -138,5 +138,5 @@ def listed(repository: str, label: str) -> tuple[Issue, ...]:
 	)
 
 
-def gh(*arguments: str) -> bytes:
-	return subprocess.run(("gh", "api", *arguments), stdout=subprocess.PIPE, check=True).stdout
+def gh(*arguments: str, stdin: bytes = b"") -> bytes:
+	return subprocess.run(("gh", "api", *arguments), input=stdin, stdout=subprocess.PIPE, check=True).stdout
