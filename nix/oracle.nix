@@ -7,6 +7,8 @@
   mkShell,
   koreader,
   calibre,
+  writeText,
+  dejavu_fonts,
   python,
   uv,
   git,
@@ -46,6 +48,15 @@ in
       calibre
     ];
     ORACLE_DEV_SHELL = "1";
+    LANG = "C.UTF-8";
+    LC_ALL = "C.UTF-8";
+    FONTCONFIG_FILE = writeText "oracle-fonts.conf" ''
+      <?xml version="1.0"?>
+      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+      <fontconfig>
+        <dir>${dejavu_fonts}/share/fonts</dir>
+      </fontconfig>
+    '';
     ORACLE_KOREADER_STABLE = "${koreader}";
     ORACLE_KOREADER_MASTER_PLUGIN = "${koreader-master-plugin}";
     UV_PYTHON = lib.getExe python;
@@ -53,7 +64,7 @@ in
     shellHook = ''
       oracle=$(git rev-parse --show-toplevel)/oracle
       [[ -f $oracle/tasks.py ]] || { echo "oracle: enter nix develop .#oracle from inside the calibre-files checkout" >&2; exit 1; }
-      export UV_PROJECT=$oracle
+      export UV_PROJECT=$oracle TZ=UTC
       uv sync --locked --quiet
       export PATH=$oracle/.venv/bin:$PATH
     '';

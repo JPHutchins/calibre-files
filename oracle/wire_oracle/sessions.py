@@ -75,8 +75,15 @@ class Recorded(NamedTuple):
 
 
 def calibre_env(workdir: Path) -> frozendict[str, str]:
+	"""Calibre's environment, with every per-user directory in `workdir` so nothing of the user's is read."""
 	return frozendict(
-		os.environ, CALIBRE_CONFIG_DIRECTORY=str(workdir / "calibre-config"), QT_QPA_PLATFORM="offscreen"
+		os.environ,
+		CALIBRE_CONFIG_DIRECTORY=str(workdir / "calibre-config"),
+		HOME=str(workdir / "calibre-home"),
+		XDG_CONFIG_HOME=str(workdir / "calibre-home" / ".config"),
+		XDG_CACHE_HOME=str(workdir / "calibre-home" / ".cache"),
+		XDG_DATA_HOME=str(workdir / "calibre-home" / ".local" / "share"),
+		QT_QPA_PLATFORM="offscreen",
 	)
 
 
