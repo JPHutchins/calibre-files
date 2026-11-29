@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! Test-only: a scripted stand-in for KOReader's calibre client, written apart from the protocol
+//! crate so the two check each other, and the scenarios that drive the core against it or the
+//! real reader. Never shipped.
+
+mod reader;
+mod wire;
+
+pub use reader::{
+    DISCOVERY_PORTS, Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session,
+};
+pub use wire::{JsonCategory, SentMetadata, WireError};
