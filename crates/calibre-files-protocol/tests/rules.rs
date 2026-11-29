@@ -627,7 +627,7 @@ fn the_device_reply_must_be_what_was_asked_for() {
     assert!(matches!(
         run.end().unwrap().reason,
         EndReason::HandshakeFailed(HandshakeFailure::Protocol(SessionError::Decode {
-            awaiting: Opcode::GetDeviceInformation,
+            awaiting: Some(Opcode::GetDeviceInformation),
             ..
         }))
     ));
@@ -658,4 +658,60 @@ fn a_book_in_a_series_sends_its_name_and_index() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn written_bytes_count_as_delivered_only_once_the_reader_answers_past_them() {
+    let streamed = Run::start(plan(&["a.epub", "b.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(40, Input::BookStreamed);
+    assert!(
+        !streamed
+            .last()
+            .iter()
+            .any(|output| matches!(output, Output::Outcome(_)))
+    );
+    let answered = streamed.reply(50, OK);
+    assert!(answered.last().contains(&Output::Outcome(BookOutcome {
+        book: BookIndex(0),
+        fate: Fate::Delivered,
+    })));
+}
+
+#[test]
+fn a_close_before_the_barrier_reply_leaves_the_written_book_possibly_partial() {
+    let run = Run::start(plan(&["a.epub"]))
+        .handshake()
+        .reply(30, OK)
+        .handle(40, Input::BookStreamed)
+        .handle(50, Input::PeerClosed);
+    assert_eq!(
+        run.end().unwrap().reason,
+        EndReason::Failed(SessionError::PeerClosed {
+            awaiting: Some(Opcode::FreeSpace)
+        })
+    );
+    assert_eq!(fates(&run), [Fate::PossiblyPartial]);
+    assert_eq!(
+        run.outputs()
+            .filter(|output| matches!(output, Output::Outcome(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_late_confirmation_input_after_accepting_is_ignored() {
+    let run = confirming()
+        .handle(1_000, Input::Confirm(Decision::Accept))
+        .handle(
+            1_001,
+            Input::ExtendConfirmation {
+                by: calibre_files_protocol::Millis(1),
+            },
+        )
+        .handle(1_002, Input::Confirm(Decision::Accept));
+    assert!(run.end().is_none());
+    assert_eq!(run.last(), []);
 }

@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 
 pub(super) use super::phase::{Keepalive, Phase};
 use super::{
-    Authentication, BookIndex, BookOutcome, Decision, DeclineReason, EndReason, Fate,
+    Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
     HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, Millis, Output, Plan, REPLY_DEADLINE,
     SessionEnd, SessionError,
 };
@@ -22,6 +22,8 @@ pub struct Session {
     pub(super) phase: Phase,
     pub(super) accepted: Box<[PeerText]>,
     pub(super) fates: Box<[Fate]>,
+    /// A book whose bytes were written but which the reader hasn't yet answered past.
+    pub(super) unconfirmed: Option<usize>,
 }
 
 /// A session and the outputs that got it there, in order.
@@ -45,6 +47,7 @@ impl Session {
             },
             accepted: Box::new([]),
             fates: Box::new([]),
+            unconfirmed: None,
         })
         .send(&Request::GetInitializationInfo { password_challenge })
         .finish(None)
@@ -83,6 +86,11 @@ impl Session {
             }
             (Phase::Streaming, Input::BookStreamed) => self.streamed(now),
             (Phase::Streaming, Input::StreamFailed) => self.fail(SessionError::StreamFailed),
+            (phase, Input::Confirm(_) | Input::ExtendConfirmation { .. })
+                if self.plan.confirmation != Confirmation::Skip && phase.past_confirmation() =>
+            {
+                Transition::idle(self)
+            }
             (_, Input::Confirm(_)) => self.out_of_order(InputKind::Confirm),
             (_, Input::ExtendConfirmation { .. }) => {
                 self.out_of_order(InputKind::ExtendConfirmation)
@@ -235,10 +243,8 @@ impl Session {
     }
 
     fn decode_failed(self, error: crate::DecodeError) -> Transition {
-        match self.phase.awaiting() {
-            Some(awaiting) => self.fail(SessionError::Decode { awaiting, error }),
-            None => self.fail(SessionError::UnexpectedFrame { opcode: u8::MAX }),
-        }
+        let awaiting = self.phase.awaiting();
+        self.fail(SessionError::Decode { awaiting, error })
     }
 
     /// End on an error: before the device has identified itself, as a failed handshake.
@@ -253,26 +259,30 @@ impl Session {
         }
     }
 
-    /// End with every planned book's fate: decided, possibly partial if in flight, else not sent.
     pub(super) fn end(self, reason: EndReason) -> Transition {
         let in_flight = matches!(self.phase, Phase::AwaitingSendOk { .. } | Phase::Streaming);
         let decided = self.fates.len();
-        let outcomes: Box<[BookOutcome]> =
-            (0..self.plan.books.len())
-                .map(|index| BookOutcome {
-                    book: BookIndex::of(index),
-                    fate: self.fates.get(index).cloned().unwrap_or(
-                        if index == decided && in_flight {
-                            Fate::PossiblyPartial
-                        } else {
-                            Fate::NotSent
-                        },
-                    ),
-                })
-                .collect();
+        let unconfirmed = self.unconfirmed;
+        let outcomes: Box<[BookOutcome]> = (0..self.plan.books.len())
+            .map(|index| BookOutcome {
+                book: BookIndex::of(index),
+                fate: match self.fates.get(index) {
+                    _ if unconfirmed == Some(index) => Fate::PossiblyPartial,
+                    Some(fate) => fate.clone(),
+                    None if index == decided && in_flight => Fate::PossiblyPartial,
+                    None => Fate::NotSent,
+                },
+            })
+            .collect();
         Transition::idle(self)
             .enter(Phase::Ended)
-            .extend(outcomes.iter().skip(decided).cloned().map(Output::Outcome))
+            .extend(
+                outcomes
+                    .iter()
+                    .enumerate()
+                    .filter(|&(index, _)| index >= decided || unconfirmed == Some(index))
+                    .map(|(_, outcome)| Output::Outcome(outcome.clone())),
+            )
             .push(Output::End(SessionEnd { reason, outcomes }))
     }
 

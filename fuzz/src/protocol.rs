@@ -101,7 +101,7 @@ pub fn discovery(input: &[u8]) {
 }
 
 /// The bytes become a sequence of inputs to a session; it never panics, ends exactly once with
-/// one outcome per book, never ejects in the same step as book bytes, and says nothing after.
+/// exactly one outcome per book, never ejects in the same step as book bytes, and says nothing after.
 ///
 /// # Panics
 ///
@@ -139,7 +139,7 @@ pub fn session(input: &[u8]) {
         .collect();
     assert_eq!(ends.len(), 1);
     assert!(ends.iter().all(|end| end.outcomes.len() == books));
-    let outcomes: Vec<u32> = outputs
+    let outcomes: std::collections::BTreeSet<u32> = outputs
         .iter()
         .flatten()
         .filter_map(|output| match output {
@@ -147,9 +147,15 @@ pub fn session(input: &[u8]) {
             _ => None,
         })
         .collect();
+    let outcome_count = outputs
+        .iter()
+        .flatten()
+        .filter(|output| matches!(output, Output::Outcome(_)))
+        .count();
+    assert_eq!(outcome_count, books);
     assert_eq!(
         outcomes,
-        (0..u32::try_from(books).expect("few books")).collect::<Vec<_>>()
+        (0..u32::try_from(books).expect("few books")).collect()
     );
     assert!(outputs.iter().all(|step| {
         !(step

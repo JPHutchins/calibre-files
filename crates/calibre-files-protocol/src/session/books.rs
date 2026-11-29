@@ -85,25 +85,65 @@ impl Session {
         book: BookIndex,
         length: BookLength,
     ) -> Transition {
-        self.answer::<Empty>(frame, |session, answer| match answer {
-            Answer::Ok(Empty {}) => Transition::idle(session)
+        self.answer::<Empty>(frame, |session, answer| {
+            session
+                .confirm()
+                .and(|session| session.after_send_ok(now, answer, book, length))
+        })
+    }
+
+    fn after_send_ok(
+        self,
+        now: Millis,
+        answer: Answer<Empty>,
+        book: BookIndex,
+        length: BookLength,
+    ) -> Transition {
+        match answer {
+            Answer::Ok(Empty {}) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::BookBytesRequested {
                     book,
                     length,
                 }))
                 .push(Output::Stream { book, length })
                 .enter(Phase::Streaming),
-            Answer::Error(error) => session.decide(
+            Answer::Error(error) => self.decide(
                 Fate::Refused {
                     message: (&error.message).into(),
                 },
                 now,
             ),
-        })
+        }
     }
 
+    /// Written is not yet received: the book counts as delivered once the reader answers past it.
     pub(super) fn streamed(self, now: Millis) -> Transition {
-        self.decide(Fate::Delivered, now)
+        Transition::idle(Self {
+            unconfirmed: Some(self.fates.len()),
+            fates: self
+                .fates
+                .iter()
+                .cloned()
+                .chain([Fate::Delivered])
+                .collect(),
+            ..self
+        })
+        .and(|session| session.next_book(now))
+    }
+
+    /// The reader answered a request sent after the last written book, so it read all of it.
+    fn confirm(self) -> Transition {
+        match self.unconfirmed {
+            Some(index) => Transition::idle(Self {
+                unconfirmed: None,
+                ..self
+            })
+            .push(Output::Outcome(BookOutcome {
+                book: BookIndex::of(index),
+                fate: Fate::Delivered,
+            })),
+            None => Transition::idle(self),
+        }
     }
 
     fn decide(self, fate: Fate, now: Millis) -> Transition {
@@ -119,7 +159,8 @@ impl Session {
     /// The eject is built only from the barrier's reply, so it can never share a write with book bytes.
     pub(super) fn free_space(self, now: Millis, frame: &Frame) -> Transition {
         self.answer::<FreeSpaceReply>(frame, |session, answer| {
-            Transition::idle(session)
+            session
+                .confirm()
                 .send(&Request::Eject(Eject::after(FreeSpaceBarrier::answered(
                     &answer,
                 ))))

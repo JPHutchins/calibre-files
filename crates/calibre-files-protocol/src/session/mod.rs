@@ -181,7 +181,7 @@ pub enum DeclineReason {
 pub enum SessionError {
     Frame(FrameError),
     Decode {
-        awaiting: Opcode,
+        awaiting: Option<Opcode>,
         error: DecodeError,
     },
     ReplyTimeout {

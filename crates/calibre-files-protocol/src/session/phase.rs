@@ -87,6 +87,18 @@ impl Phase {
         }
     }
 
+    /// Whether the books have started, so the user's confirmation was already given.
+    pub(super) fn past_confirmation(self) -> bool {
+        matches!(
+            self,
+            Self::Draining { .. }
+                | Self::AwaitingSendOk { .. }
+                | Self::Streaming
+                | Self::AwaitingFreeSpace { .. }
+                | Self::AwaitingEjectReply { .. }
+        )
+    }
+
     pub(super) fn name(self) -> PhaseName {
         match self {
             Self::AwaitingInitializationInfo { .. } => PhaseName::AwaitingInitializationInfo,
