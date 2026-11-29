@@ -4,12 +4,16 @@
 //! What every fuzz target asserts of the bytes libFuzzer hands it: none of them panics, and these
 //! checks hold for any input.
 
+mod protocol;
+
 use std::io::{Cursor, Write};
 
 use calibre_files_book::{BookTrace, extract};
 use calibre_files_naming::{Extension, NamingTrace, name};
 use calibre_files_protocol::Lpath;
 use rawzip::{CompressionMethod, ZipArchiveWriter};
+
+pub use protocol::{discovery, frame, reply, session};
 
 /// An accepted lpath is accepted again as itself, within the length cap.
 ///

@@ -45,6 +45,8 @@ dependencies = [
  "calibre-files-protocol",
  "libfuzzer-sys",
  "rawzip",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
