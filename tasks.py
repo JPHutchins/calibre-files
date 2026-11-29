@@ -39,6 +39,13 @@ build_windows = Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DI
 	"nix run .#default", f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}"
 )
 flake = Task("nix flake check")
+PARITY = Path(__file__).parent / "crates" / "calibre-files-naming" / "parity"
+parity_fixtures = Task(
+	f"nix shell .#calibre -c calibre-debug -e {shlex.quote(str(PARITY / 'generate.py'))} {shlex.quote(str(PARITY / 'fixtures'))}",
+	env={"CALIBRE_CONFIG_DIRECTORY": f"{TARGET_DIR / 'parity-calibre-config'}", "LANG": "C.UTF-8"},
+	mutates=True,
+	help="regenerate the naming parity fixtures with the pinned calibre",
+)
 fuzz = Project("fuzz")
 workspace_fix = fmt | nix_fmt | tasks_fix
 workspace_check = fmt_check | nix_fmt_check | clippy | test | deny | reuse | tasks_check

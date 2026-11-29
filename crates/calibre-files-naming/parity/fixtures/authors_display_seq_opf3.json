@@ -1,0 +1,15 @@
+{
+	"file_name": "authors_display_seq_opf3.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>T</dc:title><dc:creator id=\"a\">Second Author</dc:creator><meta refines=\"#a\" property=\"display-seq\">2</meta><dc:creator id=\"b\">First Author</dc:creator><meta refines=\"#b\" property=\"display-seq\">1</meta></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "T",
+		"title_sort": "T",
+		"authors": [
+			"First Author",
+			"Second Author"
+		],
+		"author_sort": "Author, First & Author, Second",
+		"languages": []
+	},
+	"lpath": "T - First Author & Second Author.epub"
+}

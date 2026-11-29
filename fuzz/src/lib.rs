@@ -7,6 +7,7 @@
 use std::io::{Cursor, Write};
 
 use calibre_files_book::{BookTrace, extract};
+use calibre_files_naming::{Extension, NamingTrace, name};
 use calibre_files_protocol::Lpath;
 use rawzip::{CompressionMethod, ZipArchiveWriter};
 
@@ -43,6 +44,31 @@ pub fn epub(input: &[u8]) {
         .iter()
         .any(|trace| matches!(trace, BookTrace::FilenameFallback { .. }));
     assert_eq!(extracted.metadata.package.is_none(), fell_back);
+}
+
+/// The first line names the file and the rest is its OPF: naming gives a valid lpath for it,
+/// without falling back to the uuid.
+///
+/// # Panics
+///
+/// When naming fails or falls back.
+pub fn naming(input: &[u8]) {
+    let (file_name, opf) = input
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or((input, &[][..]), |newline| input.split_at(newline));
+    let file_name = String::from_utf8_lossy(file_name);
+    let metadata = extract(Cursor::new(epub_with_opf(opf)), &file_name)
+        .expect("an in-memory book is always readable")
+        .metadata;
+    let extension = Extension::from_file_name("book.epub").expect("a valid extension");
+    let named = name(&metadata, &extension).expect("the uuid fallback is always valid");
+    assert!(
+        !named
+            .traces
+            .iter()
+            .any(|trace| matches!(trace, NamingTrace::UuidFallback { .. }))
+    );
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;

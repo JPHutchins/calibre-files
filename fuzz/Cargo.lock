@@ -41,9 +41,20 @@ name = "calibre-files-fuzz"
 version = "0.0.0"
 dependencies = [
  "calibre-files-book",
+ "calibre-files-naming",
  "calibre-files-protocol",
  "libfuzzer-sys",
  "rawzip",
+]
+
+[[package]]
+name = "calibre-files-naming"
+version = "0.0.0"
+dependencies = [
+ "calibre-files-book",
+ "calibre-files-protocol",
+ "serde",
+ "unicode-normalization",
 ]
 
 [[package]]

@@ -1,0 +1,25 @@
+{
+	"file_name": "authors_many.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Many</dc:title><dc:creator opf:role=\"aut\">Author Number0 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number1 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number2 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number3 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number4 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number5 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number6 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number7 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number8 Long-Surname</dc:creator><dc:creator opf:role=\"aut\">Author Number9 Long-Surname</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Many",
+		"title_sort": "Many",
+		"authors": [
+			"Author Number0 Long-Surname",
+			"Author Number1 Long-Surname",
+			"Author Number2 Long-Surname",
+			"Author Number3 Long-Surname",
+			"Author Number4 Long-Surname",
+			"Author Number5 Long-Surname",
+			"Author Number6 Long-Surname",
+			"Author Number7 Long-Surname",
+			"Author Number8 Long-Surname",
+			"Author Number9 Long-Surname"
+		],
+		"author_sort": "Long-Surname, Author Number0 & Long-Surname, Author Number1 & Long-Surname, Author Number2 & Long-Surname, Author Number3 & Long-Surname, Author Number4 & Long-Surname, Author Number5 & Long-Surname, Author Number6 & Long-Surname, Author Number7 & Long-Surname, Author Number8 & Long-Surname, Author Number9",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Many - Author Number0 Long-Surname & Author Number1 Long-Surname & Author Number2 Lohor Number7 Long-Surname & Author Number8 Long-Surname & Author Number9 Long-Surname.epub"
+}

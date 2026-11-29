@@ -42,7 +42,13 @@
         craneLib: args:
         let
           common = {
-            src = craneLib.cleanCargoSource ./.;
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                (craneLib.fileset.commonCargoSources ./.)
+                ./crates/calibre-files-naming/parity/fixtures
+              ];
+            };
             strictDeps = true;
             CALIBRE_FILES_TABLES = "${calibreTables}";
             inherit (craneLib.crateNameFromCargoToml { cargoToml = ./crates/calibre-files/Cargo.toml; }) pname;

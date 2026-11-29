@@ -1,0 +1,16 @@
+{
+	"file_name": "unicode_emoji.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Smile 😀 Book 📚</dc:title><dc:creator opf:role=\"aut\">Emo Ji</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Smile 😀 Book 📚",
+		"title_sort": "Smile 😀 Book 📚",
+		"authors": [
+			"Emo Ji"
+		],
+		"author_sort": "Ji, Emo",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Smile _ Book _ - Emo Ji.epub"
+}

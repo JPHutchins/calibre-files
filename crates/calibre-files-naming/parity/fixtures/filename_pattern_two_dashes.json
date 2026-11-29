@@ -1,0 +1,14 @@
+{
+	"file_name": "A - B - C.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "A - B",
+		"title_sort": "- B, A",
+		"authors": [
+			"C"
+		],
+		"author_sort": "C",
+		"languages": []
+	},
+	"lpath": "- B, A - C.epub"
+}

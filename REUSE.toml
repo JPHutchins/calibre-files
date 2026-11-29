@@ -12,3 +12,8 @@ SPDX-FileCopyrightText = "2026 JP Hutchins"
 path = [".mcp.json", ".claude/**"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 SPDX-FileCopyrightText = "2026 JP Hutchins"
+
+[[annotations]]
+path = ["crates/calibre-files-naming/parity/fixtures/**"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "2026 JP Hutchins"

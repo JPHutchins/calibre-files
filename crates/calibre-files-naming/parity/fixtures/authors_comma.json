@@ -1,0 +1,16 @@
+{
+	"file_name": "authors_comma.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>Comma</dc:title><dc:creator opf:role=\"aut\">Doe, Jane</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "Comma",
+		"title_sort": "Comma",
+		"authors": [
+			"Doe, Jane"
+		],
+		"author_sort": "Doe, Jane",
+		"languages": [
+			"eng"
+		]
+	},
+	"lpath": "Comma - Doe, Jane.epub"
+}

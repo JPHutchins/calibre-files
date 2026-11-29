@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 JP Hutchins
+
+[package]
+name = "calibre-files-naming"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+repository.workspace = true
+publish = false
+
+[dependencies]
+calibre-files-book.workspace = true
+calibre-files-protocol.workspace = true
+serde.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+proptest = "1.12"
+rawzip = "=0.5.3"
+rstest.workspace = true
+serde_json = "1.0.154"
+uuid = { version = "1.29", default-features = false }
+
+[lints]
+workspace = true

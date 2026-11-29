@@ -1,0 +1,14 @@
+{
+	"file_name": "series.epub",
+	"opf": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>A Clash of Kings</dc:title><dc:creator>George R. R. Martin</dc:creator><meta name=\"calibre:series\" content=\"A Song of Ice and Fire\"/><meta name=\"calibre:series_index\" content=\"2\"/></metadata><manifest/><spine/></package>",
+	"library": {
+		"title": "A Clash of Kings",
+		"title_sort": "Clash of Kings, A",
+		"authors": [
+			"George R. R. Martin"
+		],
+		"author_sort": "Martin, George R. R.",
+		"languages": []
+	},
+	"lpath": "Clash of Kings, A - George R. R. Martin.epub"
+}
