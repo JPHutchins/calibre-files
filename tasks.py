@@ -41,7 +41,10 @@ tasks_check = (
 )
 build_windows = (
 	Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}", mutates=True)
-	+ Pipe("nix run .#default", Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True))
+	+ Pipe(
+		"nix run .#default -- --version",
+		Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True),
+	)
 	+ Task(
 		f"nix build .#test-support-windows --out-link {shlex.quote(str(TARGET_DIR / 'loopback-windows'))}",
 		mutates=True,

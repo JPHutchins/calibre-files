@@ -14,11 +14,12 @@ use crate::config::Seconds;
 #[command(
     name = "calibre-files",
     version,
-    about = "Send books to KOReader over calibre's wireless protocol"
+    about = "Send books to KOReader over calibre's wireless protocol",
+    arg_required_else_help = true
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Option<Command>,
+    pub command: Command,
 }
 
 #[derive(Debug, Subcommand)]
@@ -133,7 +134,7 @@ mod tests {
 
     #[test]
     fn send_takes_its_flags() {
-        let Some(Command::Send(send)) = Cli::try_parse_from([
+        let Command::Send(send) = Cli::try_parse_from([
             "calibre-files",
             "send",
             "--yes",
@@ -176,6 +177,17 @@ mod tests {
                 .unwrap_err();
         assert_eq!(error.kind(), kind);
         assert_eq!(error.exit_code(), 2);
+    }
+
+    #[test]
+    fn a_bare_invocation_prints_usage_and_is_a_usage_error() {
+        let error = Cli::try_parse_from(["calibre-files"]).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("Usage: calibre-files <COMMAND>"));
     }
 
     #[test]

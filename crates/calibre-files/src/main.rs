@@ -15,17 +15,9 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        None => {
-            say(&format!(
-                "{name} {version}",
-                name = env!("CARGO_PKG_NAME"),
-                version = env!("CARGO_PKG_VERSION")
-            ));
-            Exit::Success
-        }
-        Some(Command::Send(args)) => send(&args),
-        Some(Command::Password { action }) => password(&action),
-        Some(Command::Config { action }) => settings(&action),
+        Command::Send(args) => send(&args),
+        Command::Password { action } => password(&action),
+        Command::Config { action } => settings(&action),
     }
     .into()
 }

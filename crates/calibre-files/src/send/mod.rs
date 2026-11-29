@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn args(flags: &[&str]) -> SendArgs {
-        let Some(Command::Send(args)) = Cli::try_parse_from(
+        let Command::Send(args) = Cli::try_parse_from(
             ["calibre-files", "send"]
                 .into_iter()
                 .chain(flags.iter().copied())
