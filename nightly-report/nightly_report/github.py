@@ -11,6 +11,10 @@ lazy from pathlib import Path
 import msgspec
 
 
+class PullRequest(msgspec.Struct, frozen=True):
+	pass
+
+
 class Issue(msgspec.Struct, frozen=True):
 	"""An issue as GitHub's REST API lists it, which lists pull requests too: typed for the fields used,
 	ignoring the rest of an object that changes outside our pins.
@@ -18,14 +22,13 @@ class Issue(msgspec.Struct, frozen=True):
 
 	number: int
 	html_url: str
-	pull_request: msgspec.Raw | None = None
+	pull_request: PullRequest | None = None
 
 
 class Repository(msgspec.Struct, frozen=True):
 	default_branch: str
 
 
-ISSUES: Final = msgspec.json.Decoder(tuple[Issue, ...])
 ISSUE: Final = msgspec.json.Decoder(Issue)
 
 
@@ -80,7 +83,7 @@ def commented(repository: str, issue: Issue, text: str) -> Issue:
 def clean(repository: str, label: str, ref: str, run_url: str) -> tuple[Issue, ...]:
 	return (
 		tuple(
-			closed(repository, commented(repository, issue, f"Closed by the clean run {run_url}."))
+			commented(repository, closed(repository, issue), f"Closed by the clean run {run_url}.")
 			for issue in issues(listed(repository, label))
 		)
 		if closes(ref, msgspec.json.decode(gh(f"repos/{repository}"), type=Repository))
@@ -115,7 +118,7 @@ def closed(repository: str, issue: Issue) -> Issue:
 
 def target(listed: tuple[Issue, ...]) -> Target:
 	"""
-	>>> pr = Issue(3, "u", msgspec.Raw(b"{}"))
+	>>> pr = Issue(3, "u", PullRequest())
 	>>> target((pr, Issue(5, "u"), Issue(7, "u")))
 	Update(number=5)
 	>>> target((pr,))
@@ -126,16 +129,40 @@ def target(listed: tuple[Issue, ...]) -> Target:
 
 def issues(listed: tuple[Issue, ...]) -> tuple[Issue, ...]:
 	"""
-	>>> [issue.number for issue in issues((Issue(3, "u", msgspec.Raw(b"{}")), Issue(5, "u")))]
+	>>> [issue.number for issue in issues((Issue(3, "u", PullRequest()), Issue(5, "u")))]
 	[5]
 	"""
 	return tuple(issue for issue in listed if issue.pull_request is None)
 
 
 def listed(repository: str, label: str) -> tuple[Issue, ...]:
-	return ISSUES.decode(
-		gh("-X", "GET", f"repos/{repository}/issues", "-f", f"labels={label}", "-f", "state=open")
+	return lines(
+		gh(
+			"-X",
+			"GET",
+			f"repos/{repository}/issues",
+			"--paginate",
+			"--jq",
+			".[]",
+			"-f",
+			"per_page=100",
+			"-f",
+			f"labels={label}",
+			"-f",
+			"state=open",
+		)
 	)
+
+
+def lines(output: bytes) -> tuple[Issue, ...]:
+	r"""Every page's issues, one JSON object per line.
+
+	>>> [issue.number for issue in lines(b'{"number":5,"html_url":"u"}\n{"number":7,"html_url":"u"}\n')]
+	[5, 7]
+	>>> lines(b"")
+	()
+	"""
+	return tuple(ISSUE.decode(line) for line in output.splitlines())
 
 
 def gh(*arguments: str, stdin: bytes = b"") -> bytes:
