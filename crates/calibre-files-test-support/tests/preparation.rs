@@ -10,9 +10,7 @@ mod common;
 
 use std::rc::Rc;
 
-use calibre_files_core::{
-    Admission, Cancel, Core, ExtendTimeout, Milliseconds, ReportReason, SessionId, StartSend,
-};
+use calibre_files_core::{Admission, Cancel, Core, ReportReason, SessionId, StartSend};
 use calibre_files_test_support::Chunked;
 use common::{TEXT_BOOK, options, write_books};
 use futures_lite::future;
@@ -74,7 +72,7 @@ fn a_cancel_during_preparation_ends_the_session_before_it_listens() {
 
 #[test]
 fn an_extension_during_preparation_extends_the_connect_deadline() {
-    use calibre_files_core::{Deadline, DeadlineKind, SendOptions};
+    use calibre_files_core::{Deadline, DeadlineKind, ExtendTimeout, Milliseconds, SendOptions};
     use common::listening;
 
     let dir = tempfile::tempdir().unwrap();

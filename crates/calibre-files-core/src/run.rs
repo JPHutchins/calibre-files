@@ -5,32 +5,25 @@
 //! socket live exactly as long as this future.
 
 use core::net::Ipv4Addr;
-use core::num::NonZeroU16;
 use std::io;
 use std::net::{TcpListener, UdpSocket};
-use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
 use async_io::Async;
-use calibre_files_protocol::{
-    Authentication, BookIndex, Books, Confirmation, EndReason, Fate, Millis, OutgoingBook,
-};
-use futures_lite::{StreamExt, stream};
+use calibre_files_protocol::{Authentication, Confirmation, EndReason, Fate, Millis, OutgoingBook};
 
+use crate::Core;
 use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, BookOutcome, BookReport, ConnectedDevice, Deadline, Discovery,
-    ExtendError, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartFailure,
-    StartSendError, Stopped,
+    Admission, BookFile, BookOutcome, BookReport, Deadline, ExtendError, IoKind, ReportReason,
+    SendOptions, SessionId, SessionReport, StartFailure, StartSendError, Stopped,
 };
 use crate::control::{Control, respond};
-use crate::drive::{self, Ended, Fixed};
-use crate::event::{DiscoveryStatus, EventKind};
+use crate::drive::{self, Ended};
 use crate::helper::Helper;
 use crate::hooks::Hooks;
-use crate::prepare::{Prepared, prepare};
+use crate::prepare::Prepared;
 use crate::trace::CoreTrace;
-use crate::{Core, addresses, challenge};
 
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
 pub const DISCOVERY_PORTS: [u16; 5] = [54982, 48123, 39001, 44044, 59678];
@@ -43,7 +36,12 @@ pub(crate) async fn session<H: Hooks>(
     control: Receiver<Control>,
     abort: &Abort,
 ) -> Result<SessionReport, StartSendError> {
-    use crate::api::DeadlineKind;
+    use core::num::NonZeroU16;
+    use std::time::Instant;
+
+    use calibre_files_protocol::Books;
+
+    use crate::drive::Fixed;
 
     let unstarted = |prepared, extensions, failure| {
         not_started(core, id, &books, prepared, &control, extensions, failure)
@@ -92,22 +90,7 @@ pub(crate) async fn session<H: Hooks>(
         Ok(listening) => listening,
         Err(failure) => return Err(unstarted(Some(&prepared), extensions, failure)),
     };
-    let connect_timeout = Millis(
-        extensions
-            .iter()
-            .fold(options.connect_timeout.0, |timeout, (by, _)| {
-                timeout.saturating_add(by.0)
-            }),
-    );
-    for (_, reply) in &extensions {
-        respond(
-            reply,
-            Ok(Deadline {
-                which: DeadlineKind::Connect,
-                remaining: connect_timeout.into(),
-            }),
-        );
-    }
+    let connect_timeout = extended(Millis::from(options.connect_timeout), extensions);
     let plan_to_user: Box<[usize]> = ready.iter().map(|(index, _)| *index).collect();
     let files: Box<[BookFile]> = ready
         .iter()
@@ -160,6 +143,10 @@ fn closed<H: Hooks>(
 
 /// Every book read, hashed and named on the helper, one after another, with their traces out.
 async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile]) -> Vec<Prepared> {
+    use futures_lite::{StreamExt, stream};
+
+    use crate::prepare::prepare;
+
     let prepared: Vec<Prepared> = stream::iter(books.iter().cloned())
         .then(|book| async {
             let prepared = prepare(helper, book).await;
@@ -198,6 +185,27 @@ fn not_started<H: Hooks>(
         &ended,
     );
     StartSendError::NotStarted(failure)
+}
+
+/// The connect deadline with every early extension added, each answered with the whole of it.
+fn extended(asked: Millis, extensions: Vec<Extension>) -> Millis {
+    use crate::api::DeadlineKind;
+
+    let timeout = Millis(
+        extensions
+            .iter()
+            .fold(asked.0, |timeout, (by, _)| timeout.saturating_add(by.0)),
+    );
+    for (_, reply) in extensions {
+        respond(
+            &reply,
+            Ok(Deadline {
+                which: DeadlineKind::Connect,
+                remaining: timeout.into(),
+            }),
+        );
+    }
+    timeout
 }
 
 /// Extensions asked early, for a session that won't listen.
@@ -266,6 +274,10 @@ fn listen<H: Hooks>(
     id: SessionId,
     options: &SendOptions,
 ) -> Result<Listening, StartFailure> {
+    use crate::addresses;
+    use crate::api::Discovery;
+    use crate::event::{DiscoveryStatus, EventKind};
+
     let listener = bind(options.port)?;
     let port = listener
         .get_ref()
@@ -315,6 +327,8 @@ struct Listening {
 }
 
 fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), StartFailure> {
+    use crate::challenge;
+
     Ok(match admission {
         Admission::Confirm { timeout } => (
             Authentication::Open,
@@ -371,6 +385,10 @@ fn report(
     ready: &[(usize, OutgoingBook)],
     ended: Ended,
 ) -> SessionReport {
+    use calibre_files_protocol::BookIndex;
+
+    use crate::api::ConnectedDevice;
+
     SessionReport {
         session: id,
         reason: ended.reason,

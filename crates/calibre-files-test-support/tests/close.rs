@@ -8,7 +8,7 @@
 mod common;
 
 use calibre_files_core::{
-    Admission, BookFile, Core, CoreTrace, ExtendError, ExtendTimeout, Milliseconds, RefusedRequest,
+    Admission, BookFile, Core, ExtendError, ExtendTimeout, Milliseconds, RefusedRequest,
     ReportReason, SessionId, StartSend, Trace,
 };
 use calibre_files_test_support::Chunked;
@@ -18,6 +18,8 @@ use futures_lite::future;
 const SESSION: SessionId = SessionId(1);
 
 fn refusals(traces: &[Trace]) -> Vec<RefusedRequest> {
+    use calibre_files_core::CoreTrace;
+
     traces
         .iter()
         .filter_map(|trace| match trace {
