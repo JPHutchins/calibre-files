@@ -196,7 +196,9 @@ fn a_wrong_password_is_told_and_counted_and_the_session_keeps_waiting() {
     assert!(seen.iter().any(|kind| matches!(
         kind,
         EventKind::AttemptEnded {
-            reason: calibre_files_protocol::HandshakeFailure::PasswordMismatch,
+            reason: calibre_files_core::AttemptFailure::Handshake(
+                calibre_files_protocol::HandshakeFailure::PasswordMismatch
+            ),
             ..
         }
     )));

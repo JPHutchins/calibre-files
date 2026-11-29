@@ -27,6 +27,7 @@ pub enum CoreTrace {
     Listening { port: u16 },
     DiscoveryBound { port: u16 },
     DiscoveryUnavailable,
+    DiscoveryOff,
     Accepted { from: Ipv4Addr },
     Dropped { from: Ipv4Addr, reason: DropReason },
     DatagramIgnored { from: Ipv4Addr, length: usize },
@@ -93,6 +94,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             CoreTrace::Listening { .. }
             | CoreTrace::DiscoveryBound { .. }
             | CoreTrace::DiscoveryUnavailable
+            | CoreTrace::DiscoveryOff
             | CoreTrace::Accepted { .. } => Verbosity::Info,
         },
     }

@@ -37,7 +37,7 @@ pub enum EventKind {
     /// A connection was let go before its reader identified itself; the session keeps waiting.
     AttemptEnded {
         from: Ipv4Addr,
-        reason: HandshakeFailure,
+        reason: AttemptFailure,
     },
     ConfirmationRequested {
         remaining: Milliseconds,
@@ -59,6 +59,14 @@ pub enum EventKind {
     SessionEnded {
         report: SessionReport,
     },
+}
+
+/// Why a connection ended before its reader identified itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum AttemptFailure {
+    /// The reader's only frame was its own parting `NOOP`: a reconnect on its way out.
+    ReaderLeft,
+    Handshake(HandshakeFailure),
 }
 
 /// An address this computer can be reached at, for a reader set to a fixed address.

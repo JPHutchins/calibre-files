@@ -29,7 +29,7 @@ pub use api::{
     Validated,
 };
 pub use books::{BookSource, Files};
-pub use event::{Address, DiscoveryStatus, Event, EventKind};
+pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use observe::Observer;
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;

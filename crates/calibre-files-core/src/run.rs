@@ -76,7 +76,8 @@ pub(crate) async fn session<S: BookSource>(
     crate::trace::forward(&Trace::Core(CoreTrace::Listening { port }));
     crate::trace::forward(&Trace::Core(match discovery_status {
         DiscoveryStatus::Answering { port } => CoreTrace::DiscoveryBound { port },
-        DiscoveryStatus::Unavailable | DiscoveryStatus::Off => CoreTrace::DiscoveryUnavailable,
+        DiscoveryStatus::Unavailable => CoreTrace::DiscoveryUnavailable,
+        DiscoveryStatus::Off => CoreTrace::DiscoveryOff,
     }));
     core.emit(
         id,

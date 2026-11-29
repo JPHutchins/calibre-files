@@ -18,7 +18,7 @@ use futures_lite::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use crate::api::{BookOutcome, ReportReason};
 use crate::books::BookSource;
 use crate::drive::{Ended, Fixed, Loop, MAX_ATTEMPTS, Next};
-use crate::event::EventKind;
+use crate::event::{AttemptFailure, EventKind};
 use crate::run::{self, io_kind};
 use crate::trace::{CoreTrace, Trace};
 
@@ -37,6 +37,9 @@ pub(crate) struct Connection<R> {
     pub(crate) confirming: Option<Millis>,
     /// The reader opened with the reply it owed an earlier connection: this continues it.
     stale: bool,
+    /// Frames the reader sent, and whether one of them was its own `NOOP`.
+    frames: u32,
+    noop: bool,
 }
 
 struct Streaming<R> {
@@ -72,6 +75,8 @@ impl<R: AsyncRead + Unpin> Connection<R> {
             identified: false,
             confirming: None,
             stale: false,
+            frames: 0,
+            noop: false,
         }
     }
 
@@ -350,7 +355,11 @@ fn ended<S: BookSource>(
         EndReason::HandshakeFailed(reason) => {
             fixed.emit(EventKind::AttemptEnded {
                 from: connection.from,
-                reason,
+                reason: if connection.frames == 1 && connection.noop {
+                    AttemptFailure::ReaderLeft
+                } else {
+                    AttemptFailure::Handshake(reason)
+                },
             });
             let state = Loop {
                 connection: None,
@@ -443,6 +452,11 @@ impl<R> Applied<R> {
                     connection: Connection {
                         stale: self.connection.stale
                             || *trace == ProtocolTrace::StaleReplyDiscarded,
+                        frames: self.connection.frames.saturating_add(u32::from(matches!(
+                            trace,
+                            ProtocolTrace::FrameReceived { .. }
+                        ))),
+                        noop: self.connection.noop || *trace == ProtocolTrace::ClientNoop,
                         ..self.connection
                     },
                     ..self
