@@ -431,7 +431,7 @@ fn an_empty_book_is_delivered_and_the_next_one_too() {
 }
 
 #[test]
-fn a_cancel_while_books_are_prepared_ends_the_session_before_it_listens() {
+fn a_cancel_queued_before_preparation_ends_the_session_before_it_listens() {
     let dir = tempfile::tempdir().unwrap();
     let missing =
         calibre_files_core::BookFile(dir.path().join("missing.txt").to_str().unwrap().into());
@@ -450,7 +450,7 @@ fn a_cancel_while_books_are_prepared_ends_the_session_before_it_listens() {
 }
 
 #[test]
-fn two_cancels_before_the_session_listens_end_it_cancelled() {
+fn two_cancels_queued_before_preparation_end_it_cancelled() {
     let dir = tempfile::tempdir().unwrap();
     let books = write_books(dir.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();
@@ -479,7 +479,7 @@ fn two_cancels_before_the_session_listens_end_it_cancelled() {
 }
 
 #[test]
-fn a_cancel_while_ready_books_are_prepared_never_listens() {
+fn a_cancel_queued_before_preparation_of_ready_books_never_listens() {
     let dir = tempfile::tempdir().unwrap();
     let books = write_books(dir.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();

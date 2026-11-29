@@ -268,7 +268,7 @@ fn a_reader_that_only_parts_with_a_noop_is_reader_left_and_counted() {
 }
 
 #[test]
-fn an_extension_asked_while_books_are_prepared_extends_the_connect_deadline() {
+fn an_extension_queued_before_preparation_extends_the_connect_deadline() {
     let dir = tempfile::tempdir().unwrap();
     let books = write_books(dir.path(), &[("Book - Ann.txt", TEXT_BOOK)]);
     let core = Core::new();

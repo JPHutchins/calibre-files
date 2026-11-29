@@ -161,7 +161,11 @@ fn closed<H: Hooks>(
 /// Every book read, hashed and named on the helper, one after another, with their traces out.
 async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile]) -> Vec<Prepared> {
     let prepared: Vec<Prepared> = stream::iter(books.iter().cloned())
-        .then(|book| prepare(helper, book))
+        .then(|book| async {
+            let prepared = prepare(helper, book).await;
+            core.hooks().prepared();
+            prepared
+        })
         .collect()
         .await;
     prepared

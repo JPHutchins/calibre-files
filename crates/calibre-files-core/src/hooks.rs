@@ -30,6 +30,9 @@ pub trait Hooks {
 
     /// A trace, as it goes out to `tracing`.
     fn traced(&self, _trace: &Trace) {}
+
+    /// A book's preparation completed; the next book's starts after it.
+    fn prepared(&self) {}
 }
 
 /// Production's reads and writes.
