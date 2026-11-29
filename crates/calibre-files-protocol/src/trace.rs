@@ -15,7 +15,7 @@ pub enum ProtocolTrace {
     },
     FrameReceived {
         opcode: u8,
-        length: u32,
+        length: usize,
     },
     UnknownFields {
         opcode: u8,

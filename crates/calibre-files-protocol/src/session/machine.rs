@@ -112,7 +112,7 @@ impl Session {
             Ok(opcode) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::FrameReceived {
                     opcode,
-                    length: frame.length().get(),
+                    length: frame.length(),
                 }))
                 .and(|session| session.dispatch(now, opcode, frame)),
         }

@@ -61,17 +61,23 @@ pub enum FrameError {
 }
 
 /// The incremental frame decoder: feed it the peer's bytes however they were split.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FrameDecoder(State);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FrameDecoder {
-    Prefix {
-        value: u32,
-        digits: u8,
-    },
+enum State {
+    Prefix(Prefix),
     Body {
         length: FrameLength,
-        received: Box<[u8]>,
+        received: Vec<u8>,
     },
     Failed(FrameError),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Prefix {
+    value: u32,
+    digits: u8,
 }
 
 /// What one [`FrameDecoder::feed`] produced: the decoder to feed next, and each frame or error in order.
@@ -100,11 +106,11 @@ impl FrameLength {
 
 impl Frame {
     /// ```
-    /// # use calibre_files_protocol::{FrameDecoder, FrameLength};
+    /// # use calibre_files_protocol::FrameDecoder;
     /// let fed = FrameDecoder::default().feed(b"7[0, {}]");
     /// let frame = fed.frames.first().cloned().unwrap().unwrap();
     /// assert_eq!(frame.body(), b"[0, {}]");
-    /// assert_eq!(frame.length(), FrameLength::new(7).unwrap());
+    /// assert_eq!(frame.length(), 7);
     /// assert_eq!(frame.wire().as_ref(), b"7[0, {}]");
     /// ```
     #[must_use]
@@ -113,8 +119,8 @@ impl Frame {
     }
 
     #[must_use]
-    pub fn length(&self) -> FrameLength {
-        FrameLength(u32::try_from(self.0.len()).unwrap_or(u32::MAX))
+    pub fn length(&self) -> usize {
+        self.0.len()
     }
 
     /// The prefixed bytes as they go on the wire.
@@ -133,12 +139,9 @@ impl Frame {
     }
 }
 
-impl Default for FrameDecoder {
+impl Default for State {
     fn default() -> Self {
-        Self::Prefix {
-            value: 0,
-            digits: 0,
-        }
+        Self::Prefix(Prefix::default())
     }
 }
 
@@ -148,124 +151,149 @@ impl FrameDecoder {
     /// Decode every frame `input` completes; splitting the input differently never changes the result.
     #[must_use]
     pub fn feed(self, input: &[u8]) -> Fed {
-        let steps: Box<[Step<'_>]> = iter::successors(
-            Some(Step {
-                decoder: self,
-                rest: input,
-                emitted: None,
-            }),
-            |step| {
-                (!step.rest.is_empty() && !matches!(step.decoder, Self::Failed(_)))
-                    .then(|| step.decoder.clone().step(step.rest))
+        match self.0 {
+            State::Failed(error) => Fed {
+                decoder: Self(State::Failed(error)),
+                frames: Box::new([]),
             },
-        )
-        .collect();
-        Fed {
-            decoder: steps
-                .last()
-                .map_or_else(Self::default, |step| step.decoder.clone()),
-            frames: steps.into_iter().filter_map(|step| step.emitted).collect(),
+            State::Prefix(prefix) => Self::scan(prefix, input, None),
+            State::Body { length, received } => Self::fill(length, received, input),
         }
     }
 
-    fn step(self, input: &[u8]) -> Step<'_> {
-        match (self, input.split_first()) {
-            (decoder, None) => Step::idle(decoder, input),
-            (Self::Prefix { value, digits }, Some((&byte, rest))) => {
-                Step::from_prefix(Self::prefix_byte(value, digits, byte), input, rest)
-            }
-            (Self::Body { length, received }, Some(_)) => {
-                Self::body_bytes(length, &received, input)
-            }
-            (failed @ Self::Failed(_), Some(_)) => Step::idle(failed, input),
-        }
-    }
-
-    fn prefix_byte(value: u32, digits: u8, byte: u8) -> Result<Self, FrameError> {
-        match (byte, digits) {
-            (b'0'..=b'9', MAX_PREFIX_DIGITS) => Err(FrameError::PrefixTooLong {
-                digits: MAX_PREFIX_DIGITS.saturating_add(1),
-            }),
-            (b'0'..=b'9', _) => Ok(Self::Prefix {
-                value: value
-                    .saturating_mul(10)
-                    .saturating_add(u32::from(byte.saturating_sub(b'0'))),
-                digits: digits.saturating_add(1),
-            }),
-            (b'[', 0) => Err(FrameError::EmptyPrefix),
-            (b'[', _) => Self::open_body(value),
-            _ => Err(FrameError::UnexpectedPrefixByte { byte }),
-        }
-    }
-
-    fn open_body(value: u32) -> Result<Self, FrameError> {
-        match FrameLength::new(value) {
-            Some(length) => Ok(Self::Body {
-                length,
-                received: Box::new(*b"["),
-            }),
-            None if value < FrameLength::MIN => Err(FrameError::TooShort { length: value }),
-            None => Err(FrameError::TooLarge { length: value }),
-        }
-    }
-
-    fn body_bytes<'input>(
-        length: FrameLength,
-        received: &[u8],
-        input: &'input [u8],
-    ) -> Step<'input> {
+    /// Append to a body that an earlier feed started; the buffer is owned, so it grows in place.
+    fn fill(length: FrameLength, mut received: Vec<u8>, input: &[u8]) -> Fed {
         let (taken, rest) = input.split_at(
-            usize::try_from(length.get())
-                .unwrap_or(usize::MAX)
+            length
+                .bytes()
                 .saturating_sub(received.len())
                 .min(input.len()),
         );
-        let body: Box<[u8]> = received.iter().chain(taken).copied().collect();
-        if body.len() == usize::try_from(length.get()).unwrap_or(usize::MAX) {
-            Step {
-                decoder: Self::default(),
+        received.extend_from_slice(taken);
+        if received.len() == length.bytes() {
+            Self::scan(
+                Prefix::default(),
                 rest,
-                emitted: Some(Ok(Frame(body))),
-            }
-        } else {
-            Step::idle(
-                Self::Body {
-                    length,
-                    received: body,
-                },
-                rest,
+                Some(Ok(Frame(received.into_boxed_slice()))),
             )
+        } else {
+            Fed {
+                decoder: Self(State::Body { length, received }),
+                frames: Box::new([]),
+            }
+        }
+    }
+
+    /// Read prefixes and whole bodies straight from `input`; only a body it ends inside is copied.
+    fn scan(prefix: Prefix, input: &[u8], first: Option<Result<Frame, FrameError>>) -> Fed {
+        let (frames, states): (Vec<_>, Vec<_>) = iter::successors(
+            Some(Scanned {
+                cursor: Cursor::Scanning {
+                    prefix,
+                    rest: input,
+                },
+                emitted: first,
+            }),
+            |scanned| match scanned.cursor {
+                Cursor::Scanning { prefix, rest } => Some(Self::step(prefix, rest)),
+                Cursor::Done(_) => None,
+            },
+        )
+        .map(|scanned| match scanned.cursor {
+            Cursor::Done(state) => (scanned.emitted, Some(state)),
+            Cursor::Scanning { .. } => (scanned.emitted, None),
+        })
+        .unzip();
+        Fed {
+            decoder: Self(states.into_iter().flatten().last().unwrap_or_default()),
+            frames: frames.into_iter().flatten().collect(),
+        }
+    }
+
+    fn step(prefix: Prefix, input: &[u8]) -> Scanned<'_> {
+        match input.split_first() {
+            None => Scanned::done(State::Prefix(prefix), None),
+            Some((&byte, rest)) => match prefix.read(byte) {
+                Ok(Read::Digit(prefix)) => Scanned {
+                    cursor: Cursor::Scanning { prefix, rest },
+                    emitted: None,
+                },
+                Ok(Read::Open(length)) => match input.split_at_checked(length.bytes()) {
+                    Some((body, rest)) => Scanned {
+                        cursor: Cursor::Scanning {
+                            prefix: Prefix::default(),
+                            rest,
+                        },
+                        emitted: Some(Ok(Frame(body.into()))),
+                    },
+                    None => Scanned::done(
+                        State::Body {
+                            length,
+                            received: input.to_vec(),
+                        },
+                        None,
+                    ),
+                },
+                Err(error) => Scanned::done(State::Failed(error), Some(Err(error))),
+            },
         }
     }
 }
 
-struct Step<'input> {
-    decoder: FrameDecoder,
-    rest: &'input [u8],
+impl FrameLength {
+    fn bytes(self) -> usize {
+        usize::try_from(self.0).unwrap_or(usize::MAX)
+    }
+}
+
+/// What one prefix byte did: added a digit, or opened a body of this length.
+enum Read {
+    Digit(Prefix),
+    Open(FrameLength),
+}
+
+impl Prefix {
+    fn read(self, byte: u8) -> Result<Read, FrameError> {
+        match (byte, self.digits) {
+            (b'0'..=b'9', MAX_PREFIX_DIGITS) => Err(FrameError::PrefixTooLong {
+                digits: MAX_PREFIX_DIGITS.saturating_add(1),
+            }),
+            (b'0'..=b'9', _) => Ok(Read::Digit(Self {
+                value: self
+                    .value
+                    .saturating_mul(10)
+                    .saturating_add(u32::from(byte.saturating_sub(b'0'))),
+                digits: self.digits.saturating_add(1),
+            })),
+            (b'[', 0) => Err(FrameError::EmptyPrefix),
+            (b'[', _) => match FrameLength::new(self.value) {
+                Some(length) => Ok(Read::Open(length)),
+                None if self.value < FrameLength::MIN => {
+                    Err(FrameError::TooShort { length: self.value })
+                }
+                None => Err(FrameError::TooLarge { length: self.value }),
+            },
+            _ => Err(FrameError::UnexpectedPrefixByte { byte }),
+        }
+    }
+}
+
+/// Where a scan of one input is: still reading from `rest`, or finished in a decoder state.
+enum Cursor<'input> {
+    Scanning { prefix: Prefix, rest: &'input [u8] },
+    Done(State),
+}
+
+struct Scanned<'input> {
+    cursor: Cursor<'input>,
     emitted: Option<Result<Frame, FrameError>>,
 }
 
-impl<'input> Step<'input> {
-    fn idle(decoder: FrameDecoder, rest: &'input [u8]) -> Self {
+impl Scanned<'_> {
+    fn done(state: State, emitted: Option<Result<Frame, FrameError>>) -> Self {
         Self {
-            decoder,
-            rest,
-            emitted: None,
-        }
-    }
-
-    fn from_prefix(
-        next: Result<FrameDecoder, FrameError>,
-        input: &'input [u8],
-        rest: &'input [u8],
-    ) -> Self {
-        match next {
-            Ok(decoder) => Self::idle(decoder, rest),
-            Err(error) => Self {
-                decoder: FrameDecoder::Failed(error),
-                rest: input,
-                emitted: Some(Err(error)),
-            },
+            cursor: Cursor::Done(state),
+            emitted,
         }
     }
 }
@@ -313,6 +341,24 @@ mod tests {
         let fed = FrameDecoder::default().feed(b"2[]x");
         assert_eq!(fed.frames.len(), 2);
         assert_eq!(fed.frames.first().cloned().unwrap().unwrap().body(), b"[]");
+    }
+
+    #[test]
+    fn the_largest_frame_fed_one_byte_at_a_time_decodes() {
+        let body: Vec<u8> = iter::once(b'[')
+            .chain(iter::repeat_n(b' ', 65534))
+            .chain(iter::once(b']'))
+            .collect();
+        let wire: Vec<u8> = b"65536".iter().chain(&body).copied().collect();
+        let (decoder, frames) = wire.iter().fold(
+            (FrameDecoder::default(), Vec::new()),
+            |(decoder, frames), byte| {
+                let fed = decoder.feed(core::slice::from_ref(byte));
+                (fed.decoder, frames.into_iter().chain(fed.frames).collect())
+            },
+        );
+        assert_eq!(decoder, FrameDecoder::default());
+        assert_eq!(frames, [Ok(Frame(body.into_boxed_slice()))]);
     }
 
     #[test]
