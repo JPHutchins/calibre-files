@@ -16,6 +16,7 @@ use calibre_files_protocol::{
 };
 
 use crate::api::{BookFile, BookOutcome, IoKind};
+use crate::helper::Helper;
 use crate::trace::{CoreTrace, MetadataField, Trace};
 
 /// A book file, read and named, or the outcome that keeps it from being sent.
@@ -25,9 +26,17 @@ pub(crate) struct Prepared {
     pub(crate) traces: Box<[Trace]>,
 }
 
-/// Read, hash and name `file` on a blocking helper, awaited, so the executor never blocks.
-pub(crate) async fn prepare(file: BookFile) -> Prepared {
-    blocking::unblock(move || prepare_now(file)).await
+/// Read, hash and name `file` on the session's helper, awaited, so the executor never blocks.
+pub(crate) async fn prepare(helper: &Helper, file: BookFile) -> Prepared {
+    let fallback = file.clone();
+    helper
+        .run(move || prepare_now(file))
+        .await
+        .unwrap_or_else(|| Prepared {
+            file: fallback,
+            book: Err(BookOutcome::Unreadable(IoKind::BrokenPipe)),
+            traces: Box::new([]),
+        })
 }
 
 fn prepare_now(file: BookFile) -> Prepared {

@@ -10,8 +10,8 @@ mod common;
 use std::rc::Rc;
 
 use calibre_files_core::{
-    Admission, BookOutcome, Cancel, ConfirmDevice, Confirmation, Core, EventKind, Files,
-    Milliseconds, ReportReason, SessionId, StartSend, Stopped,
+    Admission, BookOutcome, Cancel, ConfirmDevice, Confirmation, Core, EventKind, Milliseconds,
+    ReportReason, SessionId, StartSend, Stopped,
 };
 use calibre_files_protocol::{DeclineReason, Fate, Password};
 use calibre_files_test_support::{Chunked, Ending, ReaderError, ReaderScript, WireError, session};
@@ -345,9 +345,9 @@ fn stopped_mid_book(
             ("Later - Bea.txt", &LONG_BOOK),
         ],
     );
-    let chunked = Chunked::new(Files, SMALL_READS);
+    let chunked = Chunked::new(SMALL_READS);
     let hooks = chunked.hooks();
-    let core = Rc::new(Core::with_books(chunked));
+    let core = Rc::new(Core::with_hooks(chunked));
     let weak = Rc::downgrade(&core);
     hooks.arm(
         at,

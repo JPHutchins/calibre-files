@@ -21,10 +21,11 @@ use crate::api::{
     Admission, BookFile, BookOutcome, BookReport, ConnectedDevice, Discovery, IoKind, ReportReason,
     SendOptions, SessionId, SessionReport, StartSendError, Stopped,
 };
-use crate::books::BookSource;
 use crate::control::Control;
 use crate::drive::{self, Ended, Fixed};
 use crate::event::{DiscoveryStatus, EventKind};
+use crate::helper::Helper;
+use crate::hooks::ReadHooks;
 use crate::prepare::{Prepared, prepare};
 use crate::trace::{CoreTrace, Trace};
 use crate::{Core, addresses, challenge};
@@ -32,15 +33,21 @@ use crate::{Core, addresses, challenge};
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
 pub const DISCOVERY_PORTS: [u16; 5] = [54982, 48123, 39001, 44044, 59678];
 
-pub(crate) async fn session<S: BookSource>(
-    core: &Core<S>,
+pub(crate) async fn session<H: ReadHooks>(
+    core: &Core<H>,
     id: SessionId,
     books: Box<[BookFile]>,
     options: SendOptions,
     control: Receiver<Control>,
 ) -> Result<SessionReport, StartSendError> {
     let (authentication, confirmation) = admission(&options.admission)?;
-    let prepared: Vec<Prepared> = stream::iter(books).then(prepare).collect().await;
+    let helper = Helper::start().map_err(|error| StartSendError::Helper {
+        kind: error.kind().into(),
+    })?;
+    let prepared: Vec<Prepared> = stream::iter(books)
+        .then(|book| prepare(&helper, book))
+        .collect()
+        .await;
     prepared
         .iter()
         .flat_map(|book| book.traces.iter())
@@ -107,9 +114,11 @@ pub(crate) async fn session<S: BookSource>(
         authentication,
         confirmation,
         control: &control,
+        helper: &helper,
         start: Instant::now(),
     })
     .await;
+    drop(helper);
     let report = report(id, &prepared, &ready, ended.clone());
     drive::resolve(&ended.cancels, &stopped(&report.reason));
     control.close();

@@ -6,12 +6,13 @@
 
 mod addresses;
 mod api;
-mod books;
 mod challenge;
 mod connection;
 mod control;
 mod drive;
 mod event;
+mod helper;
+mod hooks;
 mod observe;
 mod prepare;
 mod requests;
@@ -28,8 +29,9 @@ pub use api::{
     SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs,
     Validated,
 };
-pub use books::{BookSource, Files};
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
+pub use helper::HELPER_THREAD;
+pub use hooks::{CHUNK_BYTES, NoHooks, ReadHooks};
 pub use observe::Observer;
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;
@@ -39,31 +41,31 @@ pub use trace::{CoreTrace, DropReason, MetadataField, Trace, Verbosity, verbosit
 use crate::observe::Observers;
 
 /// The core, on the host's executor thread: requests go in, events come out.
-pub struct Core<S = Files> {
-    books: S,
+pub struct Core<H = NoHooks> {
+    hooks: H,
     running: RefCell<Option<requests::Running>>,
     sessions: Cell<u64>,
     observers: Observers<Event>,
 }
 
-impl Core<Files> {
+impl Core<NoHooks> {
     #[must_use]
     pub fn new() -> Self {
-        Self::with_books(Files)
+        Self::with_hooks(NoHooks)
     }
 }
 
-impl Default for Core<Files> {
+impl Default for Core<NoHooks> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<S: BookSource> Core<S> {
-    /// A core that streams book bytes from `books` instead of the files themselves.
-    pub fn with_books(books: S) -> Self {
+impl<H: ReadHooks> Core<H> {
+    /// A core whose book reads `hooks` sizes and hears about.
+    pub fn with_hooks(hooks: H) -> Self {
         Self {
-            books,
+            hooks,
             running: RefCell::new(None),
             sessions: Cell::new(0),
             observers: Observers::new(),
@@ -82,9 +84,9 @@ impl<S: BookSource> Core<S> {
     }
 }
 
-impl<S> Core<S> {
-    pub(crate) fn books(&self) -> &S {
-        &self.books
+impl<H> Core<H> {
+    pub(crate) fn hooks(&self) -> &H {
+        &self.hooks
     }
 
     pub(crate) fn emit(&self, session: SessionId, kind: EventKind) {
@@ -102,7 +104,7 @@ impl<S> Core<S> {
     }
 }
 
-impl<S> Drop for Core<S> {
+impl<H> Drop for Core<H> {
     fn drop(&mut self) {
         self.observers.close();
     }

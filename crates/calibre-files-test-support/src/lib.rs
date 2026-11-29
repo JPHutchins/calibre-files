@@ -10,7 +10,7 @@ mod reader;
 mod scenario;
 mod wire;
 
-pub use hook::{Chunked, ChunkedReader, Hooks};
+pub use hook::{Chunked, Hooks};
 pub use reader::{Ending, ReaderError, ReaderScript, Received, ReceivedBook, discover, session};
 pub use scenario::{
     Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,

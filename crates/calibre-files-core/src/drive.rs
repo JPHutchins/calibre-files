@@ -22,10 +22,11 @@ use crate::api::{
     BookFile, ConfirmError, Confirmation as Confirmed, Deadline, DeadlineKind, ExtendError,
     ReportReason, SessionId, Stopped,
 };
-use crate::books::BookSource;
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
+use crate::helper::Helper;
+use crate::hooks::ReadHooks;
 use crate::run::io_kind;
 use crate::trace::{CoreTrace, DropReason};
 use crate::{Core, SourcePolicy};
@@ -36,8 +37,8 @@ pub(crate) const MAX_ATTEMPTS: u8 = 10;
 const MAX_DISCOVERED: usize = 64;
 
 /// What stays the same for the whole session.
-pub(crate) struct Fixed<'a, S> {
-    pub(crate) core: &'a Core<S>,
+pub(crate) struct Fixed<'a, H> {
+    pub(crate) core: &'a Core<H>,
     pub(crate) id: SessionId,
     pub(crate) listener: Async<TcpListener>,
     pub(crate) discovery: Option<Async<UdpSocket>>,
@@ -51,6 +52,7 @@ pub(crate) struct Fixed<'a, S> {
     pub(crate) authentication: Authentication,
     pub(crate) confirmation: Confirmation,
     pub(crate) control: &'a Receiver<Control>,
+    pub(crate) helper: &'a Helper,
     pub(crate) start: Instant,
 }
 
@@ -64,8 +66,8 @@ pub(crate) struct Ended {
     pub(crate) cancels: Box<[Sender<Stopped>]>,
 }
 
-pub(crate) struct Loop<R> {
-    pub(crate) connection: Option<Connection<R>>,
+pub(crate) struct Loop {
+    pub(crate) connection: Option<Connection>,
     pub(crate) attempts: u8,
     pub(crate) connect_deadline: Millis,
     pub(crate) discovered: Box<[Ipv4Addr]>,
@@ -73,8 +75,8 @@ pub(crate) struct Loop<R> {
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
 }
 
-pub(crate) enum Next<R> {
-    Continue(Loop<R>),
+pub(crate) enum Next {
+    Continue(Loop),
     Done(Ended),
 }
 
@@ -86,7 +88,7 @@ enum Wake {
     Link(connection::Activity),
 }
 
-pub(crate) async fn drive<S: BookSource>(fixed: Fixed<'_, S>) -> Ended {
+pub(crate) async fn drive<H: ReadHooks>(fixed: Fixed<'_, H>) -> Ended {
     let first = Loop {
         connection: None,
         attempts: 0,
@@ -111,7 +113,7 @@ pub(crate) async fn drive<S: BookSource>(fixed: Fixed<'_, S>) -> Ended {
     .unwrap_or_else(Ended::nothing_to_send)
 }
 
-async fn step<S: BookSource>(fixed: &Fixed<'_, S>, mut state: Loop<S::Reader>) -> Next<S::Reader> {
+async fn step<H: ReadHooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
     let wake = wake(fixed, &mut state).await;
     match wake {
         Wake::Control(control) => on_control(fixed, state, control).await,
@@ -130,8 +132,12 @@ async fn step<S: BookSource>(fixed: &Fixed<'_, S>, mut state: Loop<S::Reader>) -
 
 /// The next thing to happen. Requests win ties, so a stop is seen before the next chunk; a chunk
 /// in flight is never interrupted, since half a chunk would corrupt the book.
-async fn wake<S: BookSource>(fixed: &Fixed<'_, S>, state: &mut Loop<S::Reader>) -> Wake {
-    if let Some(streaming) = state.connection.as_mut().and_then(Connection::streaming) {
+async fn wake<H: ReadHooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
+    if let Some(streaming) = state
+        .connection
+        .as_mut()
+        .and_then(|connection| connection.streaming(fixed.helper, fixed.core.hooks()))
+    {
         return match fixed.control.try_recv() {
             Ok(control) => Wake::Control(control),
             Err(_) => Wake::Link(streaming.await),
@@ -178,11 +184,7 @@ async fn receive(socket: &Async<UdpSocket>) -> io::Result<(Box<[u8]>, SocketAddr
     Ok((datagram.get(..length).unwrap_or_default().into(), source))
 }
 
-async fn on_control<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
-    control: Control,
-) -> Next<S::Reader> {
+async fn on_control<H: ReadHooks>(fixed: &Fixed<'_, H>, state: Loop, control: Control) -> Next {
     let confirming = state
         .connection
         .as_ref()
@@ -270,12 +272,12 @@ async fn on_control<S: BookSource>(
     }
 }
 
-async fn accepted<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
+async fn accepted<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
     link: Async<TcpStream>,
     address: SocketAddr,
-) -> Next<S::Reader> {
+) -> Next {
     let from = match address.ip() {
         IpAddr::V4(from) => from,
         IpAddr::V6(_) => Ipv4Addr::UNSPECIFIED,
@@ -297,13 +299,13 @@ async fn accepted<S: BookSource>(
     }
 }
 
-async fn discovered<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
+async fn discovered<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
     datagram: &[u8],
     from: Ipv4Addr,
     port: u16,
-) -> Next<S::Reader> {
+) -> Next {
     if parse_hello(datagram).is_err() {
         crate::trace::core(CoreTrace::DatagramIgnored {
             from,
@@ -341,7 +343,7 @@ async fn discovered<S: BookSource>(
     })
 }
 
-async fn tick<S: BookSource>(fixed: &Fixed<'_, S>, state: Loop<S::Reader>) -> Next<S::Reader> {
+async fn tick<H: ReadHooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     let now = fixed.now();
     match &state.connection {
         None if now >= state.connect_deadline => Next::Done(state.end(ReportReason::NoDevice)),
@@ -350,7 +352,7 @@ async fn tick<S: BookSource>(fixed: &Fixed<'_, S>, state: Loop<S::Reader>) -> Ne
     }
 }
 
-impl<S> Fixed<'_, S> {
+impl<H> Fixed<'_, H> {
     pub(crate) fn now(&self) -> Millis {
         Millis(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
     }
@@ -389,7 +391,7 @@ impl<S> Fixed<'_, S> {
     }
 }
 
-impl<R> Loop<R> {
+impl Loop {
     fn with_cancel(self, reply: Sender<Stopped>) -> Self {
         Self {
             cancels: self.cancels.iter().cloned().chain([reply]).collect(),

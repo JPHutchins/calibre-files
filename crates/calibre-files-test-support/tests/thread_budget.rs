@@ -23,7 +23,9 @@ mod linux {
     use std::rc::Rc;
 
     use async_executor::LocalExecutor;
-    use calibre_files_core::{Admission, Core, Files, ReportReason, StartSend};
+    use std::collections::BTreeSet;
+
+    use calibre_files_core::{Admission, Core, HELPER_THREAD, ReportReason, StartSend};
     use calibre_files_test_support::{Chunked, ReaderScript, session};
     use futures_lite::future;
 
@@ -33,29 +35,36 @@ mod linux {
     const SMALL_READS: usize = 256;
     const READS: usize = 2 * LONG_BOOK.len() / SMALL_READS;
 
-    /// The process's threads by name, from `/proc/self/task/*/comm`.
+    /// The process's threads by name, from `/proc/self/task/*/comm`; one that ends while it is
+    /// read is left out.
     fn threads() -> Vec<String> {
         std::fs::read_dir("/proc/self/task")
             .unwrap()
-            .map(|task| {
-                std::fs::read_to_string(task.unwrap().path().join("comm"))
-                    .unwrap()
-                    .trim()
-                    .to_owned()
-            })
+            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+            .map(|comm| comm.trim().to_owned())
             .collect()
     }
 
+    /// The threads once an ended helper has left `/proc` too.
+    fn settled() -> Vec<String> {
+        core::iter::once(())
+            .chain(
+                core::iter::repeat_with(|| {
+                    std::thread::sleep(core::time::Duration::from_millis(10));
+                })
+                .take(499),
+            )
+            .map(|()| threads())
+            .find(|now| !now.iter().any(|name| name == HELPER_THREAD))
+            .unwrap_or_else(threads)
+    }
+
+    /// The main thread and the reactor, with the session's one helper while the session lives.
     fn within_budget(sample: &[String], main: &str) -> bool {
-        let helpers = sample
-            .iter()
-            .filter(|name| name.starts_with("blocking"))
-            .count();
-        sample.len() <= 3
-            && helpers <= 1
-            && sample
-                .iter()
-                .all(|name| name == main || name == "async-io" || name.starts_with("blocking"))
+        let names: BTreeSet<&str> = sample.iter().map(String::as_str).collect();
+        names.len() == sample.len()
+            && (names == BTreeSet::from([main, "async-io", HELPER_THREAD])
+                || names == BTreeSet::from([main, "async-io"]))
     }
 
     pub fn two_books_stay_within_the_thread_budget() {
@@ -69,14 +78,14 @@ mod linux {
                 ("Second - Bea.txt", &LONG_BOOK),
             ],
         );
-        let chunked = Chunked::new(Files, SMALL_READS);
+        let chunked = Chunked::new(SMALL_READS);
         (1..=READS).for_each(|read| {
             let samples = Rc::clone(&samples);
             chunked
                 .hooks()
                 .arm(read, Box::new(move || samples.borrow_mut().push(threads())));
         });
-        let core = Core::with_books(chunked);
+        let core = Core::with_hooks(chunked);
         let observer = core.observe();
         let executor = LocalExecutor::new();
         let (report, received) = async_io::block_on(executor.run(future::zip(
@@ -101,8 +110,7 @@ mod linux {
             "every read and both ends were sampled"
         );
         let peak = samples.iter().map(Vec::len).max().unwrap_or(0);
-        let names: std::collections::BTreeSet<&str> =
-            samples.iter().flatten().map(String::as_str).collect();
+        let names: BTreeSet<&str> = samples.iter().flatten().map(String::as_str).collect();
         println!(
             "thread budget: {} samples, peak {peak} threads, names {names:?}",
             samples.len()
@@ -110,5 +118,12 @@ mod linux {
         samples
             .iter()
             .for_each(|sample| assert!(within_budget(sample, &main), "over budget: {sample:?}"));
+        let after = settled();
+        assert_eq!(
+            after.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+            BTreeSet::from([main.as_str(), "async-io"]),
+            "the helper ended with the session"
+        );
+        println!("thread budget: after the session, {after:?}");
     }
 }

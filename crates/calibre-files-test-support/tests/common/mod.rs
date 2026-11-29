@@ -11,7 +11,7 @@ use std::path::Path;
 
 use async_io::Async;
 use calibre_files_core::{
-    Admission, BookFile, BookSource, Core, Discovery, Event, EventKind, Milliseconds, Observer,
+    Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, Observer, ReadHooks,
     SendOptions, SessionReport, SourcePolicy, StartSend, StartSendError,
 };
 use calibre_files_test_support::{ReaderError, ReaderScript, Received, session};
@@ -67,8 +67,8 @@ pub async fn connect(port: u16) -> Async<TcpStream> {
 }
 
 /// Send `books` to one scripted reader that connects once the core listens.
-pub fn send_to_reader<S: BookSource>(
-    core: &Core<S>,
+pub fn send_to_reader<H: ReadHooks>(
+    core: &Core<H>,
     request: StartSend,
     script: &ReaderScript,
 ) -> (

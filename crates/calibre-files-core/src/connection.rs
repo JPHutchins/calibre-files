@@ -6,33 +6,34 @@
 
 use core::future::Future;
 use core::net::Ipv4Addr;
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::net::TcpStream;
+use std::path::PathBuf;
 
 use async_io::Async;
 use calibre_files_protocol::{
     BookIndex, BookLength, EndReason, Input, Millis, Output, ProtocolTrace, Session, SessionEnd,
 };
-use futures_lite::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use futures_lite::{AsyncReadExt, AsyncWriteExt};
 
 use crate::api::{BookOutcome, ReportReason};
-use crate::books::BookSource;
 use crate::drive::{Ended, Fixed, Loop, MAX_ATTEMPTS, Next};
 use crate::event::{AttemptFailure, EventKind};
+use crate::helper::Helper;
+use crate::hooks::{CHUNK_BYTES, ReadHooks};
 use crate::run::{self, io_kind};
 use crate::trace::{CoreTrace, Trace};
 
-/// The most book bytes read and written in one step.
-const CHUNK_BYTES: u64 = 65_536;
 /// The most of the reader's bytes taken in one read; frames are at most 64 KiB.
 const READ_BYTES: usize = 65_536;
 
-pub(crate) struct Connection<R> {
+pub(crate) struct Connection {
     link: Async<TcpStream>,
     from: Ipv4Addr,
     session: Box<Session>,
     pub(crate) timer: Option<Millis>,
-    streaming: Option<Streaming<R>>,
+    streaming: Option<Streaming>,
     pub(crate) identified: bool,
     pub(crate) confirming: Option<Millis>,
     /// The reader opened with the reply it owed an earlier connection: this continues it.
@@ -42,9 +43,10 @@ pub(crate) struct Connection<R> {
     noop: bool,
 }
 
-struct Streaming<R> {
+struct Streaming {
     book: BookIndex,
-    reader: Result<R, io::ErrorKind>,
+    /// On the executor between reads; on the helper during one. `Err` when it didn't open.
+    file: Result<Option<File>, io::ErrorKind>,
     sent: u64,
     length: BookLength,
 }
@@ -54,7 +56,7 @@ pub(crate) enum Activity {
     Chunk(io::Result<usize>),
 }
 
-impl<R> Connection<R> {
+impl Connection {
     /// No longer waiting for the user: given, or overtaken.
     pub(crate) fn confirmed(self) -> Self {
         Self {
@@ -64,7 +66,7 @@ impl<R> Connection<R> {
     }
 }
 
-impl<R: AsyncRead + Unpin> Connection<R> {
+impl Connection {
     pub(crate) fn new(link: Async<TcpStream>, from: Ipv4Addr, session: Session) -> Self {
         Self {
             link,
@@ -81,13 +83,17 @@ impl<R: AsyncRead + Unpin> Connection<R> {
     }
 
     /// The next chunk of the book being streamed, if one is.
-    pub(crate) fn streaming(&mut self) -> Option<impl Future<Output = Activity> + '_> {
+    pub(crate) fn streaming<'a, H: ReadHooks>(
+        &'a mut self,
+        helper: &'a Helper,
+        hooks: &'a H,
+    ) -> Option<impl Future<Output = Activity> + 'a> {
         let Self {
             streaming, link, ..
         } = self;
-        streaming
-            .as_mut()
-            .map(|streaming| async move { Activity::Chunk(chunk(streaming, link).await) })
+        streaming.as_mut().map(|streaming| async move {
+            Activity::Chunk(chunk(streaming, link, helper, hooks).await)
+        })
     }
 
     pub(crate) async fn read(&self) -> Activity {
@@ -101,29 +107,48 @@ impl<R: AsyncRead + Unpin> Connection<R> {
     }
 }
 
-/// Read one chunk of the book and write all of it to the reader.
-async fn chunk<R: AsyncRead + Unpin>(
-    streaming: &mut Streaming<R>,
+/// Read one chunk of the book on the helper and write all of it to the reader.
+async fn chunk<H: ReadHooks>(
+    streaming: &mut Streaming,
     link: &Async<TcpStream>,
+    helper: &Helper,
+    hooks: &H,
 ) -> io::Result<usize> {
-    let remaining = streaming.length.get().saturating_sub(streaming.sent);
-    let reader = streaming
-        .reader
-        .as_mut()
-        .map_err(|kind| io::Error::from(*kind))?;
-    let mut bytes = vec![0_u8; usize::try_from(remaining.min(CHUNK_BYTES)).unwrap_or(0)];
-    let read = reader.read(&mut bytes).await?;
-    let written = bytes.get(..read).filter(|written| !written.is_empty());
-    let written = written.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
-    (&mut &*link).write_all(written).await?;
-    Ok(read)
+    let most = usize::try_from(streaming.length.get().saturating_sub(streaming.sent))
+        .unwrap_or(usize::MAX)
+        .min(hooks.most_per_read().min(CHUNK_BYTES));
+    let file = match &mut streaming.file {
+        Ok(file) => file.take(),
+        Err(kind) => return Err(io::Error::from(*kind)),
+    }
+    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let (file, read) = helper
+        .run(move || {
+            let mut file = file;
+            let mut bytes = vec![0_u8; most];
+            let read = file.read(&mut bytes).map(|read| {
+                bytes.truncate(read);
+                bytes
+            });
+            (file, read)
+        })
+        .await
+        .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    streaming.file = Ok(Some(file));
+    let bytes = read?;
+    if bytes.is_empty() {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+    hooks.read_completed();
+    (&mut &*link).write_all(&bytes).await?;
+    Ok(bytes.len())
 }
 
-pub(crate) async fn on_activity<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
+pub(crate) async fn on_activity<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
     activity: Activity,
-) -> Next<S::Reader> {
+) -> Next {
     match activity {
         Activity::Received(Ok(bytes)) if !bytes.is_empty() => {
             feed(fixed, state, Input::Received(&bytes)).await
@@ -137,11 +162,11 @@ pub(crate) async fn on_activity<S: BookSource>(
 }
 
 /// The stream after one chunk, and what to tell the session once the book is through or broken.
-fn advanced<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
+fn advanced<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
     written: io::Result<usize>,
-) -> (Loop<S::Reader>, Option<Input<'static>>) {
+) -> (Loop, Option<Input<'static>>) {
     match (state.connection, written) {
         (Some(connection), Ok(bytes)) => match connection.streaming {
             Some(streaming) => {
@@ -204,11 +229,11 @@ fn advanced<S: BookSource>(
 }
 
 /// Hand `input` to the session, then carry out what it asks.
-pub(crate) async fn feed<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
+pub(crate) async fn feed<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
     input: Input<'_>,
-) -> Next<S::Reader> {
+) -> Next {
     match state.connection {
         None => Next::Continue(Loop {
             connection: None,
@@ -240,7 +265,7 @@ pub(crate) async fn feed<S: BookSource>(
 
 /// A tick the session didn't replace with a new timer has been spent; waking on it again would
 /// spin.
-fn forget_spent_timer<R>(next: Next<R>, spent: Option<Millis>, now: Millis) -> Next<R> {
+fn forget_spent_timer(next: Next, spent: Option<Millis>, now: Millis) -> Next {
     match next {
         Next::Continue(Loop {
             connection: Some(connection),
@@ -268,12 +293,12 @@ fn forget_spent_timer<R>(next: Next<R>, spent: Option<Millis>, now: Millis) -> N
 
 /// The session's outputs, in order: frames are written together, a book starts streaming after
 /// them, and an end hands the connection back to the listener's rules.
-pub(crate) async fn apply<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
-    connection: Connection<S::Reader>,
+pub(crate) async fn apply<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
+    connection: Connection,
     outputs: &[Output],
-) -> Next<S::Reader> {
+) -> Next {
     let applied = outputs.iter().fold(
         Applied {
             connection,
@@ -313,19 +338,21 @@ pub(crate) async fn apply<S: BookSource>(
     }
 }
 
-async fn start_streaming<S: BookSource>(
-    fixed: &Fixed<'_, S>,
+async fn start_streaming<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
     book: BookIndex,
     length: BookLength,
-) -> Streaming<S::Reader> {
+) -> Streaming {
     let planned = usize::try_from(book.0).ok();
-    let reader = match planned.and_then(|planned| fixed.files.get(planned)) {
-        Some(file) => fixed
-            .core
-            .books()
-            .open(file)
-            .await
-            .map_err(|error| error.kind()),
+    let file = match planned.and_then(|planned| fixed.files.get(planned)) {
+        Some(book) => {
+            let path = PathBuf::from(&*book.0);
+            fixed
+                .helper
+                .run(move || File::open(path).map(Some).map_err(|error| error.kind()))
+                .await
+                .unwrap_or(Err(io::ErrorKind::BrokenPipe))
+        }
         None => Err(io::ErrorKind::NotFound),
     };
     if let Some(lpath) = planned.and_then(|planned| fixed.lpaths.get(planned)) {
@@ -337,19 +364,19 @@ async fn start_streaming<S: BookSource>(
     }
     Streaming {
         book,
-        reader,
+        file,
         sent: 0,
         length,
     }
 }
 
 /// The listener's rules once a connection's session has ended.
-fn ended<S: BookSource>(
-    fixed: &Fixed<'_, S>,
-    state: Loop<S::Reader>,
-    connection: &Connection<S::Reader>,
+fn ended<H: ReadHooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
+    connection: &Connection,
     end: SessionEnd,
-) -> Next<S::Reader> {
+) -> Next {
     crate::trace::core(CoreTrace::ConnectionClosed);
     match end.reason {
         EndReason::HandshakeFailed(reason) => {
@@ -387,16 +414,16 @@ fn ended<S: BookSource>(
 }
 
 /// The session's outputs taken in, before the frames are written.
-struct Applied<R> {
-    connection: Connection<R>,
+struct Applied {
+    connection: Connection,
     device: Option<(Ipv4Addr, calibre_files_protocol::DeviceIdentity)>,
     wire: Vec<u8>,
     stream: Option<(BookIndex, BookLength)>,
     end: Option<SessionEnd>,
 }
 
-impl<R> Applied<R> {
-    fn with<S>(self, fixed: &Fixed<'_, S>, output: &Output) -> Self {
+impl Applied {
+    fn with<H>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
         match output {
             Output::Send(frame) => Self {
                 wire: self.wire.into_iter().chain(frame.wire()).collect(),

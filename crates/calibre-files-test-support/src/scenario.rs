@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use async_io::Timer;
 use calibre_files_core::{
-    BookOutcome, ConfirmDevice, Core, DiscoveryStatus, Event, EventKind, ExtendTimeout, Files,
+    BookOutcome, ConfirmDevice, Core, DiscoveryStatus, Event, EventKind, ExtendTimeout,
     Milliseconds, Observer, ReportReason, SessionReport, StartSend, StartSendError,
 };
 use calibre_files_protocol::{DeclineReason, Fate, Lpath};
@@ -146,16 +146,13 @@ impl From<&SessionReport> for Verdict {
 ///
 /// When the session couldn't start.
 pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
-    let chunked = Chunked::new(
-        Files,
-        if scenario.stop.is_some() {
-            SMALL_READS
-        } else {
-            usize::MAX
-        },
-    );
+    let chunked = Chunked::new(if scenario.stop.is_some() {
+        SMALL_READS
+    } else {
+        usize::MAX
+    });
     let hooks = chunked.hooks();
-    let core = Rc::new(Core::with_books(chunked));
+    let core = Rc::new(Core::with_hooks(chunked));
     if let Some(stop) = scenario.stop {
         let weak = Rc::downgrade(&core);
         hooks.arm(
@@ -181,8 +178,8 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
 }
 
 /// The scripted user: says where the core listens, and answers the confirmation as told.
-async fn user<S: calibre_files_core::BookSource>(
-    core: &Core<S>,
+async fn user<H: calibre_files_core::ReadHooks>(
+    core: &Core<H>,
     observer: &Observer<Event>,
     answer: Option<Answer>,
 ) {

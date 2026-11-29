@@ -109,6 +109,10 @@ pub enum StartSendError {
     },
     /// The OS couldn't supply randomness for the password challenge.
     Entropy,
+    /// The session's book I/O thread couldn't be started.
+    Helper {
+        kind: IoKind,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

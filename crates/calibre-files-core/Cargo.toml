@@ -12,9 +12,7 @@ publish = false
 
 [dependencies]
 async-channel = "2.5"
-async-fs = "2.2"
 async-io = "2.6"
-blocking = "1.7"
 calibre-files-book.workspace = true
 calibre-files-naming = { path = "../calibre-files-naming" }
 calibre-files-protocol.workspace = true

@@ -7,7 +7,7 @@ use core::convert::identity;
 use core::future::Future;
 use core::pin::Pin;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use async_channel::Sender;
 use calibre_files_naming::Extension;
@@ -16,12 +16,13 @@ use futures_lite::{StreamExt, future, stream};
 use serde::Serialize;
 
 use crate::api::{
-    BookFile, Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline, ExtendError,
-    ExtendTimeout, InputProblem, InvalidInputs, ProblemKind, SessionId, SessionReport, StartSend,
+    Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline, ExtendError, ExtendTimeout,
+    InputProblem, InvalidInputs, IoKind, ProblemKind, SessionId, SessionReport, StartSend,
     StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
-use crate::books::BookSource;
 use crate::control::Control;
+use crate::helper::Helper;
+use crate::hooks::ReadHooks;
 use crate::{Core, run};
 
 /// A request's response, once its effect is complete.
@@ -37,7 +38,7 @@ pub trait Request: sealed::Sealed + Sized {
     type Error: Serialize;
 
     #[doc(hidden)]
-    fn submit<S: BookSource>(self, core: &Core<S>) -> Pending<'_, Self>;
+    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self>;
 }
 
 /// The running session, as requests reach it.
@@ -47,15 +48,15 @@ pub(crate) struct Running {
 }
 
 /// Frees the core for the next `StartSend` however its future ends, dropped included.
-struct Vacate<'core, S>(&'core Core<S>);
+struct Vacate<'core, H>(&'core Core<H>);
 
-impl<S> Drop for Vacate<'_, S> {
+impl<H> Drop for Vacate<'_, H> {
     fn drop(&mut self) {
         self.0.running.replace(None);
     }
 }
 
-fn running<S>(core: &Core<S>, session: SessionId) -> Option<Sender<Control>> {
+fn running<H>(core: &Core<H>, session: SessionId) -> Option<Sender<Control>> {
     core.running
         .borrow()
         .as_ref()
@@ -72,7 +73,7 @@ impl Request for StartSend {
     type Response = SessionReport;
     type Error = StartSendError;
 
-    fn submit<S: BookSource>(self, core: &Core<S>) -> Pending<'_, Self> {
+    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let refusal = match self.books.len() {
             _ if core.running.borrow().is_some() => Some(StartSendError::SessionBusy),
             0 => Some(StartSendError::NoBooks),
@@ -100,7 +101,7 @@ impl Request for ConfirmDevice {
     type Response = Confirmation;
     type Error = ConfirmError;
 
-    fn submit<S: BookSource>(self, core: &Core<S>) -> Pending<'_, Self> {
+    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
         match running(core, self.session) {
             None => refused::<Self>(ConfirmError::UnknownSession),
@@ -125,7 +126,7 @@ impl Request for Cancel {
     type Response = Stopped;
     type Error = UnknownSession;
 
-    fn submit<S: BookSource>(self, core: &Core<S>) -> Pending<'_, Self> {
+    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
         match running(core, self.session).map(|control| control.try_send(Control::Cancel { reply }))
         {
@@ -145,7 +146,7 @@ impl Request for ExtendTimeout {
     type Response = Deadline;
     type Error = ExtendError;
 
-    fn submit<S: BookSource>(self, core: &Core<S>) -> Pending<'_, Self> {
+    fn submit<H: ReadHooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         let (reply, response) = async_channel::bounded(1);
         match running(core, self.session).map(|control| {
             control.try_send(Control::Extend {
@@ -169,17 +170,31 @@ impl Request for ValidateInputs {
     type Response = Validated;
     type Error = InvalidInputs;
 
-    fn submit<S: BookSource>(self, _core: &Core<S>) -> Pending<'_, Self> {
+    fn submit<H: ReadHooks>(self, _core: &Core<H>) -> Pending<'_, Self> {
         Box::pin(async move {
-            let problems: Box<[InputProblem]> =
-                stream::iter(self.books)
-                    .then(|book| async move {
-                        problem(&book).await.map(|kind| InputProblem { book, kind })
+            let problems: Box<[InputProblem]> = match Helper::start() {
+                Ok(helper) => stream::iter(self.books)
+                    .then(|book| async {
+                        let path = PathBuf::from(&*book.0);
+                        helper
+                            .run(move || problem(&path))
+                            .await
+                            .unwrap_or(Some(ProblemKind::Unreadable(IoKind::BrokenPipe)))
+                            .map(|kind| InputProblem { book, kind })
                     })
                     .filter_map(identity)
                     .collect::<Vec<_>>()
                     .await
-                    .into_boxed_slice();
+                    .into_boxed_slice(),
+                Err(error) => self
+                    .books
+                    .into_iter()
+                    .map(|book| InputProblem {
+                        book,
+                        kind: ProblemKind::Unreadable(error.kind().into()),
+                    })
+                    .collect(),
+            };
             if problems.is_empty() {
                 Ok(Validated)
             } else {
@@ -190,16 +205,15 @@ impl Request for ValidateInputs {
 }
 
 /// What keeps a book from being sent at all, found without reading it.
-async fn problem(book: &BookFile) -> Option<ProblemKind> {
-    let path = Path::new(&*book.0);
+fn problem(path: &Path) -> Option<ProblemKind> {
     let unreadable = |error: io::Error| match error.kind() {
         io::ErrorKind::NotFound => ProblemKind::NotFound,
         kind => ProblemKind::Unreadable(kind.into()),
     };
-    match async_fs::metadata(path).await {
+    match std::fs::metadata(path) {
         Err(error) => Some(unreadable(error)),
         Ok(metadata) if !metadata.is_file() => Some(ProblemKind::NotAFile),
-        Ok(_) => match async_fs::File::open(path).await {
+        Ok(_) => match std::fs::File::open(path) {
             Err(error) => Some(unreadable(error)),
             Ok(_) => path
                 .file_name()

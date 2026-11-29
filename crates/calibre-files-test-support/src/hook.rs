@@ -5,24 +5,18 @@
 //! an exact point in a book without sleeping.
 
 use core::cell::{Cell, RefCell};
-use core::future::Future;
-use core::pin::Pin;
-use core::task::{Context, Poll};
-use std::io;
 use std::rc::Rc;
 
-use calibre_files_core::{BookFile, BookSource};
-use futures_lite::AsyncRead;
+use calibre_files_core::ReadHooks;
 
-/// `inner`'s books, at most `most` bytes per read.
-pub struct Chunked<S> {
-    inner: S,
+/// At most `most` bytes per read, and the armed actions run as reads complete.
+pub struct Chunked {
     most: usize,
     hooks: Rc<Hooks>,
 }
 
 /// Counts reads across every book, and runs each armed action as its read completes, before the
-/// bytes are handed on.
+/// bytes are written.
 #[derive(Default)]
 pub struct Hooks {
     reads: Cell<usize>,
@@ -32,16 +26,10 @@ pub struct Hooks {
 /// An action and the read it waits for.
 type Armed = (usize, Box<dyn Fn()>);
 
-pub struct ChunkedReader<R> {
-    inner: R,
-    most: usize,
-    hooks: Rc<Hooks>,
-}
-
-impl<S> Chunked<S> {
-    pub fn new(inner: S, most: usize) -> Self {
+impl Chunked {
+    #[must_use]
+    pub fn new(most: usize) -> Self {
         Self {
-            inner,
             most,
             hooks: Rc::default(),
         }
@@ -58,48 +46,21 @@ impl Hooks {
     pub fn arm(&self, read: usize, action: Box<dyn Fn()>) {
         self.armed.borrow_mut().push((read, action));
     }
+}
 
-    fn completed(&self) {
-        let read = self.reads.get().saturating_add(1);
-        self.reads.set(read);
-        self.armed
+impl ReadHooks for Chunked {
+    fn most_per_read(&self) -> usize {
+        self.most
+    }
+
+    fn read_completed(&self) {
+        let read = self.hooks.reads.get().saturating_add(1);
+        self.hooks.reads.set(read);
+        self.hooks
+            .armed
             .borrow()
             .iter()
             .filter(|(at, _)| *at == read)
             .for_each(|(_, action)| action());
-    }
-}
-
-impl<S: BookSource> BookSource for Chunked<S> {
-    type Reader = ChunkedReader<S::Reader>;
-
-    fn open(&self, file: &BookFile) -> impl Future<Output = io::Result<Self::Reader>> {
-        let most = self.most;
-        let hooks = Rc::clone(&self.hooks);
-        let opening = self.inner.open(file);
-        async move {
-            opening
-                .await
-                .map(|inner| ChunkedReader { inner, most, hooks })
-        }
-    }
-}
-
-impl<R: AsyncRead + Unpin> AsyncRead for ChunkedReader<R> {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        bytes: &mut [u8],
-    ) -> Poll<io::Result<usize>> {
-        let this = self.get_mut();
-        let most = bytes.len().min(this.most);
-        let limited = bytes.get_mut(..most).unwrap_or_default();
-        match Pin::new(&mut this.inner).poll_read(context, limited) {
-            Poll::Ready(Ok(read)) => {
-                this.hooks.completed();
-                Poll::Ready(Ok(read))
-            }
-            other => other,
-        }
     }
 }
