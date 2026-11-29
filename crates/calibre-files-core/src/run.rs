@@ -26,7 +26,6 @@ use crate::api::{
 use crate::control::{Control, respond};
 use crate::drive::{self, Ended, Fixed};
 use crate::event::{DiscoveryStatus, EventKind};
-use crate::helper::Helper;
 use crate::hooks::Hooks;
 use crate::prepare::{Prepared, prepare};
 use crate::trace::{CoreTrace, Trace};
@@ -46,7 +45,7 @@ pub(crate) async fn session<H: Hooks>(
     use crate::api::DeadlineKind;
 
     let (authentication, confirmation) = admission(&options.admission)?;
-    let helper = Helper::start().map_err(|error| StartSendError::Helper {
+    let helper = core.helper().map_err(|error| StartSendError::Helper {
         kind: error.kind().into(),
     })?;
     let prepared: Vec<Prepared> = stream::iter(books)
@@ -132,6 +131,7 @@ pub(crate) async fn session<H: Hooks>(
         start: Instant::now(),
     })
     .await;
+    helper.run(|| ()).await;
     drop(helper);
     Ok(closed(
         core,

@@ -22,6 +22,7 @@ mod sources;
 mod trace;
 
 use core::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 
 pub use api::{
     Admission, BookFile, BookOutcome, BookReport, Cancel, ConfirmDevice, ConfirmError,
@@ -45,6 +46,7 @@ use crate::observe::Observers;
 pub struct Core<H = NoHooks> {
     hooks: H,
     running: RefCell<Option<requests::Running>>,
+    helper: RefCell<Weak<helper::Helper>>,
     sessions: Cell<u64>,
     observers: Observers<Event>,
 }
@@ -68,6 +70,7 @@ impl<H: Hooks> Core<H> {
         Self {
             hooks,
             running: RefCell::new(None),
+            helper: RefCell::new(Weak::new()),
             sessions: Cell::new(0),
             observers: Observers::new(),
         }
@@ -88,6 +91,20 @@ impl<H: Hooks> Core<H> {
 impl<H> Core<H> {
     pub(crate) fn hooks(&self) -> &H {
         &self.hooks
+    }
+
+    /// The core's one helper thread, shared by whatever needs it while it lives; the last to let
+    /// it go joins it.
+    pub(crate) fn helper(&self) -> std::io::Result<Rc<helper::Helper>> {
+        let live = self.helper.borrow().upgrade();
+        live.map_or_else(
+            || {
+                helper::Helper::start().map(Rc::new).inspect(|started| {
+                    self.helper.replace(Rc::downgrade(started));
+                })
+            },
+            Ok,
+        )
     }
 
     pub(crate) fn emit(&self, session: SessionId, kind: EventKind) {

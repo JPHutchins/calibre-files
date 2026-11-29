@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The one thread a session owns for book I/O: blocking reads happen there, one at a time, and
-//! the executor awaits each. It is started with the session and joined when the session ends.
+//! The core's one thread for blocking file I/O: jobs run there one at a time, and the executor
+//! awaits each.
 
 use std::io;
 use std::sync::mpsc;

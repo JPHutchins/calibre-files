@@ -26,7 +26,7 @@ pub(crate) struct Prepared {
     pub(crate) traces: Box<[Trace]>,
 }
 
-/// Read, hash and name `file` on the session's helper, awaited, so the executor never blocks.
+/// Read, hash and name `file` on the helper, awaited, so the executor never blocks.
 pub(crate) async fn prepare(helper: &Helper, file: BookFile) -> Prepared {
     let fallback = file.clone();
     helper

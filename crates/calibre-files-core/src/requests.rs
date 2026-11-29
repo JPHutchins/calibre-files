@@ -23,7 +23,6 @@ use crate::api::{
     StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 use crate::control::Control;
-use crate::helper::Helper;
 use crate::hooks::Hooks;
 use crate::{Core, run};
 
@@ -193,11 +192,12 @@ impl Request for ValidateInputs {
     type Response = Validated;
     type Error = InvalidInputs;
 
-    fn submit<H: Hooks>(self, _core: &Core<H>) -> Pending<'_, Self> {
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
         use core::convert::identity;
 
+        let helper = core.helper();
         Box::pin(async move {
-            let problems: Box<[InputProblem]> = match Helper::start() {
+            let problems: Box<[InputProblem]> = match helper {
                 Ok(helper) => stream::iter(self.books)
                     .then(|book| async {
                         let path = PathBuf::from(&*book.0);

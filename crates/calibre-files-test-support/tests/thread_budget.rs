@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A two-book session never runs more threads than the main thread, the reactor and one blocking
-//! helper. No test harness: the session runs on the process's main thread, as the CLI's does.
+//! The core never runs more threads than the main thread, the reactor and one blocking helper,
+//! whatever requests overlap. No test harness: the session runs on the process's main thread, as the CLI's does.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -11,6 +11,8 @@ mod common;
 #[cfg(target_os = "linux")]
 fn main() {
     linux::two_books_stay_within_the_thread_budget();
+    linux::validating_during_a_session_shares_its_helper();
+    linux::two_validations_share_one_helper();
     println!("thread budget: ok");
 }
 
@@ -19,15 +21,17 @@ fn main() {}
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use core::cell::RefCell;
+    use core::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use async_executor::LocalExecutor;
     use std::collections::BTreeSet;
 
-    use calibre_files_core::{Admission, Core, HELPER_THREAD, ReportReason, StartSend};
+    use calibre_files_core::{
+        Admission, BookFile, Core, HELPER_THREAD, ReportReason, StartSend, ValidateInputs,
+    };
     use calibre_files_test_support::{Chunked, ReaderScript, session};
-    use futures_lite::future;
+    use futures_lite::{StreamExt, future, stream};
 
     use super::common::{connect, listening, options, write_books};
 
@@ -125,5 +129,142 @@ mod linux {
             "the helper ended with the session"
         );
         println!("thread budget: after the session, {after:?}");
+    }
+
+    /// Validate `books` again and again, sampling the threads after each, until `done`.
+    async fn validate_until<H: calibre_files_core::Hooks>(
+        core: &Core<H>,
+        books: &[BookFile],
+        done: &Cell<bool>,
+        samples: &RefCell<Vec<Vec<String>>>,
+    ) -> usize {
+        core::pin::pin!(
+            stream::repeat(())
+                .take_while(|()| !done.get())
+                .then(|()| async {
+                    assert!(
+                        core.request(ValidateInputs {
+                            books: books.into()
+                        })
+                        .await
+                        .is_ok()
+                    );
+                    samples.borrow_mut().push(threads());
+                })
+        )
+        .count()
+        .await
+    }
+
+    fn assert_within_budget(samples: &[Vec<String>], main: &str) {
+        assert_eq!(
+            samples.iter().find(|sample| !within_budget(sample, main)),
+            None,
+            "over budget"
+        );
+        assert_eq!(
+            settled()
+                .iter()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([main, "async-io"]),
+            "the helper ended with the last request that used it"
+        );
+    }
+
+    pub fn validating_during_a_session_shares_its_helper() {
+        let main = threads().into_iter().next().unwrap();
+        let samples: Rc<RefCell<Vec<Vec<String>>>> = Rc::default();
+        let dir = tempfile::tempdir().unwrap();
+        let books = write_books(
+            dir.path(),
+            &[
+                ("First - Ann.txt", &LONG_BOOK),
+                ("Second - Bea.txt", &LONG_BOOK),
+            ],
+        );
+        let chunked = Chunked::new(SMALL_READS);
+        (1..=READS).for_each(|read| {
+            let samples = Rc::clone(&samples);
+            chunked
+                .hooks()
+                .arm(read, Box::new(move || samples.borrow_mut().push(threads())));
+        });
+        let core = Core::with_hooks(chunked);
+        let observer = core.observe();
+        let done = Cell::new(false);
+        let (validations, (report, received)) = async_io::block_on(future::zip(
+            validate_until(&core, &books, &done, &samples),
+            future::zip(
+                core.request(StartSend {
+                    books: books.clone(),
+                    options: options(Admission::Open),
+                }),
+                async {
+                    let received = session(
+                        connect(listening(&observer).await).await,
+                        &ReaderScript::default(),
+                    )
+                    .await;
+                    done.set(true);
+                    received
+                },
+            ),
+        ));
+        assert_eq!(report.unwrap().reason, ReportReason::Completed);
+        assert_eq!(received.unwrap().books.len(), 2);
+        assert!(validations > 0, "a validation overlapped the session");
+        println!(
+            "thread budget: {validations} validations during the session, {count} samples",
+            count = samples.borrow().len()
+        );
+        assert_within_budget(&samples.borrow(), &main);
+    }
+
+    pub fn two_validations_share_one_helper() {
+        let main = threads().into_iter().next().unwrap();
+        let samples: RefCell<Vec<Vec<String>>> = RefCell::default();
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..200)
+            .map(|index| format!("Book {index} - Ann.txt"))
+            .collect();
+        let books = write_books(
+            dir.path(),
+            &names
+                .iter()
+                .map(|name| (name.as_str(), &LONG_BOOK[..]))
+                .collect::<Vec<_>>(),
+        );
+        let core = Core::new();
+        let done = Cell::new(false);
+        let validate = || async {
+            core.request(ValidateInputs {
+                books: books.clone(),
+            })
+            .await
+        };
+        let ((first, second), sample_count) = async_io::block_on(future::zip(
+            async {
+                let both = future::zip(validate(), validate()).await;
+                done.set(true);
+                both
+            },
+            core::pin::pin!(
+                stream::repeat(())
+                    .take_while(|()| !done.get())
+                    .then(|()| async {
+                        future::yield_now().await;
+                        samples.borrow_mut().push(threads());
+                    })
+            )
+            .count(),
+        ));
+        assert!(first.is_ok() && second.is_ok());
+        assert!(
+            sample_count > 0,
+            "the threads were sampled while both validations ran"
+        );
+        println!("thread budget: {sample_count} samples during two validations");
+        assert_within_budget(&samples.borrow(), &main);
     }
 }
