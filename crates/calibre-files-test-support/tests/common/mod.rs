@@ -11,10 +11,10 @@ use std::path::Path;
 
 use async_io::Async;
 use calibre_files_core::{
-    Admission, BookFile, Core, Discovery, Event, EventKind, Hooks, Milliseconds, Observer,
-    SendOptions, SessionReport, SourcePolicy, StartSend, StartSendError,
+    Admission, BookFile, Core, Discovery, Event, EventKind, Hooks, Observer, SendOptions,
+    SessionReport, SourcePolicy, StartSend, StartSendError,
 };
-use calibre_files_test_support::{ReaderError, ReaderScript, Received, session};
+use calibre_files_test_support::{CONNECT_TIMEOUT, ReaderError, ReaderScript, Received, session};
 use futures_lite::future;
 
 pub const TEXT_BOOK: &[u8] = b"Plain text, standing in for a book.\n";
@@ -32,7 +32,7 @@ pub fn write_books(dir: &Path, books: &[(&str, &[u8])]) -> Box<[BookFile]> {
 pub fn options(admission: Admission) -> SendOptions {
     SendOptions {
         port: 0,
-        connect_timeout: Milliseconds(10_000),
+        connect_timeout: CONNECT_TIMEOUT,
         admission,
         sources: SourcePolicy::default(),
         discovery: Discovery::Off,

@@ -383,20 +383,21 @@ mod tests {
     use rstest::rstest;
 
     use super::{ReaderScript, announced_port, password_hash};
+    use crate::DEFAULT_PORT;
 
     #[rstest]
     #[case(
-        b"calibre wireless device client (on calibre-files);0,9090",
-        Some(9090)
+        format!("calibre wireless device client (on calibre-files);0,{DEFAULT_PORT}"),
+        Some(DEFAULT_PORT)
     )]
-    #[case(b"calibre wireless device client (on host;name);8080,9091", Some(9091))]
-    #[case(b"calibre-files;0,9090", None)]
-    #[case(b"calibre wireless device client (on calibre-files);0,", None)]
+    #[case("calibre wireless device client (on host;name);8080,9091".into(), Some(9091))]
+    #[case(format!("calibre-files;0,{DEFAULT_PORT}"), None)]
+    #[case("calibre wireless device client (on calibre-files);0,".into(), None)]
     fn announcements_give_their_session_port(
-        #[case] announcement: &[u8],
+        #[case] announcement: String,
         #[case] port: Option<u16>,
     ) {
-        assert_eq!(announced_port(announcement), port);
+        assert_eq!(announced_port(announcement.as_bytes()), port);
     }
 
     #[test]

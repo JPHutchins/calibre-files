@@ -5,6 +5,8 @@
 //! crate so the two check each other, and the scenarios that drive the core against it or the
 //! real reader. Never shipped.
 
+use calibre_files_core::Milliseconds;
+
 mod hook;
 mod reader;
 mod scenario;
@@ -19,3 +21,9 @@ pub use scenario::{
     run,
 };
 pub use wire::{JsonCategory, SentMetadata, WireError};
+
+/// calibre's default port for its wireless device server, which the loopback gate listens on.
+pub const DEFAULT_PORT: u16 = 9090;
+
+/// How long a test session waits for its reader.
+pub const CONNECT_TIMEOUT: Milliseconds = Milliseconds(10_000);

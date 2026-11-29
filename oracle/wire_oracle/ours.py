@@ -33,9 +33,9 @@ from wire_oracle.ours_server import (
 	serving,
 )
 from wire_oracle.sessions import CalibreFiles, SessionSpec, checks, record
+from wire_oracle.udp import BROADCAST_PORTS
 
 PASSWORD: Final = "oracle-password"
-DISCOVERY_PORTS: Final = (54982, 48123, 39001, 44044, 59678)
 HOSTILE: Final = BookSpec(
 	"hostile", "../../escape", ("../root",), None, None, "urn:uuid:6f0c1b9e-6a51-4c8e-9a51-000000000003"
 )
@@ -276,7 +276,7 @@ async def scripted(run: Run, variant: Variant, workdir: Path) -> tuple[Check, ..
 	paths = tuple(write(book, workdir / "books") for book in run.books)
 	with ExitStack() as held:
 		if not run.reader_runs:
-			for port in DISCOVERY_PORTS:
+			for port in BROADCAST_PORTS:
 				held.enter_context(bound_udp(port))
 		async with serving(scenario(run, paths), workdir) as server:
 			koreader = (

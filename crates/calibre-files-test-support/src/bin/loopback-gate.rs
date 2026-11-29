@@ -12,9 +12,9 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command, ExitCode, Stdio};
 
+use calibre_files_test_support::DEFAULT_PORT;
 use serde::Serialize;
 
-const PORT: u16 = 9090;
 const BOOK_NAME: &str = "Gate Book - Ann Author.txt";
 const BOOK: &[u8] = b"A book the loopback gate sends to its scripted reader.\n";
 
@@ -59,8 +59,8 @@ fn gate() -> Result<[String; 2], String> {
     let verdict = line_starting(&mut lines, "verdict ")?;
     let server_status = server.wait().map_err(|error| error.to_string())?;
     eprintln!(
-        "loopback-gate: rebinding TCP {PORT} right after the session: {rebind}",
-        rebind = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
+        "loopback-gate: rebinding TCP {DEFAULT_PORT} right after the session: {rebind}",
+        rebind = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, DEFAULT_PORT)) {
             Ok(_) => "ok".to_owned(),
             Err(error) => format!("{kind:?}", kind = error.kind()),
         }
@@ -109,7 +109,7 @@ fn scenario_json(book: &Path) -> Result<String, String> {
         send: GateSend {
             books: [book.to_str().ok_or("the temporary directory isn't UTF-8")?],
             options: GateOptions {
-                port: PORT,
+                port: DEFAULT_PORT,
                 connect_timeout: 30_000,
                 admission: "Open",
                 sources: GateSources {

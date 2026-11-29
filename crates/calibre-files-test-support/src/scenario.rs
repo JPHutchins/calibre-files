@@ -257,8 +257,7 @@ mod tests {
         use std::net::TcpListener;
 
         use calibre_files_core::{
-            Admission, Discovery, Milliseconds, SendOptions, SourcePolicy, StartSend,
-            StartSendError,
+            Admission, Discovery, SendOptions, SourcePolicy, StartSend, StartSendError,
         };
         use futures_lite::FutureExt;
 
@@ -274,7 +273,7 @@ mod tests {
                 books: Box::new([calibre_files_core::BookFile(book.to_str().unwrap().into())]),
                 options: SendOptions {
                     port,
-                    connect_timeout: Milliseconds(10_000),
+                    connect_timeout: crate::CONNECT_TIMEOUT,
                     admission: Admission::Open,
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
@@ -284,8 +283,11 @@ mod tests {
             stop: None,
         };
         let outcome = async_io::block_on(run(scenario).or(async {
-            async_io::Timer::after(Duration::from_secs(10)).await;
-            panic!("the run is still waiting 10 s after its session failed to start");
+            async_io::Timer::after(Duration::from_millis(crate::CONNECT_TIMEOUT.0)).await;
+            panic!(
+                "the run is still waiting {timeout:?} after its session failed to start",
+                timeout = crate::CONNECT_TIMEOUT
+            );
         }));
         assert_eq!(outcome, Err(StartSendError::PortInUse { port }));
     }
