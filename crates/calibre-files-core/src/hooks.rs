@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 //! What a test may tune about how book bytes go out: how many are read at a time, a word as each
-//! read completes (on the executor's thread, before its bytes are written), and how long a write
-//! may make no progress, and every trace. Production uses the defaults.
+//! read completes (on the executor's thread, before its bytes are written), a word as each book's
+//! preparation completes, how long a write may make no progress, and every trace. Production uses
+//! the defaults.
 
 use core::time::Duration;
 
