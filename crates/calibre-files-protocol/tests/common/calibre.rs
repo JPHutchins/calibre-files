@@ -351,7 +351,7 @@ macro_rules! optional {
 
 optional! {
     /// calibre's `JsonCodec` encoding of a book; every field optional, since probes send subsets.
-    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
     pub struct BookMetadata {
         uuid: String,
         lpath: String,
