@@ -146,6 +146,8 @@ impl From<&SessionReport> for Verdict {
 ///
 /// When the session couldn't start.
 pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
+    use futures_lite::FutureExt;
+
     let chunked = Chunked::new(if scenario.stop.is_some() {
         SMALL_READS
     } else {
@@ -169,12 +171,13 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
         );
     }
     let observer = core.observe();
-    let (report, ()) = future::zip(
-        core.request(scenario.send),
-        user(&core, &observer, scenario.answer),
-    )
-    .await;
-    report.map(|report| Verdict::from(&report))
+    core.request(scenario.send)
+        .or(async {
+            user(&core, &observer, scenario.answer).await;
+            future::pending().await
+        })
+        .await
+        .map(|report| Verdict::from(&report))
 }
 
 /// The scripted user: says where the core listens, and answers the confirmation as told.
@@ -241,4 +244,47 @@ struct Listening {
 pub fn announce(line: &str) {
     let mut stdout = std::io::stdout().lock();
     drop(writeln!(stdout, "{line}").and_then(|()| stdout.flush()));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_session_that_cannot_start_ends_the_run_with_its_error() {
+        use core::net::Ipv4Addr;
+        use core::time::Duration;
+        use std::net::TcpListener;
+
+        use calibre_files_core::{
+            Admission, Discovery, Milliseconds, SendOptions, SourcePolicy, StartSend,
+            StartSendError,
+        };
+        use futures_lite::FutureExt;
+
+        use super::{Scenario, run};
+
+        let held = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Book - Ann.txt");
+        std::fs::write(&book, b"text").unwrap();
+        let scenario = Scenario {
+            send: StartSend {
+                books: Box::new([calibre_files_core::BookFile(book.to_str().unwrap().into())]),
+                options: SendOptions {
+                    port,
+                    connect_timeout: Milliseconds(10_000),
+                    admission: Admission::Open,
+                    sources: SourcePolicy::default(),
+                    discovery: Discovery::Off,
+                },
+            },
+            answer: None,
+            stop: None,
+        };
+        let outcome = async_io::block_on(run(scenario).or(async {
+            async_io::Timer::after(Duration::from_secs(10)).await;
+            panic!("the run is still waiting 10 s after its session failed to start");
+        }));
+        assert_eq!(outcome, Err(StartSendError::PortInUse { port }));
+    }
 }
