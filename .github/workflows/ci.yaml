@@ -71,7 +71,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: loopback-expected
-          path: target/expected-loopback.txt
+          path: |
+            target/expected-loopback.txt
+            target/expected-loopback-shipped.txt
           if-no-files-found: error
 
   smoke:
@@ -85,17 +87,24 @@ jobs:
           - package: windows
             runner: windows-latest
             binary: windows/windows/bin/calibre-files.exe
+            args: --version
             expected: windows/expected.txt
           - package: loopback
             runner: windows-latest
             binary: windows/loopback-windows/bin/loopback-gate.exe
+            args: ""
             expected: loopback-expected/expected-loopback.txt
+          - package: loopback-shipped
+            runner: windows-latest
+            binary: windows/loopback-windows/bin/loopback-gate.exe
+            args: --server shipped windows/windows/bin/calibre-files.exe
+            expected: loopback-expected/expected-loopback-shipped.txt
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       - shell: bash
         run: |
           chmod +x "$(dirname "${{ matrix.binary }}")"/*.exe
-          "./${{ matrix.binary }}" > actual.txt
+          "./${{ matrix.binary }}" ${{ matrix.args }} > actual.txt
           cmp actual.txt "${{ matrix.expected }}"
 
   nix:

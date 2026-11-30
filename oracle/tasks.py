@@ -17,6 +17,7 @@ from wire_oracle.sessions import SESSIONS
 VARIANTS = tuple(variant.value for variant in Variant)
 ORACLE = "nix develop ..#oracle -c uv run python -m wire_oracle"
 OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours"
+SHIPPED = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.shipped"
 TARGET = Path(__file__).parent.parent / "target"
 
 
@@ -62,6 +63,7 @@ calibre_chain = Sequential(
 	*runs("check"),
 	Task("nix develop ..#oracle -c uv run pytest -q -m live"),
 	*probes("check", DISCOVERY_PROBES),
+	*(Task(f"{SHIPPED} check --variant {variant}") for variant in VARIANTS),
 )
 probe_chain = Sequential(*probes("check", SCRIPTED_PROBES))
 hold_chain = Parallel(*probes("check", HELD_PROBES))
@@ -70,7 +72,12 @@ loopback_reference = Pipe(
 	Task(f"tee {shlex.quote(str(TARGET / 'expected-loopback.txt'))}", mutates=True),
 	help="the loopback gate's output on this machine, the reference the Windows gate must match",
 )
-ours_chain = Sequential(*ours((*RECORDED, *scripted_runs())), loopback_reference)
+loopback_shipped_reference = Pipe(
+	"nix shell ..#test-support ..#default -c loopback-gate --server shipped calibre-files",
+	Task(f"tee {shlex.quote(str(TARGET / 'expected-loopback-shipped.txt'))}", mutates=True),
+	help="the loopback gate's output for the shipped binary on this machine, the reference the Windows gate must match",
+)
+ours_chain = Sequential(*ours((*RECORDED, *scripted_runs())), loopback_reference, loopback_shipped_reference)
 ours_hold = Parallel(*ours(held_runs()))
 gate = check + ((calibre_chain + probe_chain + ours_chain) | hold_chain | ours_hold)
 

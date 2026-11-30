@@ -13,6 +13,7 @@ unused-allowed-license = "warn"
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+deny = [{ crate = "tokio" }]
 
 [sources]
 unknown-registry = "deny"

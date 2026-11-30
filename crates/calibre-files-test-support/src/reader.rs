@@ -41,6 +41,9 @@ pub struct ReaderScript {
     pub pauses_on_book: Option<Duration>,
     /// Read each book in pieces, waiting before each, as a slow reader.
     pub trickles_on_book: Option<Trickle>,
+    /// Leave the eject unanswered this long, then close, as a reader that stops responding once
+    /// it has every book.
+    pub holds_eject: Option<Duration>,
 }
 
 /// A book read `piece` bytes at a time, with `gap` before each piece.
@@ -120,6 +123,7 @@ impl Default for ReaderScript {
             stalls_on_book: None,
             pauses_on_book: None,
             trickles_on_book: None,
+            holds_eject: None,
         }
     }
 }
@@ -318,6 +322,10 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
         }
         FromServer::FreeSpace => answered(link, &Reply::FreeSpace).await,
         FromServer::Noop(NoopArgs { ejecting: false }) => answered(link, &Reply::Empty).await,
+        FromServer::Noop(NoopArgs { ejecting: true }) if let Some(hold) = script.holds_eject => {
+            Timer::after(hold).await;
+            Ok(Step::End(Ending::Closed))
+        }
         FromServer::Noop(NoopArgs { ejecting: true }) => {
             write_reply(link, &Reply::Empty).await?;
             Ok(Step::End(Ending::Ejected))

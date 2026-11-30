@@ -30,18 +30,33 @@ deny = Task("cargo deny check")
 reuse = Task("reuse lint")
 nix_fmt = Task("treefmt", mutates=True)
 nix_fmt_check = Task("treefmt --ci")
-tasks_fix = Task("uv run ruff check --fix --exit-zero tasks.py", mutates=True) + Task(
-	"uv run ruff format tasks.py", mutates=True
+tasks_fix = Task("uv run ruff check --fix --exit-zero tasks.py tools", mutates=True) + Task(
+	"uv run ruff format tasks.py tools", mutates=True
 )
 tasks_check = (
-	Task("uv run ruff format --check tasks.py") | Task("uv run ruff check tasks.py") | Task("uv run mypy")
+	Task("uv run ruff format --check tasks.py tools")
+	| Task("uv run ruff check tasks.py tools")
+	| Task("uv run mypy")
+	| Task("uv run pytest -q -p no:cacheprovider tools", env={"PYTHONDONTWRITEBYTECODE": "1"})
 )
 build_windows = (
 	Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}", mutates=True)
-	+ Pipe("nix run .#default", Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True))
+	+ Pipe(
+		"nix run .#default -- --version",
+		Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True),
+	)
 	+ Task(
 		f"nix build .#test-support-windows --out-link {shlex.quote(str(TARGET_DIR / 'loopback-windows'))}",
 		mutates=True,
+	)
+)
+windows_dev = (
+	Task("uv run python -m tools.windows_dev --check")
+	+ Task(f"nix build .#windows --out-link {shlex.quote(str(TARGET_DIR / 'windows'))}", mutates=True)
+	+ Task(
+		"uv run python -m tools.windows_dev",
+		mutates=True,
+		help="copy calibre-files.exe to the Windows folder in CALIBRE_FILES_WINDOWS_DIR (run inside WSL)",
 	)
 )
 flake = Task("nix flake check")

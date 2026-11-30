@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! Diagnostic logging: the core's typed traces through `tracing`, on stderr or appended to a
+//! file, never on stdout, which carries only the console's lines.
+
+use core::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use tracing_subscriber::EnvFilter;
+
+/// Where the filter came from, so a bad one can be blamed on the right source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilterSource {
+    Flag(Box<str>),
+    Environment(Box<str>),
+    Default,
+}
+
+impl FilterSource {
+    pub const DEFAULT: &str = "warn";
+
+    /// `--log` wins over `RUST_LOG`, and with neither, warnings and errors.
+    ///
+    /// ```
+    /// # use calibre_files::logging::FilterSource;
+    /// assert_eq!(FilterSource::choose(Some("debug"), Some("trace")), FilterSource::Flag("debug".into()));
+    /// assert_eq!(FilterSource::choose(None, Some("trace")), FilterSource::Environment("trace".into()));
+    /// assert_eq!(FilterSource::choose(None, None), FilterSource::Default);
+    /// ```
+    #[must_use]
+    pub fn choose(flag: Option<&str>, environment: Option<&str>) -> Self {
+        flag.map(|filter| Self::Flag(filter.into()))
+            .or_else(|| environment.map(|filter| Self::Environment(filter.into())))
+            .unwrap_or(Self::Default)
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Self::Flag(filter) | Self::Environment(filter) => filter,
+            Self::Default => Self::DEFAULT,
+        }
+    }
+
+    /// # Errors
+    ///
+    /// When the filter isn't in `tracing`'s filter syntax.
+    pub fn filter(&self) -> Result<EnvFilter, LoggingError> {
+        EnvFilter::builder()
+            .parse(self.text())
+            .map_err(|_| LoggingError::Filter(self.clone()))
+    }
+}
+
+#[derive(Debug)]
+pub enum LoggingError {
+    Filter(FilterSource),
+    File { path: PathBuf, kind: io::ErrorKind },
+}
+
+/// Install the one subscriber for this process.
+///
+/// # Errors
+///
+/// When the filter is invalid or the log file can't be opened for appending.
+pub fn install(source: &FilterSource, file: Option<&Path>) -> Result<(), LoggingError> {
+    use std::fs::OpenOptions;
+    use std::sync::Mutex;
+
+    use tracing_subscriber::fmt::writer::BoxMakeWriter;
+
+    let filter = source.filter()?;
+    let writer = match file {
+        None => BoxMakeWriter::new(io::stderr),
+        Some(path) => OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map(|opened| BoxMakeWriter::new(Mutex::new(opened)))
+            .map_err(|error| LoggingError::File {
+                path: path.to_path_buf(),
+                kind: error.kind(),
+            })?,
+    };
+    drop(
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(writer)
+            .try_init(),
+    );
+    Ok(())
+}
+
+impl fmt::Display for LoggingError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Filter(FilterSource::Flag(filter)) => {
+                write!(formatter, "--log {filter:?} isn't a log filter")
+            }
+            Self::Filter(FilterSource::Environment(filter)) => {
+                write!(formatter, "RUST_LOG={filter:?} isn't a log filter")
+            }
+            Self::Filter(FilterSource::Default) => {
+                write!(
+                    formatter,
+                    "the default log filter {default:?} is invalid",
+                    default = FilterSource::DEFAULT
+                )
+            }
+            Self::File { path, kind } => write!(
+                formatter,
+                "--log-file {path}: can't be opened for appending ({kind})",
+                path = path.display()
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::{FilterSource, LoggingError};
+
+    #[rstest]
+    #[case::the_default(FilterSource::Default)]
+    #[case::a_level(FilterSource::Flag("debug".into()))]
+    #[case::a_target(FilterSource::Environment("calibre_files::protocol=trace,warn".into()))]
+    fn a_valid_filter_parses(#[case] source: FilterSource) {
+        assert!(source.filter().is_ok());
+    }
+
+    #[rstest]
+    #[case::flag(FilterSource::Flag("[".into()), "--log \"[\" isn't a log filter")]
+    #[case::environment(FilterSource::Environment("[".into()), "RUST_LOG=\"[\" isn't a log filter")]
+    fn a_bad_filter_names_where_it_came_from(#[case] source: FilterSource, #[case] message: &str) {
+        match source.filter() {
+            Err(error @ LoggingError::Filter(_)) => assert_eq!(error.to_string(), message),
+            other => panic!("expected a filter error, got {other:?}"),
+        }
+    }
+}

@@ -1,10 +1,149 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-fn main() {
-    println!(
-        "{name} {version}",
-        name = env!("CARGO_PKG_NAME"),
-        version = env!("CARGO_PKG_VERSION")
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction, SendArgs};
+use calibre_files::config::{self, ConfigV1};
+use calibre_files::exit::Exit;
+use calibre_files::logging::{self, FilterSource};
+use calibre_files::password::OsStore;
+use calibre_files::password::command::{self, CommandError, Done, Terminal};
+use calibre_files::send::{self, Asking};
+use clap::Parser;
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::Send(args) => send(&args),
+        Command::Password { action } => password(&action),
+        Command::Config { action } => settings(&action),
+    }
+    .into()
+}
+
+fn send(args: &SendArgs) -> Exit {
+    use std::io::IsTerminal;
+
+    let filter = FilterSource::choose(
+        args.logging.log.as_deref(),
+        std::env::var("RUST_LOG").ok().as_deref(),
     );
+    if let Err(error) = logging::install(&filter, args.logging.log_file.as_deref()) {
+        complain(&error.to_string());
+        return Exit::Usage;
+    }
+    let Some(config) = settings_for_send() else {
+        return Exit::Usage;
+    };
+    match send::plan(
+        args,
+        &config,
+        &OsStore,
+        &Terminal,
+        Asking {
+            stdin_is_a_terminal: io::stdin().is_terminal(),
+        },
+    ) {
+        Err(refusal) => {
+            complain(&refusal.to_string());
+            Exit::Usage
+        }
+        Ok(plan) => send::run::run(plan, &send::confirm::Stdin, &send::run::Std),
+    }
+}
+
+/// The settings in force for a send: config.toml's, its unknown keys warned about, or the
+/// defaults when this user has no settings folder at all.
+fn settings_for_send() -> Option<ConfigV1> {
+    match config::path() {
+        Err(error) => {
+            complain(&format!("{error}; using the default settings"));
+            Some(ConfigV1::default())
+        }
+        Ok(path) => match config::load(&path) {
+            Err(error) => {
+                complain(&error.to_string());
+                None
+            }
+            Ok(loaded) => {
+                loaded.unknown.iter().for_each(|key| {
+                    complain(&format!("{path}: {key}", path = path.display()));
+                });
+                Some(loaded.config)
+            }
+        },
+    }
+}
+
+fn password(action: &PasswordAction) -> Exit {
+    finished(match action {
+        PasswordAction::Set => command::set(&OsStore, &Terminal),
+        PasswordAction::Clear => command::clear(&OsStore),
+        PasswordAction::Status => command::status(&OsStore),
+    })
+}
+
+fn finished(result: Result<Done, CommandError>) -> Exit {
+    match result {
+        Ok(done) => {
+            say(&done.to_string());
+            Exit::Success
+        }
+        Err(error) => {
+            complain(&error.to_string());
+            Exit::Usage
+        }
+    }
+}
+
+fn settings(action: &ConfigAction) -> Exit {
+    match (config::path(), action) {
+        (Err(error), _) => {
+            complain(&error.to_string());
+            Exit::Usage
+        }
+        (Ok(path), ConfigAction::Path) => {
+            say(&path.display().to_string());
+            Exit::Success
+        }
+        (Ok(path), ConfigAction::Show { format }) => match config::load(&path) {
+            Err(error) => {
+                complain(&error.to_string());
+                Exit::Usage
+            }
+            Ok(loaded) => {
+                loaded.unknown.iter().for_each(|key| {
+                    complain(&format!("{path}: {key}", path = path.display()));
+                });
+                show(&loaded.config, *format)
+            }
+        },
+    }
+}
+
+fn show(settings: &ConfigV1, format: Format) -> Exit {
+    match format {
+        Format::Human => toml::to_string(settings).map_err(|error| error.to_string()),
+        Format::Json => serde_json::to_string(settings).map_err(|error| error.to_string()),
+    }
+    .map_or_else(
+        |error| {
+            complain(&error);
+            Exit::Usage
+        },
+        |text| {
+            say(text.trim_end());
+            Exit::Success
+        },
+    )
+}
+
+/// A line on stdout; a reader that went away isn't an error worth reporting.
+fn say(line: &str) {
+    drop(writeln!(io::stdout().lock(), "{line}"));
+}
+
+fn complain(line: &str) {
+    drop(writeln!(io::stderr().lock(), "calibre-files: {line}"));
 }

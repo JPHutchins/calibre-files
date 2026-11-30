@@ -57,6 +57,10 @@
           // args;
         in
         craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
+      linuxCredentialStore = {
+        nativeBuildInputs = [ pkgs.pkg-config ];
+        buildInputs = [ pkgs.dbus ];
+      };
       native = (crane.mkLib pkgs).overrideToolchain (_: rust);
       mingw = (crane.mkLib pkgsCross).overrideToolchain (_: rust);
       onWindows = {
@@ -70,7 +74,7 @@
         cargoExtraArgs = "--locked --package calibre-files-test-support";
         doCheck = false;
       };
-      default = crate native shipped;
+      default = crate native (shipped // linuxCredentialStore);
       windows = crate mingw (shipped // onWindows);
       test-support = crate native testSupport;
       test-support-windows = crate mingw (testSupport // onWindows);
@@ -86,6 +90,8 @@
           pkgs.cargo-deny
           pkgs.reuse
           pkgs.cargo-fuzz
+          pkgs.pkg-config
+          pkgs.dbus
         ];
         CALIBRE_FILES_DEV_SHELL = "1";
         CALIBRE_FILES_TABLES = "${calibreTables}";
@@ -107,6 +113,7 @@
         oracle = oracle.shell;
         oracle-calibre-files = oracle.shell.overrideAttrs {
           ORACLE_CALIBRE_FILES = "${test-support}";
+          ORACLE_CALIBRE_FILES_CLI = "${default}";
         };
       };
 

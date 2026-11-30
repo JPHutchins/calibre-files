@@ -6,6 +6,7 @@
 //! arrived, byte for byte, and the server ejected it.
 
 use core::net::Ipv4Addr;
+use core::time::Duration;
 use std::net::TcpStream;
 use std::process::ExitCode;
 
@@ -39,7 +40,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let received = async_io::block_on(async {
-        let port = discover(Ipv4Addr::LOCALHOST, &DISCOVERY_PORTS).await?;
+        let port = discovered().await?;
         let link = Async::<TcpStream>::connect((Ipv4Addr::LOCALHOST, port)).await?;
         session(link, &ReaderScript::default()).await
     });
@@ -65,6 +66,39 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// How many times the reader asks for a server, and how long each attempt takes at least, unless
+/// a server answers.
+const DISCOVERY_ATTEMPTS: u32 = 30;
+const EACH_ANSWER_WITHIN: Duration = Duration::from_secs(1);
+
+/// The port a server on loopback announces, asking again until one answers, so a server that is
+/// still starting is found once it listens.
+async fn discovered() -> Result<u16, calibre_files_test_support::ReaderError> {
+    use core::convert::identity;
+    use std::io;
+
+    use async_io::Timer;
+    use futures_lite::{FutureExt, StreamExt, stream};
+
+    core::pin::pin!(stream::iter(0..DISCOVERY_ATTEMPTS).then(|_| async {
+        async {
+            let found = discover(Ipv4Addr::LOCALHOST, &DISCOVERY_PORTS).await.ok();
+            if found.is_none() {
+                Timer::after(EACH_ANSWER_WITHIN).await;
+            }
+            found
+        }
+        .or(async {
+            Timer::after(EACH_ANSWER_WITHIN).await;
+            None
+        })
+        .await
+    }))
+    .find_map(identity)
+    .await
+    .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut).into())
 }
 
 fn summary(received: &Received) -> Summary {

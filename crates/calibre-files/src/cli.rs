@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! The command line, as clap parses it.
+
+use core::num::NonZeroU16;
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::config::Seconds;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "calibre-files",
+    version,
+    about = "Send books to KOReader over calibre's wireless protocol",
+    arg_required_else_help = true
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    #[command(about = "Wait for KOReader's \"Connect to calibre\", then send it these books")]
+    Send(SendArgs),
+    /// The calibre wireless password, kept in the OS credential store.
+    Password {
+        #[command(subcommand)]
+        action: PasswordAction,
+    },
+    /// This user's config.toml.
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+}
+
+#[derive(Debug, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one of clap's on/off flags"
+)]
+pub struct SendArgs {
+    /// Book files, sent in this order; no directories or patterns.
+    #[arg(required = true, value_name = "FILE")]
+    pub files: Vec<PathBuf>,
+    /// Send without asking to confirm the reader.
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+    /// Ask for the wireless password now, for this send only.
+    #[arg(long)]
+    pub password: bool,
+    /// Don't answer discovery: only a reader set to this computer's address connects.
+    #[arg(long)]
+    pub no_discovery: bool,
+    #[arg(long, value_name = "PORT")]
+    pub port: Option<NonZeroU16>,
+    /// How long to wait for a reader to connect.
+    #[arg(long, value_name = "SECONDS")]
+    pub timeout: Option<Seconds>,
+    /// How long to wait for the answer to the confirmation.
+    #[arg(long, value_name = "SECONDS")]
+    pub confirmation_timeout: Option<Seconds>,
+    /// Also print each book's progress.
+    #[arg(long, conflicts_with = "quiet")]
+    pub progress: bool,
+    /// Print only errors and the summary.
+    #[arg(long)]
+    pub quiet: bool,
+    #[arg(long, value_enum, default_value_t)]
+    pub format: Format,
+    /// Start each line on stdout with the time it was printed.
+    #[arg(long)]
+    pub timestamps: bool,
+    #[command(flatten)]
+    pub logging: LogArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct LogArgs {
+    #[arg(
+        long,
+        value_name = "FILTER",
+        help = "Diagnostic log filter, in RUST_LOG's syntax; overrides RUST_LOG"
+    )]
+    pub log: Option<String>,
+    /// Append the diagnostic log to this file instead of stderr.
+    #[arg(long, value_name = "PATH")]
+    pub log_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    #[default]
+    Human,
+    Json,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PasswordAction {
+    /// Ask for the password and store it.
+    Set,
+    /// Remove the stored password.
+    Clear,
+    /// Say whether a password is stored.
+    Status,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigAction {
+    /// Print where config.toml is.
+    Path,
+    /// Print the settings in force.
+    Show {
+        #[arg(long, value_enum, default_value_t)]
+        format: Format,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::{CommandFactory, Parser, error::ErrorKind};
+    use rstest::rstest;
+
+    use super::{Cli, Command, Format};
+
+    #[test]
+    fn the_definition_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn send_takes_its_flags() {
+        let Command::Send(send) = Cli::try_parse_from([
+            "calibre-files",
+            "send",
+            "--yes",
+            "--no-discovery",
+            "--port",
+            "9191",
+            "--timeout",
+            "30",
+            "--confirmation-timeout",
+            "45",
+            "--format",
+            "json",
+            "a.epub",
+            "b.epub",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not a send")
+        };
+        assert!(send.yes && send.no_discovery && !send.password);
+        assert_eq!(send.port.map(u16::from), Some(9191));
+        assert_eq!(send.timeout.map(u64::from), Some(30));
+        assert_eq!(send.confirmation_timeout.map(u64::from), Some(45));
+        assert_eq!(send.format, Format::Json);
+        assert_eq!(send.files.len(), 2);
+    }
+
+    #[rstest]
+    #[case::no_files(&["send"], ErrorKind::MissingRequiredArgument)]
+    #[case::progress_and_quiet(&["send", "--progress", "--quiet", "a.epub"], ErrorKind::ArgumentConflict)]
+    #[case::port_zero(&["send", "--port", "0", "a.epub"], ErrorKind::ValueValidation)]
+    #[case::timeout_zero(&["send", "--timeout", "0", "a.epub"], ErrorKind::ValueValidation)]
+    #[case::timeout_fraction(&["send", "--timeout", "1.5", "a.epub"], ErrorKind::ValueValidation)]
+    #[case::unknown_format(&["send", "--format", "xml", "a.epub"], ErrorKind::InvalidValue)]
+    #[case::unknown_password_action(&["password", "show"], ErrorKind::InvalidSubcommand)]
+    fn a_usage_error_is_refused(#[case] args: &[&str], #[case] kind: ErrorKind) {
+        let error =
+            Cli::try_parse_from(core::iter::once("calibre-files").chain(args.iter().copied()))
+                .unwrap_err();
+        assert_eq!(error.kind(), kind);
+        assert_eq!(error.exit_code(), 2);
+    }
+
+    #[test]
+    fn a_bare_invocation_prints_usage_and_is_a_usage_error() {
+        let error = Cli::try_parse_from(["calibre-files"]).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("Usage: calibre-files <COMMAND>"));
+    }
+
+    #[test]
+    fn version_names_the_program_and_its_version_only() {
+        let error = Cli::try_parse_from(["calibre-files", "--version"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DisplayVersion);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "calibre-files {version}\n",
+                version = env!("CARGO_PKG_VERSION")
+            )
+        );
+    }
+}
