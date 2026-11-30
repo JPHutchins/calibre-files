@@ -6,7 +6,7 @@
 use core::time::Duration;
 
 /// How long after listening starts, with nothing heard from any reader, the hint is printed.
-pub const AFTER: Duration = Duration::from_secs(15);
+pub const AFTER: Duration = Duration::from_secs(30);
 
 /// ```
 /// # use calibre_files::console::hint::firewall;
