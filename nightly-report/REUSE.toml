@@ -16,3 +16,8 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["nightly_report/fixtures/deny_vulnerability.jsonl"]
 SPDX-FileCopyrightText = "RustSec Advisory Database contributors"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["nightly_report/fixtures/deny_dev_edge.jsonl"]
+SPDX-FileCopyrightText = "2026 JP Hutchins"
+SPDX-License-Identifier = "GPL-3.0-or-later"

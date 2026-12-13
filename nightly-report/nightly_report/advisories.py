@@ -38,14 +38,21 @@ class Advisory(Model, frozen=True):
 	expect_deleted: bool = field(name="expect-deleted")
 
 
+class DependencyKind(StrEnum):
+	DEV = "dev"
+	BUILD = "build"
+
+
 class Krate(Model, frozen=True):
 	name: str
 	version: str
+	kind: DependencyKind | None = None
 
 
 class Graph(Model, frozen=True):
 	krate: Krate = field(name="Krate")
 	parents: tuple[Graph, ...] = ()
+	repeat: bool = False
 
 
 class Label(Model, frozen=True):
@@ -59,9 +66,9 @@ class DiagnosticFields(Model, frozen=True):
 	severity: Severity
 	code: str
 	message: str
-	labels: tuple[Label, ...]
-	notes: tuple[str, ...]
 	graphs: tuple[Graph, ...]
+	labels: tuple[Label, ...] = ()
+	notes: tuple[str, ...] = ()
 	advisory: Advisory | None = None
 
 
