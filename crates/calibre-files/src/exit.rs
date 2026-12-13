@@ -5,8 +5,8 @@
 
 use std::process::ExitCode;
 
-use calibre_files_core::{BookOutcome, ReportReason, SessionReport, StartSendError};
-use calibre_files_protocol::Fate;
+use calibre_files_core::{ReportReason, SessionReport, StartSendError};
+use calibre_files_frontend::{Delivered, Ending};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -38,13 +38,16 @@ impl Exit {
         }
     }
 
-    /// How a `send` ended, from the core's answer to `StartSend`.
+    /// How a `send` ended.
     #[must_use]
-    pub fn of_send(outcome: &Result<SessionReport, StartSendError>) -> Self {
-        match outcome {
-            Ok(report) => Self::of_report(report),
-            Err(StartSendError::NoBooks | StartSendError::TooManyBooks { .. }) => Self::Usage,
-            Err(StartSendError::SessionBusy | StartSendError::NotStarted(_)) => Self::Network,
+    pub fn of_ending(ending: &Ending) -> Self {
+        match ending {
+            Ending::Report(report) => Self::of_report(report),
+            Ending::Refused(StartSendError::NoBooks | StartSendError::TooManyBooks { .. })
+            | Ending::Invalid(_) => Self::Usage,
+            Ending::Refused(StartSendError::SessionBusy | StartSendError::NotStarted(_)) => {
+                Self::Network
+            }
         }
     }
 
@@ -69,31 +72,6 @@ impl Exit {
     }
 }
 
-/// How many of a session's books the reader confirmed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivered {
-    Every,
-    Some,
-    None,
-}
-
-impl Delivered {
-    #[must_use]
-    pub fn of(report: &SessionReport) -> Self {
-        let delivered = |book: &&calibre_files_core::BookReport| {
-            book.outcome == BookOutcome::Sent(Fate::Delivered)
-        };
-        match (
-            report.books.iter().filter(delivered).count(),
-            report.books.len(),
-        ) {
-            (0, _) => Self::None,
-            (count, all) if count == all => Self::Every,
-            _ => Self::Some,
-        }
-    }
-}
-
 impl From<Exit> for ExitCode {
     fn from(exit: Exit) -> Self {
         Self::from(exit.code())
@@ -103,13 +81,15 @@ impl From<Exit> for ExitCode {
 #[cfg(test)]
 mod tests {
     use calibre_files_core::{
-        BookFile, BookOutcome, BookReport, IoKind, ReportReason, SessionId, SessionReport,
-        StartFailure, StartSendError,
+        BookFile, BookOutcome, BookReport, InvalidInputs, IoKind, ReportReason, SessionId,
+        SessionReport, StartFailure, StartSendError,
     };
     use calibre_files_protocol::{DeclineReason, DeviceText, Fate, Opcode, PeerText, SessionError};
     use rstest::rstest;
 
-    use super::{Delivered, Exit};
+    use calibre_files_frontend::{Delivered, Ending};
+
+    use super::Exit;
 
     #[rstest]
     #[case(Exit::Success, 0)]
@@ -188,7 +168,10 @@ mod tests {
         #[case] books: &[BookOutcome],
         #[case] exit: Exit,
     ) {
-        assert_eq!(Exit::of_send(&Ok(report(reason, books))), exit);
+        assert_eq!(
+            Exit::of_ending(&Ending::Report(report(reason, books))),
+            exit
+        );
     }
 
     #[rstest]
@@ -200,7 +183,15 @@ mod tests {
     #[case::entropy(StartSendError::NotStarted(StartFailure::Entropy), Exit::Network)]
     #[case::helper(StartSendError::NotStarted(StartFailure::Helper { kind: IoKind::Other }), Exit::Network)]
     fn each_refusal_to_start_maps_to_its_exit(#[case] error: StartSendError, #[case] exit: Exit) {
-        assert_eq!(Exit::of_send(&Err(error)), exit);
+        assert_eq!(Exit::of_ending(&Ending::Refused(error)), exit);
+    }
+
+    #[test]
+    fn books_that_cant_be_sent_are_a_usage_error() {
+        let invalid = InvalidInputs {
+            problems: Box::new([]),
+        };
+        assert_eq!(Exit::of_ending(&Ending::Invalid(invalid)), Exit::Usage);
     }
 
     #[rstest]

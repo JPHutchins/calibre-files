@@ -8,14 +8,14 @@ mod replies;
 mod requests;
 
 use serde::de::{DeserializeOwned, IgnoredAny};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::Frame;
 
 pub use keyed::KeyedSlice;
 pub use metadata::{
-    Authors, BookLength, BookUuid, Series, SeriesIndex, Timestamp, WireMetadata, WireText,
-    WireTextError,
+    Authors, BookLength, BookTooLarge, BookUuid, Series, SeriesIndex, Timestamp, WireMetadata,
+    WireText, WireTextError,
 };
 pub use opcode::Opcode;
 pub use replies::{
@@ -64,7 +64,7 @@ pub enum Answer<T> {
     Error(ErrorReply),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DecodeError {
     /// The body is not a two-element JSON array headed by an opcode number.
     NotAMessage(JsonFault),
@@ -76,14 +76,14 @@ pub enum DecodeError {
 }
 
 /// Where `serde_json` gave up, without its message text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct JsonFault {
     pub category: JsonCategory,
     pub line: usize,
     pub column: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JsonCategory {
     Io,
     Syntax,

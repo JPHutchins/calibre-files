@@ -235,6 +235,7 @@ dependencies = [
  "async-signal",
  "calibre-files-book",
  "calibre-files-core",
+ "calibre-files-frontend",
  "calibre-files-protocol",
  "calibre-files-test-support",
  "clap",
@@ -290,6 +291,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "calibre-files-frontend"
+version = "0.0.0"
+dependencies = [
+ "calibre-files-book",
+ "calibre-files-core",
+ "calibre-files-protocol",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

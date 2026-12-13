@@ -38,18 +38,18 @@ pub struct ValidateInputs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Validated;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvalidInputs {
     pub problems: Box<[InputProblem]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputProblem {
     pub book: BookFile,
     pub kind: ProblemKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProblemKind {
     NotFound,
     NotAFile,
@@ -93,7 +93,7 @@ pub enum Discovery {
     Off,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StartSendError {
     SessionBusy,
     NoBooks,
@@ -105,7 +105,7 @@ pub enum StartSendError {
 }
 
 /// Why a session couldn't start.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StartFailure {
     /// The OS couldn't supply randomness for the password challenge.
     Entropy,
@@ -122,7 +122,7 @@ pub enum StartFailure {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfirmDevice {
     pub session: SessionId,
@@ -142,7 +142,7 @@ pub enum ConfirmError {
 }
 
 /// The first stops gracefully; a second while the first is pending stops at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cancel {
     pub session: SessionId,
@@ -187,7 +187,7 @@ pub enum ExtendError {
     NothingToExtend,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionReport {
     pub session: SessionId,
     pub reason: ReportReason,
@@ -197,20 +197,20 @@ pub struct SessionReport {
     pub attempts: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectedDevice {
     pub from: Ipv4Addr,
     pub identity: DeviceIdentity,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookReport {
     pub book: BookFile,
     pub lpath: Option<Lpath>,
     pub outcome: BookOutcome,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BookOutcome {
     Sent(Fate),
     Unreadable(IoKind),
@@ -220,7 +220,7 @@ pub enum BookOutcome {
     Unnameable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReportReason {
     Completed,
     /// No reader identified itself before the connect deadline.
@@ -238,7 +238,7 @@ pub enum ReportReason {
 }
 
 /// `io::ErrorKind`, which isn't serializable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IoKind {
     NotFound,
     PermissionDenied,

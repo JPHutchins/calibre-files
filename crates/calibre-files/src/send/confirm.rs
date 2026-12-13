@@ -4,45 +4,27 @@
 //! Asking the user whether to send to the reader that connected.
 
 use core::future::Future;
-use core::net::Ipv4Addr;
 use std::io::{self, BufRead};
 use std::thread;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    Yes,
-    No,
-}
+use calibre_files_frontend::Answer;
 
-impl Answer {
-    /// `y` or `yes` in any case; anything else, an empty line or no line at all is No.
-    ///
-    /// ```
-    /// # use calibre_files::send::confirm::Answer;
-    /// assert_eq!(Answer::from_line(Some("y\n")), Answer::Yes);
-    /// assert_eq!(Answer::from_line(Some("  YeS ")), Answer::Yes);
-    /// assert_eq!(Answer::from_line(Some("yep")), Answer::No);
-    /// assert_eq!(Answer::from_line(Some("\n")), Answer::No);
-    /// assert_eq!(Answer::from_line(None), Answer::No);
-    /// ```
-    #[must_use]
-    pub fn from_line(line: Option<&str>) -> Self {
-        line.map(str::trim)
-            .filter(|typed| typed.eq_ignore_ascii_case("y") || typed.eq_ignore_ascii_case("yes"))
-            .map_or(Self::No, |_| Self::Yes)
-    }
-}
-
+/// `y` or `yes` in any case; anything else, an empty line or no line at all is No.
+///
 /// ```
-/// # use calibre_files::send::confirm::question;
-/// assert_eq!(
-///     question(2, "Kobo Libra", "192.168.1.42".parse().unwrap()),
-///     "Send 2 book(s) to \"Kobo Libra\" at 192.168.1.42? [y/N] "
-/// );
+/// # use calibre_files::send::confirm::answer_from;
+/// # use calibre_files_frontend::Answer;
+/// assert_eq!(answer_from(Some("y\n")), Answer::Yes);
+/// assert_eq!(answer_from(Some("  YeS ")), Answer::Yes);
+/// assert_eq!(answer_from(Some("yep")), Answer::No);
+/// assert_eq!(answer_from(Some("\n")), Answer::No);
+/// assert_eq!(answer_from(None), Answer::No);
 /// ```
 #[must_use]
-pub fn question(books: usize, device: &str, from: Ipv4Addr) -> String {
-    format!("Send {books} book(s) to \"{device}\" at {from}? [y/N] ")
+pub fn answer_from(line: Option<&str>) -> Answer {
+    line.map(str::trim)
+        .filter(|typed| typed.eq_ignore_ascii_case("y") || typed.eq_ignore_ascii_case("yes"))
+        .map_or(Answer::No, |_| Answer::Yes)
 }
 
 /// Where the answer comes from: the terminal for the shipped binary, a script in tests.
@@ -63,9 +45,7 @@ impl Asker for Stdin {
                 .name("stdin-prompt".to_owned())
                 .spawn(move || {
                     let line = io::stdin().lock().lines().next().and_then(Result::ok);
-                    sender
-                        .send_blocking(Answer::from_line(line.as_deref()))
-                        .ok();
+                    sender.send_blocking(answer_from(line.as_deref())).ok();
                 }),
         );
         receiver.recv().await.unwrap_or(Answer::No)

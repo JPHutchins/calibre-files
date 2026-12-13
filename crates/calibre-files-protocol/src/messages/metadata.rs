@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// What a `SEND_BOOK` says about its book, besides the lpath and size it already carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,10 +113,19 @@ pub struct Timestamp(Box<str>);
 /// assert_eq!(BookLength::MAX, (1 << 53) - 1);
 /// assert!(BookLength::new(BookLength::MAX).is_some());
 /// assert!(BookLength::new(BookLength::MAX + 1).is_none());
+/// let refused = serde_json::from_str::<BookLength>(&(BookLength::MAX + 1).to_string());
+/// assert!(refused.unwrap_err().to_string().contains("more than a Lua number holds"));
+/// assert_eq!(serde_json::to_string(&BookLength::new(7).unwrap()).unwrap(), "7");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
 pub struct BookLength(u64);
+
+/// A size [`BookLength`] can't hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BookTooLarge {
+    pub bytes: u64,
+}
 
 impl WireText {
     pub const MAX_CHARS: usize = 1024;
@@ -270,5 +279,29 @@ impl BookLength {
     #[must_use]
     pub fn get(self) -> u64 {
         self.0
+    }
+}
+
+impl TryFrom<u64> for BookLength {
+    type Error = BookTooLarge;
+
+    fn try_from(bytes: u64) -> Result<Self, Self::Error> {
+        Self::new(bytes).ok_or(BookTooLarge { bytes })
+    }
+}
+
+impl From<BookLength> for u64 {
+    fn from(length: BookLength) -> Self {
+        length.0
+    }
+}
+
+impl core::fmt::Display for BookTooLarge {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            formatter,
+            "{bytes} bytes is more than a Lua number holds exactly",
+            bytes = self.bytes
+        )
     }
 }
