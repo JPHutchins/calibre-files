@@ -16,11 +16,12 @@ use calibre_files_core::{
     AttemptFailure, BookFile, BookOutcome, DiscoveryStatus, Event, EventKind, InvalidInputs,
     ReportReason, SessionId, SessionReport, StartSendError,
 };
+use calibre_files_frontend::Answer;
 use calibre_files_protocol::{DeviceText, Fate, PeerText};
 
 use crate::cli::Format;
 use crate::exit::Exit;
-use crate::send::confirm::{Answer, question};
+use crate::send::confirm::question;
 use progress::ProgressGate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,7 +415,7 @@ fn printed(line: Result<String, serde_json::Error>) -> Effect {
 /// The stderr lines a report calls for, in every format.
 #[must_use]
 pub fn warnings(report: &SessionReport) -> Vec<String> {
-    use crate::exit::Delivered;
+    use calibre_files_frontend::Delivered;
 
     let stopped_responding = matches!(
         (&report.reason, Delivered::of(report)),
@@ -460,7 +461,7 @@ mod tests {
 
     use super::{Console, Effect, Input, Moment, Settings, Verbosity};
     use crate::cli::Format;
-    use crate::send::confirm::Answer;
+    use calibre_files_frontend::Answer;
 
     const SESSION: SessionId = SessionId(7);
     const READER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 42);

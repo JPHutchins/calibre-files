@@ -13,7 +13,7 @@ use calibre_files_core::{
 use calibre_files_protocol::{BookIndex, DeclineReason, Fate, HandshakeFailure, SessionError};
 
 use super::Verbosity;
-use crate::exit::Delivered;
+use calibre_files_frontend::Delivered;
 
 /// The lines `kind` prints; `percent` is the progress the gate let through, if any.
 #[must_use]

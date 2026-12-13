@@ -5,8 +5,8 @@
 
 use std::process::ExitCode;
 
-use calibre_files_core::{BookOutcome, ReportReason, SessionReport, StartSendError};
-use calibre_files_protocol::Fate;
+use calibre_files_core::{ReportReason, SessionReport, StartSendError};
+use calibre_files_frontend::Delivered;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -69,31 +69,6 @@ impl Exit {
     }
 }
 
-/// How many of a session's books the reader confirmed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivered {
-    Every,
-    Some,
-    None,
-}
-
-impl Delivered {
-    #[must_use]
-    pub fn of(report: &SessionReport) -> Self {
-        let delivered = |book: &&calibre_files_core::BookReport| {
-            book.outcome == BookOutcome::Sent(Fate::Delivered)
-        };
-        match (
-            report.books.iter().filter(delivered).count(),
-            report.books.len(),
-        ) {
-            (0, _) => Self::None,
-            (count, all) if count == all => Self::Every,
-            _ => Self::Some,
-        }
-    }
-}
-
 impl From<Exit> for ExitCode {
     fn from(exit: Exit) -> Self {
         Self::from(exit.code())
@@ -109,7 +84,9 @@ mod tests {
     use calibre_files_protocol::{DeclineReason, DeviceText, Fate, Opcode, PeerText, SessionError};
     use rstest::rstest;
 
-    use super::{Delivered, Exit};
+    use calibre_files_frontend::Delivered;
+
+    use super::Exit;
 
     #[rstest]
     #[case(Exit::Success, 0)]

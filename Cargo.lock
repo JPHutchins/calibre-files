@@ -235,6 +235,7 @@ dependencies = [
  "async-signal",
  "calibre-files-book",
  "calibre-files-core",
+ "calibre-files-frontend",
  "calibre-files-protocol",
  "calibre-files-test-support",
  "clap",

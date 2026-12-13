@@ -219,6 +219,7 @@ mod tests {
     use calibre_files_core::{
         Admission, BookFile, Core, Discovery, Milliseconds, SendOptions, SourcePolicy,
     };
+    use calibre_files_frontend::Answer;
     use calibre_files_test_support::{ReaderScript, Received, session};
 
     use core::time::Duration;
@@ -228,7 +229,7 @@ mod tests {
     use crate::console::hint;
     use crate::console::{Settings, Verbosity};
     use crate::exit::Exit;
-    use crate::send::confirm::{Answer, Asker};
+    use crate::send::confirm::Asker;
 
     /// The user's answer, given at once.
     struct Scripted(Answer);
