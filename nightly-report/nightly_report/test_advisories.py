@@ -6,7 +6,16 @@ from typing import Final
 import msgspec
 import pytest
 
-from nightly_report.advisories import Advised, Diagnostic, Log, Severity, Summary, decoded, diagnostics
+from nightly_report.advisories import (
+	Advised,
+	DependencyKind,
+	Diagnostic,
+	Log,
+	Severity,
+	Summary,
+	decoded,
+	diagnostics,
+)
 from nightly_report.issue import RUN, Clean, Failing, Reported, verdict
 
 FIXTURES: Final = Path(__file__).parent / "fixtures"
@@ -34,6 +43,33 @@ def test_a_vulnerable_dependency_decodes_to_its_advisory() -> None:
 			assert diagnostic.advisory is not None
 			assert (diagnostic.advisory.id, diagnostic.advisory.package) == ("RUSTSEC-2021-0003", "smallvec")
 			assert diagnostic.graphs[0].krate.version == "1.6.0"
+		case other:
+			pytest.fail(f"expected one diagnostic, got {other}")
+
+
+def test_a_dependency_edge_carries_its_kind() -> None:
+	match diagnostics(decoded(captured("deny_dev_edge.jsonl"))):
+		case (diagnostic,):
+			assert diagnostic.code == "yanked"
+			assert diagnostic.graphs[0].parents[0].parents[0].krate.kind is DependencyKind.DEV
+		case other:
+			pytest.fail(f"expected one diagnostic, got {other}")
+
+
+INDEX_CACHE_LOAD_FAILURE_BUILT_FROM_CARGO_DENY_SOURCE: Final = (
+	b'{"fields":{"code":"index-cache-load-failure","graphs":[],"message":"failed to load index cache",'
+	b'"notes":["unable to find cargo home directory: no HOME"],"severity":"error"},"type":"diagnostic"}'
+)
+
+
+def test_a_diagnostic_without_labels_decodes_as_cargo_deny_writes_it() -> None:
+	match diagnostics(decoded(INDEX_CACHE_LOAD_FAILURE_BUILT_FROM_CARGO_DENY_SOURCE)):
+		case (diagnostic,):
+			assert (diagnostic.code, diagnostic.labels, diagnostic.notes) == (
+				"index-cache-load-failure",
+				(),
+				("unable to find cargo home directory: no HOME",),
+			)
 		case other:
 			pytest.fail(f"expected one diagnostic, got {other}")
 
