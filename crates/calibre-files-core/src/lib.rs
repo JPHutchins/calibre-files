@@ -31,6 +31,10 @@ pub use api::{
     SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped, UnknownSession,
     ValidateInputs, Validated,
 };
+pub use calibre_files_protocol::{
+    BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,
+    SessionError,
+};
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use helper::HELPER_THREAD;
 pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};

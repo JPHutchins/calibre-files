@@ -7,7 +7,7 @@ mod handshake;
 mod machine;
 mod phase;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     BookLength, Challenge, DecodeError, DeviceText, Frame, FrameError, Opcode, OutgoingBook,
@@ -46,7 +46,7 @@ pub struct Plan {
 pub struct Books(Box<[OutgoingBook]>);
 
 /// A book's place in the plan, from 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BookIndex(pub u32);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +126,7 @@ pub enum Output {
 }
 
 /// The device, as it describes itself, sanitized for display.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceIdentity {
     pub name: DeviceText,
     pub app_version: DeviceText,
@@ -140,7 +140,7 @@ pub struct BookOutcome {
 }
 
 /// What became of a book; when the session ended early, [`SessionEnd::reason`] says why.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fate {
     Delivered,
     Refused {
@@ -170,20 +170,20 @@ pub enum EndReason {
     Failed(SessionError),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HandshakeFailure {
     PasswordMismatch,
     Refused { message: DeviceText },
     Protocol(SessionError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DeclineReason {
     User,
     Timeout,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionError {
     Frame(FrameError),
     Decode {
@@ -215,7 +215,7 @@ pub enum SessionError {
 }
 
 /// An [`Input`] without its data, to name one that arrived out of order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputKind {
     Confirm,
     ExtendConfirmation,

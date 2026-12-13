@@ -7,18 +7,18 @@ use core::net::Ipv4Addr;
 
 use calibre_files_book::Text;
 use calibre_files_protocol::{BookIndex, BookLength, DeviceIdentity, HandshakeFailure, Lpath};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::api::{BookOutcome, Milliseconds, SessionId, SessionReport};
 use crate::observe::Coalesce;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
     pub session: SessionId,
     pub kind: EventKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventKind {
     Listening {
         port: u16,
@@ -62,7 +62,7 @@ pub enum EventKind {
 }
 
 /// Why a connection ended before its reader identified itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttemptFailure {
     /// The reader's only frame was its own parting `NOOP`: a reconnect on its way out.
     ReaderLeft,
@@ -70,7 +70,7 @@ pub enum AttemptFailure {
 }
 
 /// An address this computer can be reached at, for a reader set to a fixed address.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Address {
     pub address: Ipv4Addr,
     pub interface: Text,
@@ -78,7 +78,7 @@ pub struct Address {
     pub primary: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DiscoveryStatus {
     Answering {
         port: u16,
@@ -121,5 +121,35 @@ mod tests {
     fn only_the_same_books_progress_supersedes() {
         assert!(progress(0, 50).supersedes(&progress(0, 10)));
         assert!(!progress(1, 0).supersedes(&progress(0, 100)));
+    }
+
+    #[test]
+    fn an_event_reads_back_as_it_was_written() {
+        let written = serde_json::to_string(&progress(2, 40)).unwrap_or_default();
+        assert_eq!(
+            written,
+            "{\"session\":1,\"kind\":{\"Progress\":{\"index\":2,\"sent\":40,\"length\":100}}}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Event>(&written).ok(),
+            Some(progress(2, 40))
+        );
+    }
+
+    #[test]
+    fn a_read_event_keeps_the_invariants_of_what_it_carries() {
+        let device = serde_json::from_str::<Event>(
+            "{\"session\":1,\"kind\":{\"DeviceConnected\":{\"from\":\"10.0.0.2\",\"identity\":\
+             {\"name\":\"\\u001b]0;evil\\u0007Kobo\",\"app_version\":\"v1\",\"device_version\":\"v1\"}}}}",
+        );
+        assert!(matches!(
+            device.map(|event| event.kind),
+            Ok(EventKind::DeviceConnected { identity, .. }) if identity.name.as_str() == "Kobo"
+        ));
+        let oversized = format!(
+            "{{\"session\":1,\"kind\":{{\"Progress\":{{\"index\":0,\"sent\":0,\"length\":{length}}}}}}}",
+            length = BookLength::MAX.saturating_add(1)
+        );
+        assert!(serde_json::from_str::<Event>(&oversized).is_err());
     }
 }

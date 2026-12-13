@@ -39,8 +39,12 @@ pub struct PeerText(Box<str>);
 /// assert_eq!(shown("ok\u{1b}Pq#0;2;0;0;0\u{1b}\\ \u{9f}app\u{9c}"), "ok ");
 /// assert_eq!(shown(&format!("\u{1b}]{}tail", "a".repeat(DeviceText::MAX_SEQUENCE_CHARS))), "tail");
 /// assert_eq!(shown(&"x".repeat(DeviceText::MAX_CHARS + 1)).chars().count(), DeviceText::MAX_CHARS);
+/// let deserialized: DeviceText = serde_json::from_str("\"\\u001b[31mred\\u202e\\n!\"").unwrap();
+/// assert_eq!(deserialized.as_str(), "red !");
+/// assert_eq!(DeviceText::default().as_str(), "");
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "PeerText")]
 pub struct DeviceText(Box<str>);
 
 /// Where the sanitizer is within a terminal escape sequence, with how far into its body.
@@ -156,6 +160,12 @@ impl From<&PeerText> for DeviceText {
                 .take(Self::MAX_CHARS)
                 .collect(),
         )
+    }
+}
+
+impl From<PeerText> for DeviceText {
+    fn from(raw: PeerText) -> Self {
+        Self::from(&raw)
     }
 }
 
