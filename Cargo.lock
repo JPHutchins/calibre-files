@@ -293,6 +293,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "calibre-files-frontend"
+version = "0.0.0"
+dependencies = [
+ "calibre-files-book",
+ "calibre-files-core",
+ "calibre-files-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "calibre-files-naming"
 version = "0.0.0"
 dependencies = [
