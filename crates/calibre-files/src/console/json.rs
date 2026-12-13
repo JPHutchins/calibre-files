@@ -3,9 +3,13 @@
 
 //! `--format json`: one JSON object per line, each the core's own typed event, then a summary.
 
-use calibre_files_core::{Event, InvalidInputs, SessionReport, StartSendError};
+use calibre_files_core::{
+    AttemptFailure, BookOutcome, Event, EventKind, Fate, InvalidInputs, SessionReport,
+    StartSendError,
+};
 use serde::Serialize;
 
+use super::Weight;
 use crate::exit::Exit;
 
 /// How the run ended, as the summary carries it.
@@ -15,6 +19,16 @@ pub enum Ending<'a> {
     Report(&'a SessionReport),
     Error(&'a StartSendError),
     Invalid(&'a InvalidInputs),
+}
+
+impl<'a> From<&'a calibre_files_frontend::Ending> for Ending<'a> {
+    fn from(ending: &'a calibre_files_frontend::Ending) -> Self {
+        match ending {
+            calibre_files_frontend::Ending::Report(report) => Self::Report(report),
+            calibre_files_frontend::Ending::Refused(error) => Self::Error(error),
+            calibre_files_frontend::Ending::Invalid(inputs) => Self::Invalid(inputs),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -64,4 +78,39 @@ pub fn summary(
 
 fn line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
     serde_json::to_string(value)
+}
+
+/// How much an event matters, which decides whether its line is shown.
+#[must_use]
+pub fn weight(kind: &EventKind) -> Weight {
+    match kind {
+        EventKind::Listening { .. }
+        | EventKind::DeviceDiscovered { .. }
+        | EventKind::DeviceConnected { .. }
+        | EventKind::ConfirmationRequested { .. }
+        | EventKind::BookStarted { .. }
+        | EventKind::AttemptEnded {
+            reason: AttemptFailure::ReaderLeft,
+            ..
+        }
+        | EventKind::BookFinished {
+            outcome: BookOutcome::Sent(Fate::Delivered | Fate::NotSent),
+            ..
+        } => Weight::Milestone,
+        EventKind::Progress {
+            index,
+            sent,
+            length,
+        } => Weight::Progress {
+            book: *index,
+            sent: *sent,
+            length: length.get(),
+        },
+        EventKind::AttemptEnded {
+            reason: AttemptFailure::Handshake(_),
+            ..
+        }
+        | EventKind::BookFinished { .. }
+        | EventKind::SessionEnded { .. } => Weight::Error,
+    }
 }

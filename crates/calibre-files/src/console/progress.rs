@@ -7,7 +7,8 @@
 use core::time::Duration;
 use std::time::Instant;
 
-use calibre_files_protocol::BookIndex;
+use calibre_files_core::BookIndex;
+use calibre_files_frontend::tenths;
 
 pub const SPACING: Duration = Duration::from_secs(2);
 
@@ -25,21 +26,10 @@ struct Shown {
 }
 
 impl ProgressGate {
-    /// The gate after `sent` of `length` bytes of `book` at `now`, and the percentage to print,
-    /// when a line is due.
+    /// The gate after `sent` of `length` bytes of `book` at `now`, and whether a line is due.
     #[must_use]
-    pub fn admit(
-        self,
-        book: BookIndex,
-        sent: u64,
-        length: u64,
-        now: Instant,
-    ) -> (Self, Option<u64>) {
-        let tenths = sent
-            .saturating_mul(10)
-            .checked_div(length)
-            .unwrap_or(10)
-            .min(10);
+    pub fn admit(self, book: BookIndex, sent: u64, length: u64, now: Instant) -> (Self, bool) {
+        let tenths = tenths(sent, length);
         let due = match self.last {
             None => tenths > 0,
             Some(last) => {
@@ -57,10 +47,10 @@ impl ProgressGate {
                         at: now,
                     }),
                 },
-                Some(tenths.saturating_mul(10)),
+                true,
             )
         } else {
-            (self, None)
+            (self, false)
         }
     }
 }
@@ -70,7 +60,8 @@ mod tests {
     use core::time::Duration;
     use std::time::Instant;
 
-    use calibre_files_protocol::BookIndex;
+    use calibre_files_core::BookIndex;
+    use calibre_files_frontend::tenths;
 
     use super::{ProgressGate, SPACING};
 
@@ -83,14 +74,14 @@ mod tests {
         reports
             .iter()
             .scan(ProgressGate::default(), |gate, &(book, sent, seconds)| {
-                let (next, percent) = gate.admit(
+                let (next, due) = gate.admit(
                     book,
                     sent,
                     1000,
                     start.checked_add(Duration::from_secs(seconds)).unwrap(),
                 );
                 *gate = next;
-                Some(percent.map(|percent| (book, percent)))
+                Some(due.then(|| (book, tenths(sent, 1000).saturating_mul(10))))
             })
             .flatten()
             .collect()
@@ -133,7 +124,7 @@ mod tests {
 
     #[test]
     fn an_empty_book_is_complete() {
-        let (_, percent) = ProgressGate::default().admit(FIRST, 0, 0, Instant::now());
-        assert_eq!(percent, Some(100));
+        let (_, due) = ProgressGate::default().admit(FIRST, 0, 0, Instant::now());
+        assert!(due);
     }
 }

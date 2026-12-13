@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction, SendArgs};
 use calibre_files::config::{self, ConfigV1};
+use calibre_files::console::sink::Std;
 use calibre_files::exit::Exit;
 use calibre_files::logging::{self, FilterSource};
 use calibre_files::password::OsStore;
@@ -49,7 +50,7 @@ fn send(args: &SendArgs) -> Exit {
             complain(&refusal.to_string());
             Exit::Usage
         }
-        Ok(plan) => send::run::run(plan, &send::confirm::Stdin, &send::run::Std),
+        Ok(plan) => send::run::run(plan, &send::confirm::Stdin, &Std),
     }
 }
 

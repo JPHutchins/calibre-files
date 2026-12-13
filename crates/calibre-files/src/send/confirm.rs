@@ -4,7 +4,6 @@
 //! Asking the user whether to send to the reader that connected.
 
 use core::future::Future;
-use core::net::Ipv4Addr;
 use std::io::{self, BufRead};
 use std::thread;
 
@@ -26,18 +25,6 @@ pub fn answer_from(line: Option<&str>) -> Answer {
     line.map(str::trim)
         .filter(|typed| typed.eq_ignore_ascii_case("y") || typed.eq_ignore_ascii_case("yes"))
         .map_or(Answer::No, |_| Answer::Yes)
-}
-
-/// ```
-/// # use calibre_files::send::confirm::question;
-/// assert_eq!(
-///     question(2, "Kobo Libra", "192.168.1.42".parse().unwrap()),
-///     "Send 2 book(s) to \"Kobo Libra\" at 192.168.1.42? [y/N] "
-/// );
-/// ```
-#[must_use]
-pub fn question(books: usize, device: &str, from: Ipv4Addr) -> String {
-    format!("Send {books} book(s) to \"{device}\" at {from}? [y/N] ")
 }
 
 /// Where the answer comes from: the terminal for the shipped binary, a script in tests.

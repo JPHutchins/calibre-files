@@ -1,114 +1,167 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A planned send on the core: one thread runs the executor, and everything the session needs
-//! to hear (events, Ctrl+C, the answer, the hint's timer) arrives on one channel to the console.
+//! A planned send on the core, shown by any frontend: one thread runs the executor, and
+//! everything the session needs to hear (events, Ctrl+C, the answer, a timer) arrives on one
+//! channel to the model.
 
+use core::fmt::Display;
 use core::time::Duration;
-use std::io::{self, Write};
 
 use async_channel::Sender;
 use async_executor::LocalExecutor;
 use async_signal::{Signal, Signals};
 use calibre_files_core::{
-    Cancel, ConfirmDevice, Core, Event, Hooks, Observer, SessionReport, StartSend, StartSendError,
-    ValidateInputs,
+    BookFile, Core, Event, Hooks, Observer, SendOptions, StartSend, ValidateInputs, Validated,
+};
+use calibre_files_frontend::{
+    Action, CoreRequest, Ending, Frontend, Input, Model, Output, Timer, Unstarted,
 };
 use futures_lite::{Stream, StreamExt, future, stream};
 
 use super::Plan;
 use super::confirm::Asker;
-use crate::console::{self, Console, Effect, Input, Moment, hint};
+use crate::console::Console;
+use crate::console::sink::Sink;
 use crate::exit::Exit;
 
-/// Where the console's lines go.
-pub trait Sink {
-    fn out(&self, line: &str);
-    fn err(&self, line: &str);
-    /// The question, left open on its line for the answer.
-    fn ask(&self, question: &str);
-}
-
-/// This process's stdout and stderr. A closed stdout isn't worth failing the send over. The
-/// question goes to stderr, beside the warnings, so it reaches the terminal when stdout doesn't.
-pub struct Std;
-
-impl Sink for Std {
-    fn out(&self, line: &str) {
-        drop(writeln!(io::stdout().lock(), "{line}"));
-    }
-
-    fn err(&self, line: &str) {
-        drop(writeln!(io::stderr().lock(), "calibre-files: {line}"));
-    }
-
-    fn ask(&self, question: &str) {
-        let mut stderr = io::stderr().lock();
-        drop(write!(stderr, "{question}").and_then(|()| stderr.flush()));
-    }
-}
-
-/// Validate the books, then send them, on a fresh core; the exit status says how it ended.
+/// Validate the books, then send them, on a fresh core and the console; the exit status says how
+/// it ended.
 pub fn run(plan: Plan, asker: &impl Asker, sink: &impl Sink) -> Exit {
-    run_with(&Core::new(), plan, asker, sink, hint::AFTER)
+    let Plan {
+        books,
+        options,
+        settings,
+    } = plan;
+    let Ok(exit) = run_with(
+        &Core::new(),
+        books,
+        options,
+        asker,
+        &mut Console::new(settings, sink),
+        after(Timer::FirewallHint),
+    );
+    exit
 }
 
-/// [`run`] on a core with hooks, and the firewall hint after `hint_after`, as tests drive it.
-pub fn run_with<H: Hooks>(
+/// [`run`] on a core with hooks and any frontend, with the firewall hint after `hint_after`, as
+/// tests drive it.
+///
+/// # Errors
+///
+/// The frontend's, which ends the run: from `setup`, before anything listens; from `present`,
+/// after a best-effort `teardown`, the session left to the core's drop.
+pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     core: &Core<H>,
-    plan: Plan,
+    books: Box<[BookFile]>,
+    options: SendOptions,
     asker: &impl Asker,
-    sink: &impl Sink,
+    frontend: &mut F,
     hint_after: Duration,
-) -> Exit {
+) -> Result<Exit, F::Error> {
+    frontend.setup().inspect_err(
+        |error| tracing::error!(%error, "the frontend couldn't start; nothing listens"),
+    )?;
     let interrupts = Signals::new([Signal::Int])
         .inspect_err(|error| tracing::warn!(%error, "Ctrl+C can't be caught; it will end the process at once"))
         .ok();
     let observer = core.observe();
     let executor = LocalExecutor::new();
-    async_io::block_on(executor.run(async {
-        let validated = core
-            .request(ValidateInputs {
-                books: plan.books.clone(),
-            })
-            .await;
-        if let Err(invalid) = validated {
-            for effect in console::invalid(plan.settings, &invalid, &Moment::now()) {
-                print(&effect, sink);
-            }
-            Exit::Usage
-        } else {
-            let session = Session {
-                executor: &executor,
-                core,
-                asker,
-                sink,
-                hint_after,
-            };
-            Exit::of_send(&session.send(plan, &observer, interrupts.as_ref()).await)
-        }
-    }))
+    let ended = async_io::block_on(executor.run(async {
+        let session = Session {
+            executor: &executor,
+            core,
+            asker,
+            hint_after,
+        };
+        session
+            .send(books, options, &observer, interrupts.as_ref(), frontend)
+            .await
+    }));
+    let torn_down = frontend
+        .teardown()
+        .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down"));
+    let ending = ended?;
+    torn_down.map(|()| Exit::of_ending(&ending))
 }
 
-/// How the session ended, which ends the console's fold.
-type Finished = Result<SessionReport, StartSendError>;
+fn after(timer: Timer) -> Duration {
+    Duration::from_millis(timer.after().0)
+}
 
-struct Session<'a, 'executor, H, A, S> {
+/// What stops the fold: the session's end, or a frontend that can't go on.
+enum Halt<E> {
+    Ended(Box<Ending>),
+    Failed(E),
+}
+
+struct Session<'a, 'executor, H, A> {
     executor: &'a LocalExecutor<'executor>,
     core: &'executor Core<H>,
     asker: &'executor A,
-    sink: &'a S,
     hint_after: Duration,
 }
 
-impl<'executor, H: Hooks, A: Asker, S: Sink> Session<'_, 'executor, H, A, S> {
-    async fn send(
+impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
+    async fn send<F: Frontend<Error: Display>>(
         &self,
-        plan: Plan,
+        books: Box<[BookFile]>,
+        options: SendOptions,
         observer: &'executor Observer<Event>,
         interrupts: Option<&'executor Signals>,
-    ) -> Result<SessionReport, StartSendError> {
+        frontend: &mut F,
+    ) -> Result<Ending, F::Error> {
         let (inputs, received) = async_channel::unbounded::<Input>();
+        match self
+            .core
+            .request(ValidateInputs {
+                books: books.clone(),
+            })
+            .await
+        {
+            Err(invalid) => drop(inputs.try_send(Input::Unstarted(Unstarted::Invalid(invalid)))),
+            Ok(Validated) => self.start(books.clone(), options, observer, interrupts, &inputs),
+        }
+        match core::pin::pin!(received.map(Ok))
+            .try_fold(Model::new(books), |model, input| {
+                let (model, outputs) = model.step(input);
+                frontend.present(&outputs, model.view()).map_err(|error| {
+                    tracing::error!(%error, "the frontend failed; the session ends with it");
+                    Halt::Failed(error)
+                })?;
+                for output in &outputs {
+                    self.perform(output, &inputs);
+                }
+                outputs
+                    .into_iter()
+                    .find_map(|output| match output {
+                        Output::Ended(ending) => Some(ending),
+                        Output::Observed(_)
+                        | Output::Notice(_)
+                        | Output::Ask(_)
+                        | Output::Request(_)
+                        | Output::Start(_) => None,
+                    })
+                    .map_or(Ok(model), |ending| Err(Halt::Ended(Box::new(ending))))
+            })
+            .await
+        {
+            Err(Halt::Ended(ending)) => Ok(*ending),
+            Err(Halt::Failed(error)) => Err(error),
+            Ok(_) => future::pending().await,
+        }
+    }
+
+    /// Pass on the core's events and Ctrl+C, and start the session; a refusal to start arrives
+    /// as an input too.
+    fn start(
+        &self,
+        books: Box<[BookFile]>,
+        options: SendOptions,
+        observer: &'executor Observer<Event>,
+        interrupts: Option<&'executor Signals>,
+        inputs: &Sender<Input>,
+    ) {
         self.forward(
             stream::unfold(observer, |observer| async move {
                 observer
@@ -116,38 +169,24 @@ impl<'executor, H: Hooks, A: Asker, S: Sink> Session<'_, 'executor, H, A, S> {
                     .await
                     .map(|event| (Input::Event(event), observer))
             }),
-            &inputs,
+            inputs,
         );
         if let Some(signals) = interrupts {
-            self.forward(signals.map(|_| Input::Interrupt), &inputs);
+            self.forward(signals.map(|_| Input::Action(Action::Stop)), inputs);
         }
         let core = self.core;
-        let start = StartSend {
-            books: plan.books.clone(),
-            options: plan.options,
-        };
         let refusals = inputs.clone();
         self.executor
             .spawn(async move {
-                if let Err(error) = core.request(start).await {
-                    drop(refusals.send(Input::NotStarted(error)).await);
+                if let Err(error) = core.request(StartSend { books, options }).await {
+                    drop(
+                        refusals
+                            .send(Input::Unstarted(Unstarted::Refused(error)))
+                            .await,
+                    );
                 }
             })
             .detach();
-        let console = Console::new(plan.settings, plan.books);
-        match core::pin::pin!(received.map(Ok))
-            .try_fold(console, |console, input| {
-                let (console, effects) = console.step(input, &Moment::now());
-                effects
-                    .into_iter()
-                    .try_for_each(|effect| self.perform(effect, &inputs))
-                    .map(|()| console)
-            })
-            .await
-        {
-            Err(finished) => *finished,
-            Ok(_) => future::pending().await,
-        }
     }
 
     /// Spawn a task that passes on everything `stream` yields.
@@ -160,51 +199,35 @@ impl<'executor, H: Hooks, A: Asker, S: Sink> Session<'_, 'executor, H, A, S> {
             .detach();
     }
 
-    /// Carry out one effect; the finish ends the session with its result.
-    fn perform(&self, effect: Effect, inputs: &Sender<Input>) -> Result<(), Box<Finished>> {
-        match effect {
-            Effect::Finish(result) => return Err(Box::new(result)),
-            Effect::Out(_) | Effect::Err(_) => print(&effect, self.sink),
-            Effect::Ask(question) => {
-                self.sink.ask(&question);
+    /// Carry out what `output` asks of the host; what it tells is the frontend's.
+    fn perform(&self, output: &Output, inputs: &Sender<Input>) {
+        match output {
+            Output::Request(CoreRequest::Confirm(confirm)) => drop(self.core.request(*confirm)),
+            Output::Request(CoreRequest::Cancel(cancel) | CoreRequest::Abort(cancel)) => {
+                drop(self.core.request(*cancel));
+            }
+            Output::Start(timer @ Timer::FirewallHint) => {
+                let due = inputs.clone();
+                let (timer, after) = (*timer, self.hint_after);
+                self.executor
+                    .spawn(async move {
+                        async_io::Timer::after(after).await;
+                        drop(due.send(Input::Due(timer)).await);
+                    })
+                    .detach();
+            }
+            Output::Ask(_) => {
                 let asker = self.asker;
                 let answers = inputs.clone();
                 self.executor
                     .spawn(async move {
-                        drop(answers.send(Input::Answered(asker.answer().await)).await);
+                        let answer = asker.answer().await;
+                        drop(answers.send(Input::Action(Action::Answer(answer))).await);
                     })
                     .detach();
             }
-            Effect::StartHintTimer => {
-                use async_io::Timer;
-
-                let due = inputs.clone();
-                let after = self.hint_after;
-                self.executor
-                    .spawn(async move {
-                        Timer::after(after).await;
-                        drop(due.send(Input::HintDue).await);
-                    })
-                    .detach();
-            }
-            Effect::Cancel(session) => drop(self.core.request(Cancel { session })),
-            Effect::Confirm { session, accept } => {
-                drop(self.core.request(ConfirmDevice { session, accept }));
-            }
+            Output::Observed(_) | Output::Notice(_) | Output::Ended(_) => {}
         }
-        Ok(())
-    }
-}
-
-fn print(effect: &Effect, sink: &impl Sink) {
-    match effect {
-        Effect::Out(line) => sink.out(line),
-        Effect::Err(line) => sink.err(line),
-        Effect::Ask(_)
-        | Effect::StartHintTimer
-        | Effect::Cancel(_)
-        | Effect::Confirm { .. }
-        | Effect::Finish(_) => {}
     }
 }
 
@@ -217,17 +240,17 @@ mod tests {
 
     use async_io::Async;
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, Milliseconds, SendOptions, SourcePolicy,
+        Admission, BookFile, Core, Discovery, EventKind, Milliseconds, SendOptions, SourcePolicy,
     };
-    use calibre_files_frontend::Answer;
+    use calibre_files_frontend::{Answer, Frontend, Output, Timer, View};
     use calibre_files_test_support::{ReaderScript, Received, session};
 
     use core::time::Duration;
 
-    use super::{Plan, Sink, run_with};
+    use super::{Plan, after, run_with};
     use crate::cli::Format;
-    use crate::console::hint;
-    use crate::console::{Settings, Verbosity};
+    use crate::console::sink::Sink;
+    use crate::console::{Console, Settings, Verbosity};
     use crate::exit::Exit;
     use crate::send::confirm::Asker;
 
@@ -238,6 +261,24 @@ mod tests {
         fn answer(&self) -> impl Future<Output = Answer> {
             core::future::ready(self.0)
         }
+    }
+
+    /// The send of `plan` on a fresh core, with `answer` to any question, printed to `sink`.
+    fn sent(plan: Plan, answer: Answer, sink: &Recording, hint_after: Duration) -> Exit {
+        let Plan {
+            books,
+            options,
+            settings,
+        } = plan;
+        let Ok(exit) = run_with(
+            &Core::new(),
+            books,
+            options,
+            &Scripted(answer),
+            &mut Console::new(settings, sink),
+            hint_after,
+        );
+        exit
     }
 
     /// Every line, in order, with the port passed on as soon as it is printed.
@@ -287,8 +328,7 @@ mod tests {
             lines: RefCell::default(),
             port,
         };
-        let exit = run_with(
-            &Core::new(),
+        let exit = sent(
             Plan {
                 books: Box::new([BookFile(book.to_str().unwrap().into())]),
                 options: SendOptions {
@@ -306,9 +346,9 @@ mod tests {
                     timestamps: false,
                 },
             },
-            &Scripted(answer),
+            answer,
             &sink,
-            hint::AFTER,
+            after(Timer::FirewallHint),
         );
         let lines = sink.lines.into_inner();
         (exit, lines, reader.join().unwrap())
@@ -362,8 +402,7 @@ mod tests {
             lines: RefCell::default(),
             port: unused,
         };
-        let exit = run_with(
-            &Core::new(),
+        let exit = sent(
             Plan {
                 books: Box::new([BookFile(book.to_str().unwrap().into())]),
                 options: SendOptions {
@@ -379,9 +418,9 @@ mod tests {
                     timestamps: false,
                 },
             },
-            &Scripted(Answer::No),
+            Answer::No,
             &sink,
-            hint::AFTER,
+            after(Timer::FirewallHint),
         );
         assert_eq!(exit.code(), 6);
         assert_eq!(
@@ -403,8 +442,7 @@ mod tests {
             lines: RefCell::default(),
             port: unused,
         };
-        let exit = run_with(
-            &Core::new(),
+        let exit = sent(
             Plan {
                 books: Box::new([BookFile(book.to_str().unwrap().into())]),
                 options: SendOptions {
@@ -420,7 +458,7 @@ mod tests {
                     timestamps: false,
                 },
             },
-            &Scripted(Answer::No),
+            Answer::No,
             &sink,
             hint_after,
         );
@@ -440,5 +478,123 @@ mod tests {
         let (exit, after) = unheard(Duration::from_millis(200));
         assert_eq!(exit, Exit::NoDevice);
         assert!(hinted(&after), "{after:?}");
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Stage {
+        Setup,
+        Present,
+        Teardown,
+    }
+
+    impl core::fmt::Display for Stage {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            core::fmt::Debug::fmt(self, formatter)
+        }
+    }
+
+    /// Fails at each of `failing`, and records every stage it was asked for.
+    struct Failing {
+        failing: &'static [Stage],
+        asked: Vec<Stage>,
+    }
+
+    impl Failing {
+        fn at(&mut self, stage: Stage) -> Result<(), Stage> {
+            self.asked.push(stage);
+            if self.failing.contains(&stage) {
+                Err(stage)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl Frontend for Failing {
+        type Error = Stage;
+
+        fn setup(&mut self) -> Result<(), Stage> {
+            self.at(Stage::Setup)
+        }
+
+        fn present(&mut self, _: &[Output], _: &View) -> Result<(), Stage> {
+            self.at(Stage::Present)
+        }
+
+        fn teardown(&mut self) -> Result<(), Stage> {
+            self.at(Stage::Teardown)
+        }
+    }
+
+    /// A send of one book to nobody, through a frontend failing at `failing`: what it returned,
+    /// the stages the frontend was asked for, and every event the core emitted.
+    fn failed(failing: &'static [Stage]) -> (Result<Exit, Stage>, Vec<Stage>, Vec<EventKind>) {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Hobbit - Tolkien.txt");
+        std::fs::write(&book, b"A small book.\n").unwrap();
+        let core = Core::new();
+        let observer = core.observe();
+        let mut frontend = Failing {
+            failing,
+            asked: Vec::new(),
+        };
+        let returned = run_with(
+            &core,
+            Box::new([BookFile(book.to_str().unwrap().into())]),
+            SendOptions {
+                port: 0,
+                connect_timeout: Milliseconds(10_000),
+                admission: Admission::Open,
+                sources: SourcePolicy::default(),
+                discovery: Discovery::Off,
+            },
+            &Scripted(Answer::No),
+            &mut frontend,
+            after(Timer::FirewallHint),
+        );
+        drop(core);
+        let events = core::iter::from_fn(|| async_io::block_on(observer.next()))
+            .map(|event| event.kind)
+            .collect();
+        (returned, frontend.asked, events)
+    }
+
+    /// No event at all means the session never started, so no port was bound.
+    #[test]
+    fn a_frontend_that_cant_start_ends_the_run_before_anything_listens() {
+        assert_eq!(
+            failed(&[Stage::Setup]),
+            (Err(Stage::Setup), vec![Stage::Setup], vec![])
+        );
+    }
+
+    fn listened(events: &[EventKind]) -> bool {
+        matches!(events.first(), Some(EventKind::Listening { .. }))
+    }
+
+    #[test]
+    fn a_frontend_that_fails_to_present_is_torn_down_and_its_error_returned() {
+        let (returned, asked, events) = failed(&[Stage::Present]);
+        assert_eq!(
+            (returned, asked, listened(&events)),
+            (
+                Err(Stage::Present),
+                vec![Stage::Setup, Stage::Present, Stage::Teardown],
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn when_teardown_fails_too_the_present_error_is_the_one_returned() {
+        let (returned, asked, events) = failed(&[Stage::Present, Stage::Teardown]);
+        assert_eq!(
+            (returned, asked, listened(&events)),
+            (
+                Err(Stage::Present),
+                vec![Stage::Setup, Stage::Present, Stage::Teardown],
+                true
+            )
+        );
     }
 }

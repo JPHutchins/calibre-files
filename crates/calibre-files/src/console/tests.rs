@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+use core::net::Ipv4Addr;
+use core::time::Duration;
+
+use calibre_files_book::Text;
+use calibre_files_core::{
+    Address, AttemptFailure, BookFile, BookOutcome, BookReport, DiscoveryStatus, Event, EventKind,
+    Milliseconds, ReportReason, SessionId, SessionReport, StartFailure, StartSendError,
+};
+use calibre_files_protocol::{
+    BookIndex, BookLength, DeviceIdentity, DeviceText, Fate, HandshakeFailure, Opcode, PeerText,
+    SessionError,
+};
+
+use calibre_files_frontend::{Action, Answer, Input, Model, Timer, Unstarted};
+
+use super::{Line, Moment, Renderer, Settings, Verbosity};
+use crate::cli::Format;
+
+const SESSION: SessionId = SessionId(7);
+const READER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 42);
+
+fn settings(format: Format, verbosity: Verbosity) -> Settings {
+    Settings {
+        format,
+        verbosity,
+        timestamps: false,
+    }
+}
+
+fn text(raw: &str) -> DeviceText {
+    DeviceText::from(&PeerText::from(raw))
+}
+
+fn event(kind: EventKind) -> Input {
+    Input::Event(Event {
+        session: SESSION,
+        kind,
+    })
+}
+
+fn listening(discovery: DiscoveryStatus) -> Input {
+    event(EventKind::Listening {
+        port: 9090,
+        addresses: Box::new([
+            Address {
+                address: Ipv4Addr::new(172, 20, 0, 1),
+                interface: Text::from("eth0".to_owned()),
+                primary: false,
+            },
+            Address {
+                address: Ipv4Addr::new(192, 168, 1, 20),
+                interface: Text::from("wlan0".to_owned()),
+                primary: true,
+            },
+        ]),
+        discovery,
+    })
+}
+
+fn connected() -> Input {
+    event(EventKind::DeviceConnected {
+        from: READER,
+        identity: DeviceIdentity {
+            name: text("Kobo Libra"),
+            app_version: text("v2026.07.1"),
+            device_version: text("v2026.07.1"),
+        },
+    })
+}
+
+fn progress(book: u32, sent: u64) -> Input {
+    event(EventKind::Progress {
+        index: BookIndex(book),
+        sent,
+        length: BookLength::new(1000).unwrap(),
+    })
+}
+
+fn ended(reason: ReportReason, outcomes: [BookOutcome; 2]) -> (Input, SessionReport) {
+    let report = SessionReport {
+        session: SESSION,
+        reason,
+        device: None,
+        books: outcomes
+            .into_iter()
+            .map(|outcome| BookReport {
+                book: BookFile("/books/Hobbit - Tolkien.epub".into()),
+                lpath: None,
+                outcome,
+            })
+            .collect(),
+        attempts: 0,
+    };
+    (
+        event(EventKind::SessionEnded {
+            report: report.clone(),
+        }),
+        report,
+    )
+}
+
+/// Feeds `inputs` one second apart through the model and the renderer, and collects every line.
+fn run(settings: Settings, inputs: impl IntoIterator<Item = Input>) -> Vec<Line> {
+    let start = Moment::now();
+    let books = Box::new([
+        BookFile("/books/Hobbit - Tolkien.epub".into()),
+        BookFile("/books/Dune - Herbert.epub".into()),
+    ]);
+    inputs
+        .into_iter()
+        .zip(0_u64..)
+        .fold(
+            (Model::new(books), Renderer::new(settings), Vec::new()),
+            |(model, renderer, lines), (input, second)| {
+                let at = Moment {
+                    instant: start
+                        .instant
+                        .checked_add(Duration::from_secs(second))
+                        .unwrap(),
+                    stamp: start.stamp.clone(),
+                };
+                let (model, outputs) = model.step(input);
+                let (renderer, more) = renderer.render(&outputs, &at);
+                (model, renderer, lines.into_iter().chain(more).collect())
+            },
+        )
+        .2
+}
+
+fn out(line: &str) -> Line {
+    Line::Out(line.to_owned())
+}
+
+#[test]
+fn listening_names_the_primary_address_first() {
+    assert_eq!(
+        run(
+            settings(Format::Human, Verbosity::Milestones),
+            [listening(DiscoveryStatus::Answering { port: 54982 })]
+        ),
+        [
+            out("Listening on port 9090 at 192.168.1.20 (wlan0), 172.20.0.1 (eth0)."),
+            out("Waiting for a reader: choose \"Connect to calibre\" in KOReader."),
+        ]
+    );
+}
+
+#[test]
+fn without_discovery_it_says_to_set_the_address() {
+    let effects = run(
+        settings(Format::Human, Verbosity::Milestones),
+        [listening(DiscoveryStatus::Unavailable)],
+    );
+    assert!(matches!(
+        effects.get(1),
+        Some(Line::Out(line)) if line.starts_with("Discovery is unavailable")
+    ));
+}
+
+#[test]
+fn the_firewall_hint_names_the_ports_unless_a_reader_was_heard() {
+    let quiet_network = run(
+        settings(Format::Human, Verbosity::Quiet),
+        [
+            listening(DiscoveryStatus::Answering { port: 54982 }),
+            Input::Due(Timer::FirewallHint),
+        ],
+    );
+    assert!(matches!(
+        quiet_network.last(),
+        Some(Line::Err(hint)) if hint.contains("TCP port 9090 and UDP port 54982")
+    ));
+    let heard = run(
+        settings(Format::Human, Verbosity::Quiet),
+        [
+            listening(DiscoveryStatus::Answering { port: 54982 }),
+            event(EventKind::DeviceDiscovered {
+                from: READER,
+                answered: true,
+            }),
+            Input::Due(Timer::FirewallHint),
+        ],
+    );
+    assert_eq!(heard, []);
+}
+
+#[test]
+fn ctrl_c_is_said_once_on_stderr_however_often_it_is_pressed() {
+    assert_eq!(
+        run(
+            settings(Format::Human, Verbosity::Quiet),
+            [
+                Input::Action(Action::Stop),
+                Input::Action(Action::Stop),
+                listening(DiscoveryStatus::Off),
+                Input::Action(Action::Stop),
+            ]
+        ),
+        [Line::Err(
+            "stopping; press Ctrl+C again to stop at once".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_question_is_put_once_with_its_prompt() {
+    let requested = || {
+        event(EventKind::ConfirmationRequested {
+            remaining: Milliseconds(120_000),
+        })
+    };
+    assert_eq!(
+        run(
+            settings(Format::Human, Verbosity::Quiet),
+            [
+                connected(),
+                requested(),
+                requested(),
+                Input::Action(Action::Answer(Answer::Yes))
+            ]
+        ),
+        [Line::Ask(
+            "Send 2 book(s) to \"Kobo Libra\" at 192.168.1.42? [y/N] ".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn quiet_shows_errors_and_the_summary_only() {
+    let (end, _) = ended(
+        ReportReason::Completed,
+        [
+            BookOutcome::Sent(Fate::Delivered),
+            BookOutcome::Sent(Fate::Refused {
+                message: text("Disk full"),
+            }),
+        ],
+    );
+    assert_eq!(
+        run(
+            settings(Format::Human, Verbosity::Quiet),
+            [
+                connected(),
+                event(EventKind::AttemptEnded {
+                    from: READER,
+                    reason: AttemptFailure::ReaderLeft,
+                }),
+                event(EventKind::AttemptEnded {
+                    from: READER,
+                    reason: AttemptFailure::Handshake(HandshakeFailure::PasswordMismatch),
+                }),
+                event(EventKind::BookFinished {
+                    index: BookIndex(0),
+                    outcome: BookOutcome::Sent(Fate::Delivered),
+                }),
+                event(EventKind::BookFinished {
+                    index: BookIndex(1),
+                    outcome: BookOutcome::Sent(Fate::Refused {
+                        message: text("Disk full"),
+                    }),
+                }),
+                end,
+            ]
+        ),
+        [
+            out("A reader at 192.168.1.42 sent the wrong password."),
+            out("The reader refused 2/2, Dune - Herbert.epub: Disk full"),
+            out("Delivered 1 of 2 book(s)."),
+        ]
+    );
+}
+
+#[test]
+fn milestones_show_the_reader_leaving_quietly() {
+    assert_eq!(
+        run(
+            settings(Format::Human, Verbosity::Milestones),
+            [event(EventKind::AttemptEnded {
+                from: READER,
+                reason: AttemptFailure::ReaderLeft,
+            })]
+        ),
+        [out("The reader disconnected.")]
+    );
+}
+
+#[test]
+fn progress_is_shown_only_when_asked_for_and_through_the_gate() {
+    let inputs = || [progress(0, 50), progress(0, 100), progress(0, 500)];
+    assert_eq!(
+        run(settings(Format::Human, Verbosity::Milestones), inputs()),
+        []
+    );
+    assert_eq!(
+        run(settings(Format::Human, Verbosity::Progress), inputs()),
+        [out("10% of 1/2.")]
+    );
+}
+
+#[test]
+fn every_book_delivered_then_the_eject_unanswered_is_a_warning() {
+    let (end, _) = ended(
+        ReportReason::Failed(SessionError::ReplyTimeout {
+            awaiting: Opcode::Noop,
+        }),
+        [
+            BookOutcome::Sent(Fate::Delivered),
+            BookOutcome::Sent(Fate::Delivered),
+        ],
+    );
+    let effects = run(settings(Format::Human, Verbosity::Quiet), [end]);
+    assert_eq!(
+        effects,
+        [
+            out("Delivered 2 of 2 book(s)."),
+            Line::Err(
+                "warning: the reader stopped responding after receiving every book; all of \
+                 them are on the reader"
+                    .to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_write_timeout_mid_book_says_so_and_how_to_free_the_reader() {
+    let (end, _) = ended(
+        ReportReason::WriteTimedOut,
+        [
+            BookOutcome::Sent(Fate::Delivered),
+            BookOutcome::Sent(Fate::PossiblyPartial),
+        ],
+    );
+    let effects = run(settings(Format::Human, Verbosity::Quiet), [end]);
+    assert_eq!(effects.first(), Some(&out("The reader stopped receiving.")));
+    assert_eq!(effects.get(2), Some(&Line::Err(PARTIAL_HINT.to_owned())));
+}
+
+const PARTIAL_HINT: &str = "The reader may still be waiting for the rest of Hobbit - \
+                            Tolkien.epub: disconnect it in KOReader. Sending it again \
+                            replaces the partial file.";
+
+#[test]
+fn an_abort_mid_book_names_the_book_to_free_even_when_quiet() {
+    let (end, _) = ended(
+        ReportReason::Aborted,
+        [
+            BookOutcome::Sent(Fate::PossiblyPartial),
+            BookOutcome::Sent(Fate::NotSent),
+        ],
+    );
+    assert_eq!(
+        run(settings(Format::Human, Verbosity::Quiet), [end]),
+        [
+            out("Stopped at once."),
+            out("Delivered 0 of 2 book(s)."),
+            Line::Err(PARTIAL_HINT.to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn json_is_the_typed_event_with_its_time_and_then_a_summary() {
+    let stamped = Settings {
+        timestamps: true,
+        ..settings(Format::Json, Verbosity::Milestones)
+    };
+    let (end, _) = ended(
+        ReportReason::Cancelled,
+        [
+            BookOutcome::Sent(Fate::NotSent),
+            BookOutcome::Sent(Fate::NotSent),
+        ],
+    );
+    let effects = run(stamped, [listening(DiscoveryStatus::Off), end]);
+    let Some(Line::Out(first)) = effects.first() else {
+        panic!("no line: {effects:?}")
+    };
+    assert!(
+        first.starts_with("{\"at\":\"")
+            && first.contains("\"event\":{\"session\":7,\"kind\":{\"Listening\":{\"port\":9090,")
+    );
+    assert!(matches!(
+        effects.get(2),
+        Some(Line::Out(summary)) if summary.contains("\"summary\":{\"exit\":4,\"report\":{")
+    ));
+}
+
+#[test]
+fn a_refusal_before_any_session_ends_the_run_at_once() {
+    assert_eq!(
+        run(
+            settings(Format::Json, Verbosity::Milestones),
+            [Input::Unstarted(Unstarted::Refused(
+                StartSendError::NoBooks
+            ))]
+        ),
+        [out("{\"summary\":{\"exit\":2,\"error\":\"NoBooks\"}}"),]
+    );
+}
+
+/// The core ends a session that couldn't start twice: `SessionEnded` and `StartSend`'s error.
+/// Either may reach the console first; the end is reported once, from the error.
+#[test]
+fn a_start_failure_is_reported_once_whichever_end_arrives_first() {
+    let failure = StartFailure::PortInUse { port: 9090 };
+    let error = StartSendError::NotStarted(failure.clone());
+    let (end, _) = ended(
+        ReportReason::NotStarted(failure),
+        [
+            BookOutcome::Sent(Fate::NotSent),
+            BookOutcome::Sent(Fate::NotSent),
+        ],
+    );
+    let orders = || {
+        [
+            [
+                end.clone(),
+                Input::Unstarted(Unstarted::Refused(error.clone())),
+            ],
+            [
+                Input::Unstarted(Unstarted::Refused(error.clone())),
+                end.clone(),
+            ],
+        ]
+    };
+    for inputs in orders() {
+        assert_eq!(
+            run(settings(Format::Human, Verbosity::Milestones), inputs),
+            [Line::Err(
+                "port 9090 is in use, perhaps by calibre: close it, or choose another \
+                     with --port"
+                    .to_owned()
+            ),]
+        );
+    }
+    for inputs in orders() {
+        let effects = run(settings(Format::Json, Verbosity::Quiet), inputs);
+        assert!(
+            matches!(
+                effects.as_slice(),
+                [Line::Out(ended), Line::Out(summary)]
+                    if ended.starts_with("{\"event\":{\"session\":7,\"kind\":{\"SessionEnded\"")
+                        && summary == "{\"summary\":{\"exit\":6,\"error\":{\"NotStarted\":{\"PortInUse\":{\"port\":9090}}}}}"
+            ),
+            "{effects:?}"
+        );
+    }
+}
+
+#[test]
+fn in_json_the_summary_precedes_the_warnings_and_the_human_lines_are_left_out() {
+    let (end, _) = ended(
+        ReportReason::Aborted,
+        [
+            BookOutcome::Sent(Fate::PossiblyPartial),
+            BookOutcome::Sent(Fate::NotSent),
+        ],
+    );
+    let lines = run(settings(Format::Json, Verbosity::Quiet), [end]);
+    assert!(
+        matches!(
+            lines.as_slice(),
+            [Line::Out(ended), Line::Out(summary), Line::Err(partial)]
+                if ended.starts_with("{\"event\":")
+                    && summary.starts_with("{\"summary\":{\"exit\":5,")
+                    && partial == PARTIAL_HINT
+        ),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn invalid_books_are_each_named_on_stderr_or_summarized_in_json() {
+    use calibre_files_core::{InputProblem, InvalidInputs, ProblemKind};
+
+    let invalid = || {
+        Input::Unstarted(Unstarted::Invalid(InvalidInputs {
+            problems: Box::new([InputProblem {
+                book: BookFile("/books/missing.epub".into()),
+                kind: ProblemKind::NotFound,
+            }]),
+        }))
+    };
+    assert_eq!(
+        run(settings(Format::Human, Verbosity::Milestones), [invalid()]),
+        [Line::Err("/books/missing.epub: not found".to_owned())]
+    );
+    assert_eq!(
+        run(settings(Format::Json, Verbosity::Milestones), [invalid()]),
+        [out(
+            "{\"summary\":{\"exit\":2,\"invalid\":{\"problems\":[{\"book\":\"/books/missing.epub\",\"kind\":\"NotFound\"}]}}}"
+        )]
+    );
+}
+
+#[test]
+fn the_timestamp_is_rfc3339_utc() {
+    let stamp = Moment::now().stamp;
+    let shape: String = stamp
+        .chars()
+        .map(|character| {
+            if character.is_ascii_digit() {
+                '0'
+            } else {
+                character
+            }
+        })
+        .collect();
+    assert_eq!(shape, "0000-00-00T00:00:00.000000Z", "{stamp}");
+}
