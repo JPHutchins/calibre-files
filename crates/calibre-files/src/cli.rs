@@ -16,11 +16,31 @@ use crate::ui::Ui;
     name = "calibre-files",
     version,
     about = "Send books to KOReader over calibre's wireless protocol",
-    arg_required_else_help = true
+    arg_required_else_help = true,
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    command: Option<Command>,
+    #[command(flatten)]
+    send: Option<SendArgs>,
+}
+
+impl Cli {
+    /// The command given, or `send` for books given without one.
+    ///
+    /// # Errors
+    ///
+    /// When there is neither, as clap reports it.
+    pub fn chosen(self) -> Result<Command, clap::Error> {
+        use clap::CommandFactory;
+        use clap::error::ErrorKind;
+
+        self.command
+            .or_else(|| self.send.map(Command::Send))
+            .ok_or_else(|| Self::command().error(ErrorKind::MissingSubcommand, "no books"))
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -79,12 +99,6 @@ pub struct SendArgs {
     /// Start each line on stdout with the time it was printed; for the console.
     #[arg(long)]
     pub timestamps: bool,
-    #[command(flatten)]
-    pub logging: LogArgs,
-}
-
-#[derive(Debug, Args)]
-pub struct LogArgs {
     #[arg(
         long,
         value_name = "FILTER",
@@ -155,8 +169,8 @@ mod tests {
             "b.epub",
         ])
         .unwrap()
-        .command
-        else {
+        .chosen()
+        .unwrap() else {
             panic!("not a send")
         };
         assert!(send.yes && send.no_discovery && !send.password);
@@ -192,7 +206,52 @@ mod tests {
             ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
         );
         assert_eq!(error.exit_code(), 2);
-        assert!(error.to_string().contains("Usage: calibre-files <COMMAND>"));
+        assert!(
+            error
+                .to_string()
+                .contains("Usage: calibre-files [OPTIONS] <FILE>...")
+        );
+    }
+
+    /// The files of the send that `args` ask for, or how they are refused.
+    fn files(args: &[&str]) -> Result<Vec<String>, ErrorKind> {
+        match Cli::try_parse_from(core::iter::once("calibre-files").chain(args.iter().copied()))
+            .and_then(Cli::chosen)
+        {
+            Ok(Command::Send(send)) => Ok(send
+                .files
+                .iter()
+                .map(|file| file.to_str().unwrap().to_owned())
+                .collect()),
+            Ok(other) => panic!("not a send: {other:?}"),
+            Err(error) => Err(error.kind()),
+        }
+    }
+
+    #[rstest]
+    #[case::bare(&["a.epub"], &["a.epub"])]
+    #[case::flags_first(&["--yes", "a.epub", "b.epub"], &["a.epub", "b.epub"])]
+    #[case::flags_last(&["a.epub", "--yes"], &["a.epub"])]
+    #[case::the_command(&["send", "a.epub"], &["a.epub"])]
+    #[case::a_file_named_send_by_path(&["./send"], &["./send"])]
+    #[case::a_file_named_send_escaped(&["--", "send"], &["send"])]
+    #[case::a_file_named_send_sent(&["send", "send"], &["send"])]
+    #[case::a_file_named_send_after_a_book(&["a.epub", "send"], &["a.epub", "send"])]
+    #[case::a_mistyped_command_is_a_missing_file(&["pasword", "set"], &["pasword", "set"])]
+    fn books_without_a_command_are_sent(#[case] args: &[&str], #[case] sent: &[&str]) {
+        assert_eq!(
+            files(args),
+            Ok(sent.iter().map(|&file| file.to_owned()).collect())
+        );
+    }
+
+    #[rstest]
+    #[case::the_command_alone(&["send"], ErrorKind::MissingRequiredArgument)]
+    #[case::flags_alone(&["--yes"], ErrorKind::MissingRequiredArgument)]
+    #[case::an_escape_alone(&["--"], ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand)]
+    #[case::bare_conflict(&["--progress", "--quiet", "a.epub"], ErrorKind::ArgumentConflict)]
+    fn no_books_is_a_usage_error(#[case] args: &[&str], #[case] kind: ErrorKind) {
+        assert_eq!(files(args), Err(kind));
     }
 
     #[test]

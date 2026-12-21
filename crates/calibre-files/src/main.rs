@@ -17,7 +17,10 @@ use calibre_files::ui::{self, Surroundings, Terminals, Ui};
 use clap::Parser;
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    match Cli::parse()
+        .chosen()
+        .unwrap_or_else(|refused| refused.exit())
+    {
         Command::Send(args) => send(&args),
         Command::Password { action } => password(&action),
         Command::Config { action } => settings(&action),
@@ -44,13 +47,11 @@ fn send(args: &SendArgs) -> Exit {
         }
     };
     let filter = FilterSource::choose(
-        args.logging.log.as_deref(),
+        args.log.as_deref(),
         std::env::var("RUST_LOG").ok().as_deref(),
     );
-    if let Err(error) = logging::install(
-        &filter,
-        Destination::choose(ui, args.logging.log_file.as_deref()),
-    ) {
+    if let Err(error) = logging::install(&filter, Destination::choose(ui, args.log_file.as_deref()))
+    {
         complain(&error.to_string());
         return Exit::Usage;
     }

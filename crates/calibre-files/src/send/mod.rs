@@ -192,8 +192,8 @@ mod tests {
                 .chain(["Hobbit - Tolkien.epub"]),
         )
         .unwrap()
-        .command
-        else {
+        .chosen()
+        .unwrap() else {
             panic!("not a send")
         };
         args

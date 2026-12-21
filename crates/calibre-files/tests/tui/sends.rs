@@ -239,6 +239,20 @@ fn a_resized_window_is_drawn_again() {
     exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }
 
+#[test]
+fn books_without_a_command_are_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("Dune - Herbert.txt"), "text").unwrap();
+    let port = unused_port();
+    let mut command = common::command(folder.path(), None);
+    command.args(["--ui", "tui", "--no-discovery", "--yes", "--port"]);
+    command.args([&port.to_string(), "Dune - Herbert.txt"]);
+    let terminal = Terminal::run(command);
+    let received = reader(port, ReaderScript::default()).join().unwrap();
+    assert_eq!(received.books.len(), 1);
+    exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+}
+
 /// The names of the process's threads but the main one; one that hasn't named itself yet still
 /// has the main one's.
 fn threads(pid: u32) -> Vec<String> {
