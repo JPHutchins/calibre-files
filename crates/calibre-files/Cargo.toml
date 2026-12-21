@@ -37,6 +37,7 @@ dbus-secret-service = "4.2"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
+crossterm_winapi = "0.9.1"
 windows-native-keyring-store = "1.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

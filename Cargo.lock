@@ -260,6 +260,7 @@ dependencies = [
  "calibre-files-protocol",
  "calibre-files-test-support",
  "clap",
+ "crossterm_winapi",
  "dbus",
  "dbus-secret-service",
  "dbus-secret-service-keyring-store",

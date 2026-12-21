@@ -15,18 +15,53 @@ use core::time::Duration;
 use std::io;
 use std::time::Instant;
 
-use calibre_files_core::{BookFile, Event, EventKind, InputProblem};
-use calibre_files_frontend::{Frontend, Notice, Numbered, Output, View, file_name};
+use calibre_files_core::{BookFile, Core, Event, EventKind, InputProblem};
+use calibre_files_frontend::{Frontend, Notice, Numbered, Output, Timer, View, file_name};
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
 use crate::console::{Line, Moment, Renderer, Settings, Verbosity};
+use crate::exit::Exit;
+use crate::send::Plan;
+use crate::send::run::{Failed, after, run_with};
+use keys::Keys;
 use screen::{Palette, Scene};
-use terminal::{Device, Held};
+use terminal::{Device, Held, Tty};
 
 /// How long a step that only reports progress waits after a draw. The thread that draws also
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
+
+/// Send what `plan` says on a fresh core and this process's terminal.
+pub fn run(plan: Plan, palette: Palette, sink: &impl Sink) -> Exit {
+    let Plan { books, options, .. } = plan;
+    run_with(
+        &Core::new(),
+        books,
+        options,
+        &Keys,
+        &mut Tui::new(Tty::default(), palette, sink),
+        after(Timer::FirewallHint),
+    )
+    .unwrap_or_else(|failed| {
+        let (why, exit) = failure(&failed);
+        sink.err(&why);
+        exit
+    })
+}
+
+fn failure(failed: &Failed<io::Error>) -> (String, Exit) {
+    match failed {
+        Failed::Starting(error) => (
+            format!("the TUI couldn't start ({error}); --ui console needs no screen"),
+            Exit::Usage,
+        ),
+        Failed::Showing(error) => (
+            format!("the TUI failed ({error}), so the send was stopped"),
+            Exit::Aborted,
+        ),
+    }
+}
 
 /// The TUI on `device`, and on `sink` once the terminal is given back.
 pub struct Tui<'sink, D, S> {

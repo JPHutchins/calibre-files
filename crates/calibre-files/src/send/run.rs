@@ -116,7 +116,7 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
         .map_err(Failed::Showing)
 }
 
-fn after(timer: Timer) -> Duration {
+pub(crate) fn after(timer: Timer) -> Duration {
     Duration::from_millis(timer.after().0)
 }
 

@@ -12,3 +12,4 @@ pub mod logging;
 pub mod password;
 pub mod send;
 pub mod tui;
+pub mod ui;

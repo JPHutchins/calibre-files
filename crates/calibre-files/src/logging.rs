@@ -2,13 +2,16 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 //! Diagnostic logging: the core's typed traces through `tracing`, on stderr or appended to a
-//! file, never on stdout, which carries only the console's lines.
+//! file, never on stdout, which carries only the console's lines. The TUI has the whole terminal, so
+//! beside it they are appended to a file or dropped.
 
 use core::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use tracing_subscriber::EnvFilter;
+
+use crate::ui::Ui;
 
 /// Where the filter came from, so a bad one can be blamed on the right source.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,27 +56,55 @@ impl FilterSource {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Destination<'a> {
+    Stderr,
+    File(&'a Path),
+    Nowhere,
+}
+
+impl<'a> Destination<'a> {
+    /// ```
+    /// # use std::path::Path;
+    /// # use calibre_files::logging::Destination;
+    /// # use calibre_files::ui::Ui;
+    /// let file = Path::new("calibre-files.log");
+    /// assert_eq!(Destination::choose(Ui::Tui, Some(file)), Destination::File(file));
+    /// assert_eq!(Destination::choose(Ui::Tui, None), Destination::Nowhere);
+    /// assert_eq!(Destination::choose(Ui::Console, None), Destination::Stderr);
+    /// ```
+    #[must_use]
+    pub fn choose(ui: Ui, file: Option<&'a Path>) -> Self {
+        match (file, ui) {
+            (Some(path), _) => Self::File(path),
+            (None, Ui::Console) => Self::Stderr,
+            (None, Ui::Tui) => Self::Nowhere,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum LoggingError {
     Filter(FilterSource),
     File { path: PathBuf, kind: io::ErrorKind },
 }
 
-/// Install the one subscriber for this process.
+/// Install the one subscriber for this process, or none when its log would go nowhere.
 ///
 /// # Errors
 ///
 /// When the filter is invalid or the log file can't be opened for appending.
-pub fn install(source: &FilterSource, file: Option<&Path>) -> Result<(), LoggingError> {
+pub fn install(source: &FilterSource, destination: Destination<'_>) -> Result<(), LoggingError> {
     use std::fs::OpenOptions;
     use std::sync::Mutex;
 
     use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
     let filter = source.filter()?;
-    let writer = match file {
-        None => BoxMakeWriter::new(io::stderr),
-        Some(path) => OpenOptions::new()
+    let writer = match destination {
+        Destination::Nowhere => return Ok(()),
+        Destination::Stderr => BoxMakeWriter::new(io::stderr),
+        Destination::File(path) => OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)

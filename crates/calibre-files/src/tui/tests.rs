@@ -17,8 +17,10 @@ use ratatui::backend::TestBackend;
 
 use super::screen::{Palette, Scene, draw};
 use super::terminal::{Device, Step};
-use super::{SPACING, Tui, due};
+use super::{SPACING, Tui, due, failure};
 use crate::console::sink::Sink;
+use crate::exit::Exit;
+use crate::send::run::Failed;
 
 const HOSTILE: &str = "/books/Dune\u{1b}[2J\u{9b}31m\u{202e}\u{7}.epub";
 const UNFINISHED: &str = "/books/Dune.epub\u{1b}]0;";
@@ -230,6 +232,25 @@ fn a_panic_elsewhere_is_printed_once_the_terminal_is_back() {
     assert_eq!(
         printed.0.into_inner(),
         ["stderr: thread 'calibre-book-io' panicked"]
+    );
+}
+
+#[test]
+fn a_tui_that_never_started_is_a_usage_error_and_one_that_failed_later_an_abort() {
+    let gone = || io::Error::other("gone");
+    assert_eq!(
+        failure(&Failed::Starting(gone())),
+        (
+            "the TUI couldn't start (gone); --ui console needs no screen".to_owned(),
+            Exit::Usage
+        )
+    );
+    assert_eq!(
+        failure(&Failed::Showing(gone())),
+        (
+            "the TUI failed (gone), so the send was stopped".to_owned(),
+            Exit::Aborted
+        )
     );
 }
 

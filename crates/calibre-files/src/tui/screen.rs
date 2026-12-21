@@ -3,6 +3,8 @@
 
 //! The whole screen, drawn from what there is to show and nothing else.
 
+use std::ffi::OsStr;
+
 use calibre_files_core::DiscoveryStatus;
 use calibre_files_frontend::{Confirming, Listening, Notice, Reader, View};
 use ratatui::Frame;
@@ -26,6 +28,22 @@ pub enum Palette {
 }
 
 impl Palette {
+    /// By the value of `NO_COLOR`.
+    ///
+    /// ```
+    /// # use calibre_files::tui::screen::Palette;
+    /// assert_eq!(Palette::choose(Some("1".as_ref())), Palette::Plain);
+    /// assert_eq!(Palette::choose(Some("".as_ref())), Palette::Colour);
+    /// assert_eq!(Palette::choose(None), Palette::Colour);
+    /// ```
+    #[must_use]
+    pub fn choose(no_color: Option<&OsStr>) -> Self {
+        match no_color {
+            Some(value) if !value.is_empty() => Self::Plain,
+            Some(_) | None => Self::Colour,
+        }
+    }
+
     #[must_use]
     pub fn style(self, colour: Color) -> Style {
         match self {

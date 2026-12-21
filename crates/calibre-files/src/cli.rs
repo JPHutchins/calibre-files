@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::config::Seconds;
+use crate::ui::Ui;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -64,15 +65,18 @@ pub struct SendArgs {
     /// How long to wait for the answer to the confirmation.
     #[arg(long, value_name = "SECONDS")]
     pub confirmation_timeout: Option<Seconds>,
-    /// Also print each book's progress.
+    /// A live screen or printed lines [default: the TUI at a terminal, the console elsewhere].
+    #[arg(long, value_enum)]
+    pub ui: Option<Ui>,
+    /// Also print each book's progress; for the console.
     #[arg(long, conflicts_with = "quiet")]
     pub progress: bool,
-    /// Print only errors and the summary.
+    /// Print only errors and the summary; for the console.
     #[arg(long)]
     pub quiet: bool,
     #[arg(long, value_enum, default_value_t)]
     pub format: Format,
-    /// Start each line on stdout with the time it was printed.
+    /// Start each line on stdout with the time it was printed; for the console.
     #[arg(long)]
     pub timestamps: bool,
     #[command(flatten)]
@@ -87,7 +91,7 @@ pub struct LogArgs {
         help = "Diagnostic log filter, in RUST_LOG's syntax; overrides RUST_LOG"
     )]
     pub log: Option<String>,
-    /// Append the diagnostic log to this file instead of stderr.
+    /// Append the diagnostic log to this file instead of stderr; the TUI needs it to log at all.
     #[arg(long, value_name = "PATH")]
     pub log_file: Option<PathBuf>,
 }
@@ -169,6 +173,7 @@ mod tests {
     #[case::port_zero(&["send", "--port", "0", "a.epub"], ErrorKind::ValueValidation)]
     #[case::timeout_zero(&["send", "--timeout", "0", "a.epub"], ErrorKind::ValueValidation)]
     #[case::timeout_fraction(&["send", "--timeout", "1.5", "a.epub"], ErrorKind::ValueValidation)]
+    #[case::unknown_ui(&["send", "--ui", "gui", "a.epub"], ErrorKind::InvalidValue)]
     #[case::unknown_format(&["send", "--format", "xml", "a.epub"], ErrorKind::InvalidValue)]
     #[case::unknown_password_action(&["password", "show"], ErrorKind::InvalidSubcommand)]
     fn a_usage_error_is_refused(#[case] args: &[&str], #[case] kind: ErrorKind) {
