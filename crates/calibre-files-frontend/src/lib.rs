@@ -13,7 +13,7 @@ pub use boundary::{
     Action, Answer, CoreRequest, Ending, Input, Output, Question, Timer, Unstarted,
 };
 pub use model::Model;
-pub use notice::{EndReason, Notice, Numbered, file_name, size, tenths};
+pub use notice::{EndReason, Notice, Numbered, file_name, percent, size, tenths};
 pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, View};
 
 /// A way to show a session: `setup` once, `present` after every step, `teardown` at the end.

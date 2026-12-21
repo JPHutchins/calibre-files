@@ -262,6 +262,40 @@ fn the_question_is_put_once_and_the_answer_confirms() {
 }
 
 #[test]
+fn an_answer_before_the_question_is_ignored_and_the_question_still_put() {
+    let requested = event(EventKind::ConfirmationRequested {
+        remaining: Milliseconds(120_000),
+    });
+    let (model, early) = run([
+        event(connected()),
+        Input::Action(Action::Answer(Answer::Yes)),
+    ]);
+    assert_eq!(model.view().confirmation, Confirming::NotAsked);
+    assert!(
+        !early
+            .iter()
+            .any(|output| matches!(output, Output::Request(_)))
+    );
+    let (model, asked) = model.step(requested);
+    assert!(matches!(asked.last(), Some(Output::Ask(_))));
+    assert!(matches!(model.view().confirmation, Confirming::Asking(_)));
+}
+
+#[test]
+fn a_second_answer_changes_nothing() {
+    let (model, _) = run([
+        event(connected()),
+        event(EventKind::ConfirmationRequested {
+            remaining: Milliseconds(120_000),
+        }),
+        Input::Action(Action::Answer(Answer::No)),
+    ]);
+    let (model, second) = model.step(Input::Action(Action::Answer(Answer::Yes)));
+    assert_eq!(second, []);
+    assert_eq!(model.view().confirmation, Confirming::Answered(Answer::No));
+}
+
+#[test]
 fn a_question_before_the_reader_is_known_names_nobody() {
     let (model, _) = run([event(EventKind::ConfirmationRequested {
         remaining: Milliseconds(1),

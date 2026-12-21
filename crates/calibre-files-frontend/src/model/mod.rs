@@ -68,7 +68,10 @@ impl Model {
             _ if self.stage == Stage::Over => (self, Vec::new()),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
-            Input::Action(Action::Answer(answer)) => self.answered(answer),
+            Input::Action(Action::Answer(answer)) => match self.view.confirmation {
+                Confirming::Asking(_) => self.answered(answer),
+                Confirming::NotAsked | Confirming::Answered(_) => (self, Vec::new()),
+            },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
                 (self, hint.into_iter().collect())
