@@ -22,6 +22,7 @@ clap = { version = "4.6", default-features = false, features = ["derive", "error
 etcetera = "0.11"
 futures-lite = "2.6"
 keyring-core = "1.1"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 rpassword = "7.5"
 serde.workspace = true
 serde_ignored = "0.1.14"

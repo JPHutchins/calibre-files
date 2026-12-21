@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 JP Hutchins
+
+//! A row for each book: its place, its name, how far it has got, and its size once that is known.
+
+use calibre_files_core::{BookOutcome, Fate};
+use calibre_files_frontend::{Book, BookState, file_name, percent, size};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Color;
+use ratatui::text::Line;
+
+use super::clean;
+use super::screen::Palette;
+use super::wrap::columns;
+
+const BAR: u16 = 17;
+/// The bar and its percentage.
+const STATE: u16 = BAR + 5;
+/// The longest of [`ended`]'s words.
+const WORDS: u16 = 19;
+const SIZE: u16 = 9;
+/// The narrowest pane with room for a bar, and for a size.
+const ROOM_FOR_A_BAR: u16 = 60;
+
+/// The rows around the book that is under way, as many as fit `area`.
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: Palette) {
+    let place = |index: usize| format!("{index}/{all}", all = books.len());
+    let place_width = u16::try_from(columns(&place(books.len()))).unwrap_or(u16::MAX);
+    let roomy = area.width >= ROOM_FOR_A_BAR;
+    let (state_width, size_width) = if roomy {
+        (STATE, SIZE)
+    } else {
+        (WORDS.min(area.width / 2), 0)
+    };
+    for (row, (index, book)) in area.rows().zip(
+        books
+            .iter()
+            .enumerate()
+            .skip(first_shown(books, usize::from(area.height))),
+    ) {
+        let [place_area, name_area, state_area, size_area] = Layout::horizontal([
+            Constraint::Length(place_width),
+            Constraint::Fill(1),
+            Constraint::Length(state_width),
+            Constraint::Length(size_width),
+        ])
+        .spacing(1)
+        .areas(row);
+        frame.render_widget(place(index.saturating_add(1)), place_area);
+        frame.render_widget(clean(file_name(&book.file)), name_area);
+        frame.render_widget(state(&book.state, roomy, palette), state_area);
+        if let Some(length) = book.state.length() {
+            frame.render_widget(Line::from(size(length.get())).right_aligned(), size_area);
+        }
+    }
+}
+
+/// Keeps the book under way, or else the next one, in the middle of `rows` rows.
+fn first_shown(books: &[Book], rows: usize) -> usize {
+    books
+        .iter()
+        .position(|book| !matches!(book.state, BookState::Finished { .. }))
+        .unwrap_or(books.len())
+        .saturating_sub(rows / 2)
+        .min(books.len().saturating_sub(rows))
+}
+
+fn state(state: &BookState, roomy: bool, palette: Palette) -> Line<'static> {
+    match state {
+        BookState::Waiting => Line::from("waiting"),
+        BookState::Sending { sent, length } => {
+            let percent = percent(*sent, length.get());
+            Line::styled(
+                if roomy {
+                    format!("{bar} {percent:>3}%", bar = bar(percent))
+                } else {
+                    format!("{percent}%")
+                },
+                palette.style(Color::Cyan),
+            )
+        }
+        BookState::Finished { outcome, .. } => {
+            let (word, colour) = ended(outcome);
+            Line::styled(word, palette.style(colour))
+        }
+    }
+}
+
+fn bar(percent: u64) -> String {
+    let width = usize::from(BAR);
+    let full = usize::try_from(percent)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(width)
+        / 100;
+    format!(
+        "{done}{left}",
+        done = "█".repeat(full),
+        left = "░".repeat(width.saturating_sub(full))
+    )
+}
+
+fn ended(outcome: &BookOutcome) -> (&'static str, Color) {
+    match outcome {
+        BookOutcome::Sent(Fate::Delivered) => ("delivered", Color::Green),
+        BookOutcome::Sent(Fate::PossiblyPartial) => ("may be incomplete", Color::Yellow),
+        BookOutcome::Sent(Fate::NotSent) => ("not sent", Color::Reset),
+        BookOutcome::Sent(Fate::Refused { .. }) => ("refused", Color::Red),
+        BookOutcome::Sent(Fate::SkippedUnacceptedExtension) => ("format not accepted", Color::Red),
+        BookOutcome::Unreadable(_) => ("can't be read", Color::Red),
+        BookOutcome::NoExtension => ("no file extension", Color::Red),
+        BookOutcome::TooLarge => ("too large", Color::Red),
+        BookOutcome::Unnameable => ("can't be named", Color::Red),
+    }
+}
