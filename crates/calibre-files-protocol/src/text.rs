@@ -144,22 +144,7 @@ impl DeviceText {
 
 impl From<&PeerText> for DeviceText {
     fn from(raw: &PeerText) -> Self {
-        use unicode_normalization::UnicodeNormalization;
-
-        Self(
-            raw.0
-                .chars()
-                .scan(Escape::Text, |escape, character| {
-                    let (next, shown) = Self::unescaped(*escape, character);
-                    *escape = next;
-                    Some(shown)
-                })
-                .flatten()
-                .filter_map(Self::displayable)
-                .nfc()
-                .take(Self::MAX_CHARS)
-                .collect(),
-        )
+        Self(sanitized(&raw.0).take(Self::MAX_CHARS).collect())
     }
 }
 
@@ -167,6 +152,29 @@ impl From<PeerText> for DeviceText {
     fn from(raw: PeerText) -> Self {
         Self::from(&raw)
     }
+}
+
+/// `raw` cleaned as [`DeviceText`] is, at any length: for other text from outside, such as a file
+/// name.
+///
+/// ```
+/// use calibre_files_protocol::{DeviceText, sanitized};
+///
+/// assert_eq!(sanitized("Dune\u{1b}[2J\u{9b}31m\n\u{202e}.epub").collect::<String>(), "Dune .epub");
+/// assert_eq!(sanitized(&"x".repeat(DeviceText::MAX_CHARS + 1)).count(), DeviceText::MAX_CHARS + 1);
+/// ```
+pub fn sanitized(raw: &str) -> impl Iterator<Item = char> {
+    use unicode_normalization::UnicodeNormalization;
+
+    raw.chars()
+        .scan(Escape::Text, |escape, character| {
+            let (next, shown) = DeviceText::unescaped(*escape, character);
+            *escape = next;
+            Some(shown)
+        })
+        .flatten()
+        .filter_map(DeviceText::displayable)
+        .nfc()
 }
 
 impl From<&str> for PeerText {
