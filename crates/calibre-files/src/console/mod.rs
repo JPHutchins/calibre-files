@@ -99,7 +99,7 @@ pub enum Line {
 }
 
 impl Line {
-    fn write(&self, sink: &impl Sink) {
+    pub(crate) fn write(&self, sink: &impl Sink) {
         match self {
             Self::Out(line) => sink.out(line),
             Self::Err(line) => sink.err(line),

@@ -121,11 +121,7 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
         for line in &self.closing.lines {
-            match line {
-                Line::Out(line) => self.sink.out(line),
-                Line::Err(line) => self.sink.err(line),
-                Line::Ask(question) => self.sink.ask(question),
-            }
+            line.write(self.sink);
         }
         self.print_held();
         closed.inspect_err(|error| self.sink.err(&terminal::stuck(error)))
