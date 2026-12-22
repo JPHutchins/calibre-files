@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod keyed;
+mod list;
 mod metadata;
 mod opcode;
 mod replies;
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::Frame;
 
 pub use keyed::KeyedSlice;
+pub use list::{BookCountReply, ListedBook};
 pub use metadata::{
     Authors, BookLength, BookTooLarge, BookUuid, Series, SeriesIndex, Timestamp, WireMetadata,
     WireText, WireTextError,

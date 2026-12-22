@@ -4,11 +4,11 @@
 use core::num::NonZeroU16;
 
 use calibre_files_protocol::{
-    Answer, Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation,
-    Decision, DeviceInformationReply, Empty, Frame, FrameDecoder, FreeSpaceReply,
-    InitializationInfoReply, Input, Lpath, Millis, Opcode, OutgoingBook, Output, Password, Plan,
-    Session, Timestamp, WireMetadata, WireText, announcement, decode_answer, decode_unprompted,
-    parse_hello,
+    Answer, Authentication, Authors, BookCountReply, BookLength, BookUuid, Books, Challenge,
+    Confirmation, Decision, DeviceInformationReply, Empty, Frame, FrameDecoder, FreeSpaceReply,
+    InitializationInfoReply, Input, ListedBook, Lpath, Millis, Opcode, OutgoingBook, Output,
+    Password, Plan, Session, Timestamp, WireMetadata, WireText, announcement, decode_answer,
+    decode_unprompted, parse_hello,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -41,11 +41,13 @@ pub fn reply(input: &[u8]) {
     let Some(frame) = framed(body) else {
         return;
     };
-    match selector % 5 {
+    match selector % 7 {
         0 => round_trip::<InitializationInfoReply>(&frame),
         1 => round_trip::<DeviceInformationReply>(&frame),
         2 => round_trip::<Empty>(&frame),
         3 => round_trip::<FreeSpaceReply>(&frame),
+        4 => round_trip::<BookCountReply>(&frame),
+        5 => round_trip::<ListedBook>(&frame),
         _ => {
             if let Ok(decoded) = decode_unprompted::<Empty>(&frame, Opcode::Noop) {
                 assert_eq!(decoded.message, Empty {});

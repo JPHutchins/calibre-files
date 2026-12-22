@@ -13,11 +13,11 @@ pub use discovery::{DiscoveryError, HELLO_MAX_BYTES, Hello, announcement, parse_
 pub use frame::{Fed, Frame, FrameDecoder, FrameError, FrameLength};
 pub use lpath::{Lpath, LpathError};
 pub use messages::{
-    Answer, Authors, BookLength, BookTooLarge, BookUuid, DecodeError, Decoded, DeviceInfo,
-    DeviceInformationReply, Empty, ErrorReply, FieldName, FreeSpaceReply, IgnoredFields,
-    InitializationInfoReply, JsonCategory, JsonFault, KeyedSlice, Opcode, PasswordHash, Series,
-    SeriesIndex, Timestamp, WireMetadata, WireText, WireTextError, decode_answer,
-    decode_unprompted, opcode_of,
+    Answer, Authors, BookCountReply, BookLength, BookTooLarge, BookUuid, DecodeError, Decoded,
+    DeviceInfo, DeviceInformationReply, Empty, ErrorReply, FieldName, FreeSpaceReply,
+    IgnoredFields, InitializationInfoReply, JsonCategory, JsonFault, KeyedSlice, ListedBook,
+    Opcode, PasswordHash, Series, SeriesIndex, Timestamp, WireMetadata, WireText, WireTextError,
+    decode_answer, decode_unprompted, opcode_of,
 };
 pub use messages::{CALIBRE_VERSION, CalibreVersion, Challenge, OutgoingBook};
 pub use session::{
