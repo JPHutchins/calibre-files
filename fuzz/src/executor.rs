@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The executor's pure edges: the source policy, and the requests a frontend hands it.
-
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
@@ -10,13 +8,10 @@ use calibre_files_core::{
     ValidateInputs, classify,
 };
 
-/// The first four bytes are a peer's address, the next decides `local`, and every five after
-/// make a listed network. Listing networks only ever admits more, `local` admits exactly the
-/// local sources, and nothing else is admitted.
-///
 /// # Panics
 ///
-/// When the policy admits a source it shouldn't, or refuses one it should admit.
+/// Unless `local` admits exactly the local sources, listed networks only add to them, and nothing
+/// else is admitted.
 pub fn sources(input: &[u8]) {
     let Some((address, rest)) = input.split_first_chunk::<4>() else {
         return;
@@ -57,9 +52,6 @@ pub fn sources(input: &[u8]) {
     );
 }
 
-/// Whatever a frontend sends decodes, or is refused, without panicking. A request that also
-/// serializes comes back the same.
-///
 /// # Panics
 ///
 /// When a decoded request doesn't survive its own round trip.
