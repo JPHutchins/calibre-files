@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The keys, read on a thread of their own.
-
 use core::time::Duration;
 use std::io;
 use std::thread;
@@ -20,8 +18,7 @@ pub const KEYS_THREAD: &str = "tui-keys";
 /// How soon the thread notices that nobody listens any more.
 const PATIENCE: Duration = Duration::from_millis(100);
 
-/// The keyboard, once [`super::Tui`] has the terminal in raw mode: an answer is a press like any
-/// other.
+/// Needs the terminal in raw mode, as [`super::Tui`] puts it. An answer is a press like any other.
 pub struct Keys;
 
 impl Asker for Keys {
@@ -34,8 +31,7 @@ impl Asker for Keys {
     }
 }
 
-/// What `reads` ask for, read on a thread of their own. Raw mode makes Ctrl+C a key, so the
-/// end of the keys, once reading them fails, is a stop.
+/// Raw mode makes Ctrl+C a key, so the end of the keys, once reading them fails, is a stop.
 fn heard(
     reads: impl Iterator<Item = io::Result<Option<Event>>> + Send + 'static,
     size: impl Fn() -> Option<(u16, u16)> + Send + 'static,
@@ -61,8 +57,8 @@ fn listen(
         .ok();
 }
 
-/// What `reads` ask for, until one fails. Windows reports a resize only to a program that asks its
-/// console to, which crossterm doesn't, so `size` is also compared whenever no key came.
+/// Windows reports a resize only to a program that asks its console to, which crossterm doesn't, so
+/// `size` is also compared whenever no key came.
 fn presses(
     reads: impl Iterator<Item = io::Result<Option<Event>>>,
     size: impl Fn() -> Option<(u16, u16)>,
@@ -85,7 +81,7 @@ fn next() -> io::Result<Option<Event>> {
     event::poll(PATIENCE)?.then(event::read).transpose()
 }
 
-/// What `event` asks for. Windows also reports each key's release, and a held key as more presses.
+/// Windows also reports each key's release, and a held key as more presses.
 ///
 /// ```
 /// # use calibre_files::send::confirm::Press;

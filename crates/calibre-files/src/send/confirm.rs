@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Asking the user whether to send to the reader that connected.
-
 use core::future::Future;
 use std::io::{self, BufRead};
 use std::thread;
@@ -10,8 +8,6 @@ use std::thread;
 use calibre_files_frontend::{Action, Answer};
 use futures_lite::{Stream, stream};
 
-/// `y` or `yes` in any case; anything else, an empty line or no line at all is No.
-///
 /// ```
 /// # use calibre_files::send::confirm::answer_from;
 /// # use calibre_files_frontend::Answer;
@@ -28,7 +24,6 @@ pub fn answer_from(line: Option<&str>) -> Answer {
         .map_or(Answer::No, |_| Answer::Yes)
 }
 
-/// What a person did, as it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Action(Action),
@@ -36,11 +31,9 @@ pub enum Press {
     Redraw,
 }
 
-/// Where the answer comes from: the terminal for the shipped binary, a script in tests.
 pub trait Asker {
     fn answer(&self) -> impl Future<Output = Answer>;
 
-    /// None, unless this hears more than answers.
     fn presses(&self) -> impl Stream<Item = Press> {
         stream::empty()
     }

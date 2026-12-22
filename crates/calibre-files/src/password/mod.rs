@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The calibre wireless password between runs: kept only in the OS's credential store, never in
-//! a file, and never printed, logged or traced. Behind a seam, so that tests, and machines with
-//! no credential store, run without one.
+//! Kept only in the OS's credential store, never in a file, and never printed, logged or traced.
+//! Behind a seam, so that tests, and machines with no credential store, run without one.
 
 pub mod command;
 mod os;
@@ -31,8 +30,6 @@ pub trait CredentialStore {
     fn clear(&self) -> Result<Cleared, StoreError>;
 }
 
-/// A password as the user typed it, already one the protocol accepts.
-///
 /// ```
 /// # use calibre_files::password::Secret;
 /// assert!(Secret::new("hunter2").is_some());
@@ -79,7 +76,7 @@ pub enum Cleared {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// This system has no credential store, such as Linux without a Secret Service.
+    /// Such as Linux without a Secret Service.
     Unavailable,
     Failed(Failure),
 }
@@ -124,7 +121,6 @@ pub(crate) mod memory {
 
     use super::{Cleared, CredentialStore, Failure, Secret, StoreError};
 
-    /// A credential store in memory, one that fails, or none at all.
     pub(crate) enum MemoryStore {
         Holding(RefCell<Option<Box<str>>>),
         Failing(Failure),

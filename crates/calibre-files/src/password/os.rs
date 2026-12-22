@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The OS's own credential store: Windows Credential Manager, the macOS keychain, or the Linux
-//! Secret Service over libdbus. Each call opens the store and lets it go again, so nothing of it
-//! outlives the call: no connection, and no thread. On Linux the session bus is opened first, on
-//! its own, so "there is no bus" and "the store on the bus failed" are told apart.
+//! Each call opens the store and lets it go again, so nothing of it outlives the call: no
+//! connection, and no thread. On Linux the session bus is opened first, on its own, so "there is no
+//! bus" and "the store on the bus failed" are told apart.
 
 use std::sync::Arc;
 
@@ -74,7 +73,6 @@ fn classify(error: &keyring_core::Error) -> StoreError {
     }
 }
 
-/// Where a D-Bus error came from: opening the session bus, or the store once the bus was open.
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
@@ -98,10 +96,9 @@ const AUTOLAUNCH_FAILED: &str = "org.freedesktop.DBus.Error.Spawn.ExecFailed";
 #[cfg(target_os = "linux")]
 const NO_SECRET_SERVICE: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 
-/// Whether the error `name` raised at `stage` means there's no store here. Only these do; any
-/// other failure, a locked or refusing keyring among them, is surfaced rather than worked around.
-/// The same name can mean different things: a live store that refuses an algorithm answers
-/// `NotSupported` too.
+/// Only these mean there's no store here; any other failure, a locked or refusing keyring among
+/// them, is surfaced rather than worked around. The same name can mean different things: a live
+/// store that refuses an algorithm answers `NotSupported` too.
 #[cfg(target_os = "linux")]
 fn no_store_here(stage: Stage, name: &str) -> bool {
     matches!(
@@ -113,7 +110,6 @@ fn no_store_here(stage: Stage, name: &str) -> bool {
     )
 }
 
-/// Open the session bus and let it go: no bus is no store, and the store is never asked.
 #[cfg(target_os = "linux")]
 fn session_bus() -> Result<(), StoreError> {
     dbus::blocking::Connection::new_session()

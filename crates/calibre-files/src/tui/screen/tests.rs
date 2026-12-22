@@ -61,7 +61,6 @@ fn text(view: &View, notices: &[Notice], size: (u16, u16)) -> Vec<String> {
     rows
 }
 
-/// Whether a row holds every one of `parts`, in order.
 fn row_with(rows: &[String], parts: &[&str]) -> bool {
     rows.iter().any(|row| {
         parts

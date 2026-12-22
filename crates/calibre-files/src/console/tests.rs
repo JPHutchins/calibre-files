@@ -102,7 +102,7 @@ fn ended(reason: ReportReason, outcomes: [BookOutcome; 2]) -> (Input, SessionRep
     )
 }
 
-/// Feeds `inputs` one second apart through the model and the renderer, and collects every line.
+/// The inputs come one second apart.
 fn run(settings: Settings, inputs: impl IntoIterator<Item = Input>) -> Vec<Line> {
     let start = Moment::now();
     let books = Box::new([
@@ -403,7 +403,6 @@ fn a_refusal_before_any_session_ends_the_run_at_once() {
 }
 
 /// The core ends a session that couldn't start twice: `SessionEnded` and `StartSend`'s error.
-/// Either may reach the console first; the end is reported once, from the error.
 #[test]
 fn a_start_failure_is_reported_once_whichever_end_arrives_first() {
     let failure = StartFailure::PortInUse { port: 9090 };

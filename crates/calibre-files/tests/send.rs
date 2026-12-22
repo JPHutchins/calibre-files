@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The shipped binary, end to end: `calibre-files send` as a child process against the scripted
-//! reader on loopback, with its own config folder.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

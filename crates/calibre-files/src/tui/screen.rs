@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The whole screen, drawn from what there is to show and nothing else.
-
 use std::ffi::OsStr;
 
 use calibre_files_core::DiscoveryStatus;
@@ -28,8 +26,6 @@ pub enum Palette {
 }
 
 impl Palette {
-    /// By the value of `NO_COLOR`.
-    ///
     /// ```
     /// # use calibre_files::tui::screen::Palette;
     /// assert_eq!(Palette::choose(Some("1".as_ref())), Palette::Plain);
@@ -56,12 +52,11 @@ impl Palette {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scene<'a> {
     pub view: &'a View,
-    /// Everything told so far but the progress, which the books show.
+    /// Without the progress, which the books show.
     pub notices: &'a [Notice],
     pub palette: Palette,
 }
 
-/// The panes, or in a window too small for them only the books, and the question over either.
 pub fn draw(frame: &mut Frame<'_>, scene: &Scene<'_>) {
     let window = frame.area();
     let question_area = if window.width < NARROWEST || window.height < LOWEST {
@@ -75,7 +70,7 @@ pub fn draw(frame: &mut Frame<'_>, scene: &Scene<'_>) {
     }
 }
 
-/// Every pane, and where the notices are.
+/// The area of the notices.
 fn panes(frame: &mut Frame<'_>, window: Rect, scene: &Scene<'_>) -> Rect {
     let Scene {
         view,

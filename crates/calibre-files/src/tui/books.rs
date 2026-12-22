@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A row for each book: its place, its name, how far it has got, and its size once that is known.
-
 use calibre_files_core::{BookOutcome, Fate};
 use calibre_files_frontend::{Book, BookState, file_name, percent, size};
 use ratatui::Frame;
@@ -20,10 +18,8 @@ const STATE: u16 = BAR + 5;
 /// The longest of [`ended`]'s words.
 const WORDS: u16 = 19;
 const SIZE: u16 = 9;
-/// The narrowest pane with room for a bar, and for a size.
 const ROOM_FOR_A_BAR: u16 = 60;
 
-/// The rows around the book that is under way, as many as fit `area`.
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: Palette) {
     let place = |index: usize| format!("{index}/{all}", all = books.len());
     let place_width = u16::try_from(columns(&place(books.len()))).unwrap_or(u16::MAX);

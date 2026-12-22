@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Word wrapping, for panes that need to know how many rows a text takes.
+//! For panes that need to know how many rows a text takes.
 
-/// `text` in rows of at most `width` columns, broken at spaces, or within a word wider than a row.
 /// A character wider than `width` still gets a row.
 pub(super) fn wrapped(text: &str, width: u16) -> Vec<&str> {
     let width = usize::from(width).max(1);
@@ -12,7 +11,6 @@ pub(super) fn wrapped(text: &str, width: u16) -> Vec<&str> {
         .collect()
 }
 
-/// The first row and what follows it, unless only spaces are left.
 fn first_row(text: &str, width: usize) -> Option<(&str, &str)> {
     let text = text.trim();
     let fits = longest_fit(text, width)?;
@@ -28,7 +26,6 @@ fn first_row(text: &str, width: usize) -> Option<(&str, &str)> {
     Some((row.trim_end(), rest))
 }
 
-/// Where the longest prefix of `text` that fits `width` ends, or else its first character.
 fn longest_fit(text: &str, width: usize) -> Option<usize> {
     let ends = || {
         text.char_indices()

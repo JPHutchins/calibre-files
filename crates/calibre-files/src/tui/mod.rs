@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The TUI: the session drawn whole on the terminal, from the view and the notices so far.
-
 mod books;
 mod dialog;
 pub mod keys;
@@ -32,7 +30,6 @@ use terminal::{Device, Held, Tty};
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
 
-/// Send what `plan` says on a fresh core and this process's terminal.
 pub fn run(plan: Plan, palette: Palette, sink: &impl Sink) -> Exit {
     let Plan { books, options, .. } = plan;
     run_with(
@@ -63,7 +60,6 @@ fn failure(failed: &Failed<io::Error>) -> (String, Exit) {
     }
 }
 
-/// The TUI on `device`, and on `sink` once the terminal is given back.
 pub struct Tui<'sink, D, S> {
     device: D,
     palette: Palette,
@@ -118,7 +114,7 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
         Ok(())
     }
 
-    /// Then print what must outlast the screen.
+    /// What must outlast the screen is printed once it is closed.
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
         for line in &self.closing.lines {
@@ -133,7 +129,6 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     }
 }
 
-/// What the quiet console prints of the notices: errors, the summary and the warnings.
 struct Closing {
     renderer: Renderer,
     lines: Vec<Line>,
@@ -169,7 +164,7 @@ impl Closing {
     }
 }
 
-/// The notice in `output`, safe to show, unless it is progress, which the books show.
+/// The books show the progress.
 fn told(output: &Output) -> Option<Notice> {
     match output {
         Output::Notice(Notice::Progress { .. })
@@ -182,7 +177,7 @@ fn told(output: &Output) -> Option<Notice> {
     }
 }
 
-/// Whether what `outputs` changed must be drawn now; nothing at all is a request to draw again.
+/// Nothing at all is a request to draw again.
 fn due(outputs: &[Output], drawn: Option<Instant>, now: Instant) -> bool {
     let only_progress = !outputs.is_empty()
         && outputs.iter().all(|output| {
@@ -198,8 +193,8 @@ fn due(outputs: &[Output], drawn: Option<Instant>, now: Instant) -> bool {
     !only_progress || drawn.is_none_or(|drawn| now.saturating_duration_since(drawn) >= SPACING)
 }
 
-/// `notice` with the names in it made safe. The names are cleaned before they are in a sentence,
-/// so that one ending in an unfinished escape sequence can't swallow the rest of it.
+/// The names are cleaned before they are in a sentence, so that one ending in an unfinished escape
+/// sequence can't swallow the rest of it.
 fn cleaned(notice: Notice) -> Notice {
     let named = |file: &BookFile| BookFile(clean(file_name(file)).into());
     let numbered = |book: Numbered| Numbered {
@@ -240,7 +235,6 @@ fn cleaned(notice: Notice) -> Notice {
     }
 }
 
-/// Text from outside, such as a file name, made safe to show.
 fn clean(text: &str) -> String {
     calibre_files_protocol::sanitized(text).collect()
 }

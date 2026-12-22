@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The process's exit status: one code per way a run can end.
-
 use std::process::ExitCode;
 
 use calibre_files_core::{ReportReason, SessionReport, StartSendError};
@@ -10,17 +8,17 @@ use calibre_files_frontend::{Delivered, Ending};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// Every book delivered, or a command other than `send` succeeded.
+    /// Also a command other than `send` that succeeded.
     Success,
     Partial,
-    /// A usage error, a bad setting, or nothing that could be sent.
+    /// Also a bad setting, or nothing that could be sent.
     Usage,
-    /// No reader connected in time, or every connection attempt failed.
+    /// Also when every connection attempt failed.
     NoDevice,
     /// Declined at the confirmation, or cancelled.
     Stopped,
     Aborted,
-    /// The session couldn't start, or the network failed.
+    /// Also a session that couldn't start.
     Network,
 }
 
@@ -38,7 +36,6 @@ impl Exit {
         }
     }
 
-    /// How a `send` ended.
     #[must_use]
     pub fn of_ending(ending: &Ending) -> Self {
         match ending {

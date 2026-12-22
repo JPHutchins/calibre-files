@@ -15,17 +15,15 @@ use serde::Deserialize;
 
 pub use v1::{ConfigV1, NotVersion1, Seconds, SecondsError, V1};
 
-/// The newest document version this binary reads.
 pub const LATEST: u32 = V1::NUMBER;
 
-/// The settings in force, and the keys that were skipped on the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
     pub config: ConfigV1,
     pub unknown: Box<[UnknownKey]>,
 }
 
-/// A key this binary doesn't know, by its dotted path.
+/// By its dotted path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownKey(pub Box<str>);
 
@@ -43,11 +41,10 @@ pub enum Problem {
     Newer { found: u32 },
 }
 
-/// Neither a home folder nor the OS's settings folder could be found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSettingsFolder;
 
-/// Where this user's `config.toml` lives, whether or not it exists.
+/// The file may not exist.
 ///
 /// # Errors
 ///
@@ -72,8 +69,6 @@ fn settings_folder(base: &impl etcetera::BaseStrategy) -> PathBuf {
     base.config_dir()
 }
 
-/// The settings at `path`; a missing file means every default.
-///
 /// # Errors
 ///
 /// When the file can't be read, isn't valid, or is from a newer calibre-files.
@@ -92,7 +87,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     })
 }
 
-/// Just the document's version, every other key left for the version's own type.
+/// Every other key is left for the version's own type.
 #[derive(Deserialize)]
 struct VersionOnly {
     version: Option<u32>,

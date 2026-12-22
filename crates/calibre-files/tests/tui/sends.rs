@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The shipped binary's sends, watched and answered through its terminal.
-
 use core::time::Duration;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -22,7 +20,6 @@ use crate::pty::{ENTER, Ended, Terminal};
 const ASKED: &str = "[y/N]";
 const CTRL_C: &str = "\u{3}";
 
-/// A send of one book in its own folder, on a port of its own.
 struct Send {
     terminal: Terminal,
     port: u16,
@@ -50,7 +47,7 @@ fn unused_port() -> u16 {
     .unwrap()
 }
 
-/// `send <flags> <book>` as at a person's terminal, unless `environment` says otherwise.
+/// As at a person's terminal, unless `environment` says otherwise.
 fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send {
     send_in((24, 80), book_bytes, flags, environment)
 }
@@ -70,7 +67,6 @@ fn send_in(
     )
 }
 
-/// [`send`], as the command `launched` makes of it.
 fn send_by(
     launched: impl FnOnce(Command) -> Command,
     (rows, columns): (u16, u16),
@@ -280,8 +276,7 @@ fn books_without_a_command_are_sent() {
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
 }
 
-/// The names of the process's threads but the main one; one that hasn't named itself yet still
-/// has the main one's.
+/// One that hasn't named itself yet still has the main one's name.
 fn threads(pid: u32) -> Vec<String> {
     std::fs::read_dir(format!("/proc/{pid}/task"))
         .into_iter()
@@ -334,7 +329,6 @@ fn a_send_adds_one_thread_for_the_keys_and_none_for_the_question() {
     );
 }
 
-/// The log and the terminal never mix.
 #[test]
 fn the_log_goes_to_its_file_and_never_to_the_screen() {
     let flags = ["--log", "debug", "--log-file", "tui.log"];
@@ -368,7 +362,6 @@ fn logged(folder: &Path) -> String {
     std::fs::read_to_string(folder.join("tui.log")).unwrap()
 }
 
-/// Everything that is refused is refused on the normal screen.
 #[rstest]
 #[case::filter(&["--log", "["], "--log \"[\" isn't a log filter")]
 #[case::log_file(&["--log-file", "missing/tui.log"], "can't be opened for appending")]
@@ -398,7 +391,6 @@ fn the_tui_without_a_terminal_is_refused_before_listening() {
     );
 }
 
-/// In CI, even at a terminal, a send prints lines.
 #[test]
 fn the_console_runs_in_ci() {
     let Send {
@@ -455,7 +447,6 @@ const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
 /// The shell's own process group, which is the foreground one.
 const CHILD: &str = r#""$@"; exit $?"#;
 
-/// `program` as a shell's `script` runs it.
 fn in_a_shell(script: &str, program: &Command) -> Command {
     let mut shell = Command::new("bash");
     shell

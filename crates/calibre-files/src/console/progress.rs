@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Which progress reports become a line: one at each further tenth of a book, and none sooner
-//! than two seconds after the last.
-
 use core::time::Duration;
 use std::time::Instant;
 
@@ -12,7 +9,6 @@ use calibre_files_frontend::tenths;
 
 pub const SPACING: Duration = Duration::from_secs(2);
 
-/// The last progress line printed, if any.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProgressGate {
     last: Option<Shown>,
@@ -26,7 +22,6 @@ struct Shown {
 }
 
 impl ProgressGate {
-    /// The gate after `sent` of `length` bytes of `book` at `now`, and whether a line is due.
     #[must_use]
     pub fn admit(self, book: BookIndex, sent: u64, length: u64, now: Instant) -> (Self, bool) {
         let tenths = tenths(sent, length);
@@ -68,7 +63,7 @@ mod tests {
     const FIRST: BookIndex = BookIndex(0);
     const SECOND: BookIndex = BookIndex(1);
 
-    /// Feeds `(book, sent, seconds after start)` reports of 1000-byte books through the gate.
+    /// Each report is `(book, sent, seconds after start)`.
     fn printed(reports: &[(BookIndex, u64, u64)]) -> Vec<(BookIndex, u64)> {
         let start = Instant::now();
         reports

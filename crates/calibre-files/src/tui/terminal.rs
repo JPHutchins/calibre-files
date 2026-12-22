@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Taking the terminal over, and giving it back however the run ends.
-
 use std::io::{self, Stdout, Write};
 use std::panic::{self, PanicHookInfo};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,7 +13,7 @@ use ratatui::crossterm::terminal::{LeaveAlternateScreen, disable_raw_mode};
 
 use super::screen::{Scene, draw};
 
-/// What is changed about the terminal, in order; it is put back in the reverse.
+/// In order; each is undone in the reverse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     RawMode,
@@ -45,7 +43,6 @@ pub trait Device {
     fn draw(&mut self, scene: &Scene<'_>) -> io::Result<()>;
 }
 
-/// Every step, or, when one fails, none.
 pub(super) fn open(device: &mut impl Device) -> io::Result<()> {
     Step::ALL.iter().enumerate().try_for_each(|(done, step)| {
         device.enter(*step).map_err(|error| {
@@ -61,12 +58,11 @@ pub(super) fn open(device: &mut impl Device) -> io::Result<()> {
     })
 }
 
-/// Try to put everything back, whatever fails; the error is the first.
+/// Every step is tried, whatever fails; the error is the first.
 pub(super) fn close(device: &mut impl Device) -> io::Result<()> {
     undo(device, Step::ALL.iter())
 }
 
-/// What to tell the user when the terminal wasn't put back.
 pub(super) fn stuck(error: &io::Error) -> String {
     format!("the terminal couldn't be put back as it was ({error}): if it misbehaves, run reset")
 }
@@ -81,7 +77,6 @@ fn undo<'a>(
         .fold(Ok(()), Result::and)
 }
 
-/// This process's terminal.
 #[derive(Default)]
 pub struct Tty {
     screen: Option<Terminal<CrosstermBackend<Stdout>>>,
@@ -148,7 +143,6 @@ impl Held {
         Self(Arc::new(Mutex::new(Holding::Yes(Vec::new()))))
     }
 
-    /// Whether `said` is held; it isn't once the terminal is back.
     pub(super) fn hold(&self, said: String) -> bool {
         match &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner) {
             Holding::Yes(held) => {
@@ -159,7 +153,7 @@ impl Held {
         }
     }
 
-    /// Everything held, and nothing is from now on; `None` if that was so already.
+    /// `None` if it was released already.
     pub(super) fn release(&self) -> Option<Vec<String>> {
         match core::mem::replace(
             &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner),
@@ -219,7 +213,6 @@ mod tests {
         Leave(Step),
     }
 
-    /// A terminal that refuses `refused`, and records everything asked of it.
     struct Refusing {
         refused: &'static [Did],
         asked: Vec<Did>,

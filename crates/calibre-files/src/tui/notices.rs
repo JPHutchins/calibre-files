@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What the user has been told, the latest at the bottom.
-
 use calibre_files_core::{BookOutcome, Fate};
 use calibre_files_frontend::Notice;
 use ratatui::Frame;
@@ -13,7 +11,6 @@ use ratatui::text::{Line, Text};
 use super::screen::Palette;
 use super::wrap::wrapped;
 
-/// The last of `notices` that fit `area`.
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, notices: &[Notice], palette: Palette) {
     let height = usize::from(area.height);
     let rows: Vec<Line<'_>> = notices
