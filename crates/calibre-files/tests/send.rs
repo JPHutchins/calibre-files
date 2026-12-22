@@ -175,6 +175,17 @@ fn an_unknown_config_key_is_a_warning_and_the_send_goes_ahead() {
     );
 }
 
+#[test]
+fn a_file_taken_for_a_flag_is_a_usage_error_with_its_controls_escaped() {
+    let child = Child::run(&["send", "--\u{1b}[31mAnn.txt"], None);
+    assert_eq!(child.code, Some(2), "{child:?}");
+    assert!(child.stdout.is_empty(), "{child:?}");
+    assert_eq!(
+        child.stderr.first().map(String::as_str),
+        Some(r"error: unexpected argument '--\u{1b}[31mAnn.txt' found")
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[rstest::rstest]
 #[case::send(&["send", "missing.txt", "--yes", "--no-discovery"])]

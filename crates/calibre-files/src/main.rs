@@ -18,13 +18,17 @@ use calibre_files_frontend::shown_path;
 use clap::Parser;
 
 fn main() -> ExitCode {
-    match Cli::parse()
-        .chosen()
-        .unwrap_or_else(|refused| refused.exit())
-    {
-        Command::Send(args) => send(&args),
-        Command::Password { action } => password(&action),
-        Command::Config { action } => settings(&action),
+    use calibre_files::cli::shown_error;
+
+    match Cli::try_parse().and_then(Cli::chosen) {
+        Ok(Command::Send(args)) => send(&args),
+        Ok(Command::Password { action }) => password(&action),
+        Ok(Command::Config { action }) => settings(&action),
+        Err(refused) if refused.use_stderr() => {
+            drop(io::stderr().write_all(shown_error(&refused).as_bytes()));
+            Exit::Usage
+        }
+        Err(asked_for) => asked_for.exit(),
     }
     .into()
 }
