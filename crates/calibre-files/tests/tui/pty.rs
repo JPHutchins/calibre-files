@@ -42,8 +42,12 @@ pub struct Ended {
 
 impl Terminal {
     pub fn run(command: Command) -> Self {
+        Self::run_in(command, 24, 80)
+    }
+
+    pub fn run_in(command: Command, rows: u16, columns: u16) -> Self {
         let (pty, pts) = blocking::open().unwrap();
-        pty.resize(Size::new(24, 80)).unwrap();
+        pty.resize(Size::new(rows, columns)).unwrap();
         let before = settings(&pty);
         let written = Arc::new(Mutex::new(Vec::new()));
         let mut output = File::from(pty.as_fd().try_clone_to_owned().unwrap());

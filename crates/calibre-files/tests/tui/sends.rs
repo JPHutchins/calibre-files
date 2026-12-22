@@ -6,6 +6,7 @@
 use core::time::Duration;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::process::Command;
 use std::thread::{self, JoinHandle};
 
 use calibre_files::tui::keys::KEYS_THREAD;
@@ -51,6 +52,32 @@ fn unused_port() -> u16 {
 
 /// `send <flags> <book>` as at a person's terminal, unless `environment` says otherwise.
 fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send {
+    send_in((24, 80), book_bytes, flags, environment)
+}
+
+fn send_in(
+    size: (u16, u16),
+    book_bytes: usize,
+    flags: &[&str],
+    environment: &[(&str, &str)],
+) -> Send {
+    send_by(
+        core::convert::identity,
+        size,
+        book_bytes,
+        flags,
+        environment,
+    )
+}
+
+/// [`send`], as the command `launched` makes of it.
+fn send_by(
+    launched: impl FnOnce(Command) -> Command,
+    (rows, columns): (u16, u16),
+    book_bytes: usize,
+    flags: &[&str],
+    environment: &[(&str, &str)],
+) -> Send {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(
         folder.path().join("Dune - Herbert.txt"),
@@ -68,7 +95,7 @@ fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send
         .args(flags)
         .arg("Dune - Herbert.txt");
     Send {
-        terminal: Terminal::run(command),
+        terminal: Terminal::run_in(launched(command), rows, columns),
         port,
         folder,
     }
@@ -384,4 +411,129 @@ fn the_console_runs_in_ci() {
     let ended = terminal.end();
     assert_eq!(ended.status.code(), Some(0), "{ended:?}");
     assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+/// As on a serial line, or in a pseudo-terminal that a script opened.
+#[rstest]
+#[case::neither(0, 0)]
+#[case::no_rows(0, 80)]
+#[case::no_columns(24, 0)]
+fn the_console_runs_in_a_terminal_without_a_size(#[case] rows: u16, #[case] columns: u16) {
+    let Send {
+        terminal,
+        port,
+        folder: _folder,
+    } = send_in((rows, columns), 100, &[], &[]);
+    let reader = reader(port, ReaderScript::default());
+    terminal.wait_for(ASKED);
+    terminal.press("y\n");
+    assert_eq!(reader.join().unwrap().books.len(), 1);
+    let ended = terminal.end();
+    assert_eq!(ended.status.code(), Some(0), "{ended:?}");
+    assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+/// Some openers set the size only once the program is running.
+#[test]
+fn the_tui_that_was_asked_for_is_drawn_once_the_terminal_has_a_size() {
+    let Send {
+        terminal,
+        folder: _folder,
+        ..
+    } = send_in((0, 0), 100, &["--ui", "tui"], &[]);
+    terminal.wait_for(ENTER);
+    terminal.resize(24, 80);
+    terminal.wait_for("Notices");
+    terminal.press("q");
+    exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
+}
+
+/// A shell with job control starts a job of its own, and waits for it.
+const JOB: &str = r#"set -m; "$@" & wait $!"#;
+/// `timeout` moves to a process group of its own; the shell keeps the terminal's foreground.
+const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
+/// The shell's own process group, which is the foreground one.
+const CHILD: &str = r#""$@"; exit $?"#;
+
+/// `program` as a shell's `script` runs it.
+fn in_a_shell(script: &str, program: &Command) -> Command {
+    let mut shell = Command::new("bash");
+    shell
+        .args(["-c", script, "bash"])
+        .arg(program.get_program())
+        .args(program.get_args())
+        .current_dir(program.get_current_dir().unwrap());
+    for (name, value) in program.get_envs() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
+    shell
+}
+
+#[rstest]
+#[case::a_shells_job(JOB)]
+#[case::under_timeout(TIMEOUT)]
+fn the_console_runs_in_the_background(#[case] script: &str) {
+    let Send {
+        terminal,
+        port,
+        folder: _folder,
+    } = send_by(
+        |program| in_a_shell(script, &program),
+        (24, 80),
+        100,
+        &["--yes"],
+        &[],
+    );
+    let received = reader(port, ReaderScript::default()).join().unwrap();
+    assert_eq!(received.books.len(), 1);
+    let ended = terminal.end();
+    assert_eq!(ended.status.code(), Some(0), "{ended:?}");
+    assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+#[rstest]
+#[case::a_shells_job(JOB)]
+#[case::under_timeout(TIMEOUT)]
+fn the_tui_in_the_background_is_refused_before_listening(#[case] script: &str) {
+    let Send {
+        terminal,
+        folder: _folder,
+        ..
+    } = send_by(
+        |program| in_a_shell(script, &program),
+        (24, 80),
+        100,
+        &["--ui", "tui"],
+        &[],
+    );
+    let ended = terminal.end();
+    assert_eq!(ended.status.code(), Some(2), "{ended:?}");
+    assert!(
+        ended
+            .written
+            .contains("--ui tui needs to run in the terminal's foreground"),
+        "{ended:?}"
+    );
+    assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+#[test]
+fn the_tui_runs_in_a_foreground_that_a_shell_leads() {
+    let Send {
+        terminal,
+        folder: _folder,
+        ..
+    } = send_by(
+        |program| in_a_shell(CHILD, &program),
+        (24, 80),
+        100,
+        &[],
+        &[],
+    );
+    terminal.wait_for("Notices");
+    terminal.press("q");
+    exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }

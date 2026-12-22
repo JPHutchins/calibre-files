@@ -366,6 +366,59 @@ fn more_books_than_rows_shows_the_ones_around_the_book_under_way() {
 }
 
 #[rstest]
+#[case::while_sending(BookState::Sending { sent: 1, length: length(2) }, &["30/50", "50%"])]
+#[case::between_two_books(finished(Fate::Delivered, Some(2)), &["30/50", "delivered"])]
+fn a_book_still_waiting_doesnt_hold_the_rows_back(
+    #[case] thirtieth: BookState,
+    #[case] shown: &[&str],
+) {
+    let books: Vec<(&str, BookState)> = (1..=50)
+        .map(|place| {
+            (
+                DUNE,
+                match place {
+                    1..30 if place != 2 => finished(Fate::Delivered, Some(2)),
+                    30 => thirtieth.clone(),
+                    _ => BookState::Waiting,
+                },
+            )
+        })
+        .collect();
+    let rows = text(
+        &view(connected(), Confirming::NotAsked, &books),
+        &[],
+        (80, 24),
+    );
+    assert!(row_with(&rows, shown));
+    assert!(row_with(&rows, &["31/50", "waiting"]));
+}
+
+/// The reader confirms a book only by answering the next request.
+#[test]
+fn a_written_book_stays_in_view_while_those_after_it_are_skipped() {
+    let books: Vec<(&str, BookState)> = (1..=50)
+        .map(|place| {
+            (
+                DUNE,
+                match place {
+                    1 => BookState::Sending {
+                        sent: 2,
+                        length: length(2),
+                    },
+                    _ => finished(Fate::SkippedUnacceptedExtension, None),
+                },
+            )
+        })
+        .collect();
+    let rows = text(
+        &view(connected(), Confirming::NotAsked, &books),
+        &[],
+        (80, 24),
+    );
+    assert!(row_with(&rows, &["│1/50", "100%"]));
+}
+
+#[rstest]
 #[case::too_low((80, 5))]
 #[case::too_narrow((20, 8))]
 fn a_small_window_still_asks(#[case] size: (u16, u16)) {

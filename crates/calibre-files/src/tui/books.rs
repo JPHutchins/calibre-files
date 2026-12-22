@@ -60,8 +60,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: P
 fn first_shown(books: &[Book], rows: usize) -> usize {
     books
         .iter()
-        .position(|book| !matches!(book.state, BookState::Finished { .. }))
-        .unwrap_or(books.len())
+        .position(|book| matches!(book.state, BookState::Sending { .. }))
+        .or_else(|| {
+            books
+                .iter()
+                .rposition(|book| matches!(book.state, BookState::Finished { .. }))
+                .map(|last| last.saturating_add(1))
+        })
+        .unwrap_or_default()
         .saturating_sub(rows / 2)
         .min(books.len().saturating_sub(rows))
 }
