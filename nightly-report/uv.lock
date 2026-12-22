@@ -81,7 +81,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "camas", specifier = "==0.1.31" },
+    { name = "camas", specifier = "==0.1.34" },
     { name = "mypy" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.4" },
@@ -89,9 +89,9 @@ dev = [
 
 [[package]]
 name = "camas"
-version = "0.1.31"
+version = "0.1.34"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/05/05/4c367507b34ce163725feeb562e366b51f1ec72f224655a9fb1301b6664e/camas-0.1.31.tar.gz", hash = "sha256:c6191de6246b977268d450bf1574b36b5942063b51a5abd2480720dbb0470309", size = 262571, upload-time = "2026-10-10T19:27:39.969Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/75/1aa4f71a3e596b8dac212f32d072be17f60d63167e842f1a0beba3a05176/camas-0.1.34.tar.gz", hash = "sha256:cdf1af71d6e9da90141093a6b5ed75a3ec79bab80b41c73c09ae647bbb383990", size = 298893, upload-time = "2026-12-22T07:20:43.944Z" }
 
 [[package]]
 name = "colorama"
