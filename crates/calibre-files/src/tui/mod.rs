@@ -6,6 +6,7 @@ mod dialog;
 mod hangup;
 pub mod keys;
 mod notices;
+pub mod pick;
 pub mod screen;
 pub mod terminal;
 mod wrap;
