@@ -93,7 +93,8 @@ fn next() -> io::Result<Option<Event>> {
 /// # use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
 /// let key = |code: KeyCode| pressed(&Event::Key(code.into()));
 /// assert_eq!(key(KeyCode::Char('y')), Some(Press::Action(Action::Answer(Answer::Yes))));
-/// assert_eq!(key(KeyCode::Enter), Some(Press::Action(Action::Answer(Answer::No))));
+/// assert_eq!(key(KeyCode::Char('n')), Some(Press::Action(Action::Answer(Answer::No))));
+/// assert_eq!(key(KeyCode::Enter), Some(Press::Dismiss));
 /// assert_eq!(key(KeyCode::Char('q')), Some(Press::Action(Action::Stop)));
 /// assert_eq!(key(KeyCode::Char('x')), None);
 /// assert_eq!(pressed(&Event::Resize(80, 24)), Some(Press::Redraw));
@@ -106,7 +107,7 @@ pub fn pressed(event: &Event) -> Option<Press> {
             modifiers,
             kind: KeyEventKind::Press,
             ..
-        }) => key(*code, *modifiers).map(Press::Action),
+        }) => key(*code, *modifiers),
         Event::Resize(_, _) => Some(Press::Redraw),
         Event::Key(_)
         | Event::FocusGained
@@ -116,15 +117,16 @@ pub fn pressed(event: &Event) -> Option<Press> {
     }
 }
 
-fn key(code: KeyCode, modifiers: KeyModifiers) -> Option<Action> {
+fn key(code: KeyCode, modifiers: KeyModifiers) -> Option<Press> {
     let plain = modifiers.difference(KeyModifiers::SHIFT).is_empty();
     match code {
-        KeyCode::Char('c' | 'C') if modifiers.contains(KeyModifiers::CONTROL) => Some(Action::Stop),
-        KeyCode::Char('q' | 'Q') if plain => Some(Action::Stop),
-        KeyCode::Char('y' | 'Y') if plain => Some(Action::Answer(Answer::Yes)),
-        KeyCode::Char('n' | 'N') | KeyCode::Esc | KeyCode::Enter if plain => {
-            Some(Action::Answer(Answer::No))
+        KeyCode::Char('c' | 'C') if modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Press::Action(Action::Stop))
         }
+        KeyCode::Char('q' | 'Q') if plain => Some(Press::Action(Action::Stop)),
+        KeyCode::Char('y' | 'Y') if plain => Some(Press::Action(Action::Answer(Answer::Yes))),
+        KeyCode::Char('n' | 'N') if plain => Some(Press::Action(Action::Answer(Answer::No))),
+        KeyCode::Esc | KeyCode::Enter if plain => Some(Press::Dismiss),
         _ => None,
     }
 }
@@ -144,6 +146,7 @@ mod tests {
 
     const YES: Option<Press> = Some(Press::Action(Action::Answer(Answer::Yes)));
     const NO: Option<Press> = Some(Press::Action(Action::Answer(Answer::No)));
+    const DISMISS: Option<Press> = Some(Press::Dismiss);
     const STOP: Option<Press> = Some(Press::Action(Action::Stop));
 
     #[rstest]
@@ -151,8 +154,8 @@ mod tests {
     #[case(KeyCode::Char('Y'), KeyModifiers::SHIFT, YES)]
     #[case(KeyCode::Char('n'), KeyModifiers::NONE, NO)]
     #[case(KeyCode::Char('N'), KeyModifiers::SHIFT, NO)]
-    #[case(KeyCode::Esc, KeyModifiers::NONE, NO)]
-    #[case(KeyCode::Enter, KeyModifiers::NONE, NO)]
+    #[case(KeyCode::Esc, KeyModifiers::NONE, DISMISS)]
+    #[case(KeyCode::Enter, KeyModifiers::NONE, DISMISS)]
     #[case(KeyCode::Char('q'), KeyModifiers::NONE, STOP)]
     #[case(KeyCode::Char('Q'), KeyModifiers::SHIFT, STOP)]
     #[case(KeyCode::Char('c'), KeyModifiers::CONTROL, STOP)]

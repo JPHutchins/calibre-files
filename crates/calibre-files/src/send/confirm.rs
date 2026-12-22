@@ -27,6 +27,8 @@ pub fn answer_from(line: Option<&str>) -> Answer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Action(Action),
+    /// No to a question; it closes an end that stays open.
+    Dismiss,
     /// What is on the screen no longer fits it; nothing happened to the session.
     Redraw,
 }

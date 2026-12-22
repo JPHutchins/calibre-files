@@ -157,6 +157,21 @@ fn numbered(index: u32, of: usize, file: &str) -> Numbered {
     }
 }
 
+#[rstest]
+#[case::underway(
+    Run::Underway,
+    "└ y/n answer · q or Ctrl+C stop (twice: stop at once) ─"
+)]
+#[case::ended(Run::Ended, "└ q, Enter, Esc or Ctrl+C close ─")]
+#[case::stopped(Run::Stopped, "└ q, Enter, Esc or Ctrl+C close ─")]
+fn the_bottom_line_says_what_the_keys_do_now(#[case] run: Run, #[case] keys: &str) {
+    let view = View {
+        run,
+        ..view(Reader::Unheard, Confirming::NotAsked, &[])
+    };
+    assert!(row_with(&text(&view, &[], (80, 16)), &[keys]));
+}
+
 #[test]
 fn until_it_listens_the_books_are_being_read() {
     let shown = |run, state| {

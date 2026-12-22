@@ -36,6 +36,19 @@ fn a_send_whose_terminal_is_gone_is_stopped(#[case] keys: &str) {
     assert_eq!(status.code(), Some(5), "{status:?}");
 }
 
+/// Nothing is drawn any more, so only looking for a hang-up can tell that nobody can close it.
+#[rstest]
+#[case::untouched("")]
+#[case::after_a_key("x")]
+#[case::after_an_unknown_key("\u{1b}[E")]
+fn an_end_whose_terminal_is_gone_is_closed(#[case] keys: &str) {
+    use crate::pty::CLOSING;
+
+    let (command, _folder) = send("Missing.txt");
+    let status = hung_up_after(CLOSING, keys, command);
+    assert_eq!(status.code(), Some(2), "{status:?}");
+}
+
 /// One at a time, they would take longer than a test may.
 #[test]
 fn keys_typed_together_are_read_together() {

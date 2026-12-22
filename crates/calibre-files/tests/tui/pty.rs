@@ -17,6 +17,8 @@ use pty_process::Size;
 use pty_process::blocking::{self, Pty};
 use rustix::termios::{LocalModes, tcgetattr};
 
+/// Of the line that says which keys close the end, the part that is drawn in one piece.
+pub const CLOSING: &str = "close";
 pub const ENTER: &str = "\u{1b}[?1049h";
 pub const LEAVE: &str = "\u{1b}[?1049l";
 pub const SHOW: &str = "\u{1b}[?25h";
@@ -131,6 +133,16 @@ impl Terminal {
 
     pub fn press(&self, keys: &str) {
         (&self.pty).write_all(keys.as_bytes()).unwrap();
+    }
+
+    pub fn close_with(&self, keys: &str) {
+        self.wait_for(CLOSING);
+        self.press(keys);
+    }
+
+    pub fn runs_for(&mut self, time: Duration) -> bool {
+        thread::sleep(time);
+        self.child.try_wait().unwrap().is_none()
     }
 
     pub fn resize(&self, rows: u16, columns: u16) {

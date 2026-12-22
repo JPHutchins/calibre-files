@@ -5,16 +5,17 @@
 //! answer, a key, a timer) arrives on one channel.
 
 use core::fmt::Display;
+use core::pin::Pin;
 use core::time::Duration;
 
-use async_channel::Sender;
+use async_channel::{Receiver, Sender};
 use async_executor::LocalExecutor;
 use async_signal::{Signal, Signals};
 use calibre_files_core::{
     BookFile, Core, Event, Hooks, Observer, SendOptions, StartSend, ValidateInputs, Validated,
 };
 use calibre_files_frontend::{
-    Action, CoreRequest, Ending, Frontend, Input, Model, Output, Timer, Unstarted,
+    Action, CoreRequest, Ending, Frontend, Input, Model, Output, Timer, Unstarted, View,
 };
 use futures_lite::{Stream, StreamExt, future, stream};
 
@@ -24,8 +25,12 @@ use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
 
+/// A press meant for a question that the end took away mustn't close the end unread.
+const UNREAD: Duration = Duration::from_secs(1);
+
 enum Heard {
     Input(Input),
+    Dismiss,
     Redraw,
 }
 
@@ -33,6 +38,7 @@ impl From<Press> for Heard {
     fn from(press: Press) -> Self {
         match press {
             Press::Action(action) => Self::Input(Input::Action(action)),
+            Press::Dismiss => Self::Dismiss,
             Press::Redraw => Self::Redraw,
         }
     }
@@ -125,8 +131,21 @@ pub(crate) fn after(timer: Timer) -> Duration {
 }
 
 enum Halt<E> {
-    Ended(Box<Ending>),
+    Ended(Box<Ended>),
     Failed(E),
+}
+
+struct Ended {
+    ending: Ending,
+    model: Model,
+    shown: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Closed {
+    Dismissed,
+    Stopped,
+    Undrawn,
 }
 
 struct Session<'a, 'executor, H, A> {
@@ -146,6 +165,8 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         interrupts: Option<&'executor Signals>,
         frontend: &mut F,
     ) -> Result<Ending, F::Error> {
+        use calibre_files_frontend::{Answer, Run};
+
         let (inputs, received) = async_channel::unbounded::<Heard>();
         if let Some(signals) = interrupts {
             self.forward(
@@ -155,11 +176,15 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         }
         self.forward(self.asker.presses().map(Heard::from), &inputs);
         self.check(books.clone(), &inputs);
-        match core::pin::pin!(received.map(Ok))
+        let mut received = core::pin::pin!(received);
+        let halted = received
+            .as_mut()
+            .map(Ok)
             .try_fold(unchecked, |model, heard| {
                 let checked = matches!(heard, Heard::Input(Input::Checked));
                 let (model, outputs) = match heard {
                     Heard::Input(input) => model.step(input),
+                    Heard::Dismiss => model.step(Input::Action(Action::Answer(Answer::No))),
                     Heard::Redraw => (model, Vec::new()),
                 };
                 let presented = frontend
@@ -177,7 +202,11 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     | Output::Start(_) => None,
                 });
                 match (ending, presented) {
-                    (Some(ending), _) => Err(Halt::Ended(Box::new(ending))),
+                    (Some(ending), presented) => Err(Halt::Ended(Box::new(Ended {
+                        ending,
+                        model,
+                        shown: presented.is_ok(),
+                    }))),
                     (None, Err(error)) => Err(Halt::Failed(error)),
                     (None, Ok(())) => {
                         if checked {
@@ -187,13 +216,23 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     }
                 }
             })
-            .await
-        {
-            Err(Halt::Ended(ending)) => {
-                if let Ending::Stopped { books } = *ending {
+            .await;
+        match halted {
+            Err(Halt::Ended(ended)) => {
+                let Ended {
+                    ending,
+                    model,
+                    shown,
+                } = *ended;
+                if let Ending::Stopped { books } = ending {
                     tracing::info!(books, "stopped while the files were still checked");
                 }
-                Ok(*ending)
+                if F::STAYS_OPEN && shown && model.view().run == Run::Ended {
+                    tracing::debug!("the end stays open");
+                    let closed = closed(received, model.view(), frontend).await;
+                    tracing::debug!(?closed, "the end is closed");
+                }
+                Ok(ending)
             }
             Err(Halt::Failed(error)) => Err(error),
             Ok(_) => future::pending().await,
@@ -289,6 +328,29 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             Output::Observed(_) | Output::Notice(_) | Output::Ended(_) => {}
         }
     }
+}
+
+/// `None` can't happen while anything can still be heard.
+async fn closed<F: Frontend<Error: Display>>(
+    mut received: Pin<&mut Receiver<Heard>>,
+    view: &View,
+    frontend: &mut F,
+) -> Option<Closed> {
+    use std::time::Instant;
+
+    let shown = Instant::now();
+    received
+        .find_map(|heard| match heard {
+            Heard::Input(Input::Action(Action::Stop)) => Some(Closed::Stopped),
+            Heard::Dismiss => (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed),
+            Heard::Redraw => frontend
+                .present(&[], view)
+                .inspect_err(|error| tracing::error!(%error, "the end can't be shown any more"))
+                .err()
+                .map(|_| Closed::Undrawn),
+            Heard::Input(_) => None,
+        })
+        .await
 }
 
 #[cfg(test)]
@@ -897,6 +959,185 @@ mod tests {
         assert_eq!(
             redraws(&[Press::Redraw, Press::Redraw, Press::Action(Action::Stop)]),
             unasked.saturating_add(2)
+        );
+    }
+
+    /// Presses each once the time before it has passed since the end, or since the last one.
+    struct Afterwards {
+        presses: &'static [(Duration, Press)],
+        ended: Receiver<()>,
+    }
+
+    impl Asker for Afterwards {
+        fn answer(&self) -> impl Future<Output = Answer> {
+            core::future::pending()
+        }
+
+        fn presses(&self) -> impl Stream<Item = Press> {
+            use futures_lite::StreamExt;
+
+            stream::once_future(self.ended.recv())
+                .flat_map(|_| stream::iter(self.presses.iter().copied()))
+                .then(|(after, press)| async move {
+                    async_io::Timer::after(after).await;
+                    press
+                })
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Drawing {
+        Works,
+        FailsAtTheEnd,
+        FailsAfterwards,
+    }
+
+    struct Staying {
+        ended: Sender<()>,
+        drawing: Drawing,
+        afterwards: Vec<Vec<Output>>,
+    }
+
+    impl Frontend for Staying {
+        type Error = Stage;
+
+        const STAYS_OPEN: bool = true;
+
+        fn setup(&mut self) -> Result<(), Stage> {
+            Ok(())
+        }
+
+        fn present(&mut self, outputs: &[Output], view: &View) -> Result<(), Stage> {
+            use calibre_files_frontend::Run;
+
+            if outputs
+                .iter()
+                .any(|output| matches!(output, Output::Ended(_)))
+            {
+                self.ended.try_send(()).unwrap();
+                if self.drawing == Drawing::FailsAtTheEnd {
+                    return Err(Stage::End);
+                }
+            } else if view.run != Run::Underway {
+                self.afterwards.push(outputs.to_vec());
+                if self.drawing == Drawing::FailsAfterwards {
+                    return Err(Stage::End);
+                }
+            }
+            Ok(())
+        }
+
+        fn teardown(&mut self) -> Result<(), Stage> {
+            Ok(())
+        }
+    }
+
+    /// Of a send that no reader comes for. On a thread of its own, so that an end that nothing
+    /// closes fails instead.
+    fn stayed(
+        presses: &'static [(Duration, Press)],
+        drawing: Drawing,
+        hint_after: Duration,
+    ) -> (Result<Exit, Failed<Stage>>, Vec<Vec<Output>>) {
+        let (sent, closed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let dir = tempfile::tempdir().unwrap();
+            let book = dir.path().join("Hobbit - Tolkien.txt");
+            std::fs::write(&book, b"A small book.\n").unwrap();
+            let (ended, once_it_ended) = async_channel::bounded(1);
+            let mut frontend = Staying {
+                ended,
+                drawing,
+                afterwards: Vec::new(),
+            };
+            let returned = run_with(
+                &Core::new(),
+                Box::new([BookFile(book.to_str().unwrap().into())]),
+                SendOptions {
+                    port: 0,
+                    connect_timeout: Milliseconds(100),
+                    admission: Admission::Open,
+                    sources: SourcePolicy::default(),
+                    discovery: Discovery::Off,
+                },
+                &Afterwards {
+                    presses,
+                    ended: once_it_ended,
+                },
+                &mut frontend,
+                hint_after,
+            );
+            sent.send((returned, frontend.afterwards)).unwrap();
+        });
+        closed.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
+    const AT_ONCE: Duration = Duration::ZERO;
+    const STOP: Press = Press::Action(Action::Stop);
+
+    #[test]
+    fn an_end_that_stays_open_is_only_drawn_again_until_it_is_closed() {
+        assert_eq!(
+            stayed(
+                &[
+                    (AT_ONCE, Press::Dismiss),
+                    (AT_ONCE, Press::Action(Action::Answer(Answer::No))),
+                    (AT_ONCE, Press::Redraw),
+                    (AT_ONCE, STOP),
+                    (AT_ONCE, Press::Redraw),
+                ],
+                Drawing::Works,
+                after(Timer::FirewallHint),
+            ),
+            (Ok(Exit::NoDevice), vec![vec![]])
+        );
+    }
+
+    #[test]
+    fn an_end_that_was_there_to_be_read_can_be_dismissed() {
+        assert_eq!(
+            stayed(
+                &[
+                    (super::UNREAD, Press::Redraw),
+                    (AT_ONCE, Press::Dismiss),
+                    (AT_ONCE, Press::Redraw),
+                ],
+                Drawing::Works,
+                after(Timer::FirewallHint),
+            ),
+            (Ok(Exit::NoDevice), vec![vec![]])
+        );
+    }
+
+    #[test]
+    fn an_end_that_cant_be_shown_any_more_is_closed() {
+        assert_eq!(
+            stayed(
+                &[(AT_ONCE, Press::Redraw)],
+                Drawing::FailsAfterwards,
+                after(Timer::FirewallHint)
+            ),
+            (Ok(Exit::NoDevice), vec![vec![]])
+        );
+    }
+
+    #[test]
+    fn an_end_that_was_never_shown_doesnt_stay_open() {
+        assert_eq!(
+            stayed(&[], Drawing::FailsAtTheEnd, after(Timer::FirewallHint)),
+            (Ok(Exit::NoDevice), vec![])
+        );
+    }
+
+    #[test]
+    fn a_hint_that_is_due_after_the_end_is_never_given() {
+        assert_eq!(
+            stayed(
+                const { &[(Duration::from_millis(600), Press::Redraw), (AT_ONCE, STOP)] },
+                Drawing::Works,
+                Duration::from_millis(400),
+            ),
+            (Ok(Exit::NoDevice), vec![vec![]])
         );
     }
 }

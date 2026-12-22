@@ -95,6 +95,8 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
 impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     type Error = io::Error;
 
+    const STAYS_OPEN: bool = true;
+
     fn setup(&mut self) -> io::Result<()> {
         terminal::hold_panics(&self.held);
         terminal::open(&mut self.device).inspect_err(|_| self.print_held())

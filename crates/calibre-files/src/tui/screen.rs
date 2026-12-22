@@ -17,6 +17,7 @@ use super::{books, dialog, notices};
 const NARROWEST: u16 = 24;
 const LOWEST: u16 = 7;
 const KEYS: &str = " y/n answer · q or Ctrl+C stop (twice: stop at once) ";
+const CLOSING_KEYS: &str = " q, Enter, Esc or Ctrl+C close ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Palette {
@@ -93,7 +94,10 @@ fn panes(frame: &mut Frame<'_>, window: Rect, scene: &Scene<'_>) -> Rect {
     let pane = || Block::bordered().merge_borders(MergeStrategy::Exact);
     let top = pane().title(title(view.listening.as_ref()));
     let middle = pane().title(" Books ");
-    let bottom = pane().title(" Notices ").title_bottom(KEYS);
+    let bottom = pane().title(" Notices ").title_bottom(match view.run {
+        Run::Underway => KEYS,
+        Run::Ended | Run::Stopped => CLOSING_KEYS,
+    });
     frame.render_widget(reader(view), top.inner(reader_area));
     books::draw(frame, middle.inner(books_area), &view.books, *palette);
     notices::draw(frame, bottom.inner(notices_area), notices, *palette);

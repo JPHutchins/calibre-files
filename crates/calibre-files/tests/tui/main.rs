@@ -10,3 +10,4 @@ mod lost;
 mod panics;
 mod pty;
 mod sends;
+mod stays;
