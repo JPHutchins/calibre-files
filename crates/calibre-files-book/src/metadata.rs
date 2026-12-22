@@ -6,17 +6,16 @@ use uuid::Uuid;
 
 use crate::Text;
 
-/// What a book file says about itself, before any calibre interpretation.
+/// Before any calibre interpretation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookMetadata {
-    /// `UUIDv5` of the file's SHA-256, so the same bytes always get the same uuid.
+    /// The same bytes always get the same uuid.
     pub uuid: Uuid,
     pub file_name: Text,
     /// `None` when the file isn't an EPUB, or its OPF couldn't be read within the bounds.
     pub package: Option<Package>,
 }
 
-/// The OPF's root element and the subtree of its first element named like `metadata`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Package {
     pub root: Element,
@@ -25,9 +24,9 @@ pub struct Package {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetadataTree {
-    /// The metadata element itself; its `depth` counts from the root, which is 0.
+    /// `depth` counts from the root, which is 0.
     pub element: Element,
-    /// Every element below it in document order, `depth` counted from the metadata element.
+    /// In document order, `depth` counted from the metadata element.
     pub descendants: Box<[Element]>,
 }
 
@@ -44,7 +43,6 @@ pub struct Element {
 pub struct Name {
     /// The resolved namespace URI, if the name's prefix (or the default namespace) is bound.
     pub namespace: Option<Text>,
-    /// The name as written, prefix included.
     pub qualified: Text,
     pub local: Text,
 }

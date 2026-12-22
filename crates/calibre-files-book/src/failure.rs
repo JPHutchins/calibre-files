@@ -3,7 +3,6 @@
 
 use crate::{BookTrace, Bound, FallbackReason};
 
-/// Why the OPF couldn't be used, as the traces the fallback to the filename produces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Fallback(FallbackReason),

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Bounded, panic-free metadata extraction from a user's book file.
-
 mod archive;
 mod failure;
 mod metadata;
@@ -20,7 +18,6 @@ pub use metadata::{Attribute, BookMetadata, Element, MetadataTree, Name, Package
 pub use text::Text;
 pub use trace::{BookTrace, Bound, FallbackReason};
 
-/// The namespace of every book uuid: `UUIDv5` over the file's SHA-256.
 pub const BOOK_UUID_NAMESPACE: Uuid = uuid::uuid!("64ec6b1b-359c-43a9-ac47-6ed09f69229d");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,15 +26,12 @@ pub struct Extracted {
     pub traces: Box<[BookTrace]>,
 }
 
-/// Reading the file itself failed; a malformed or hostile book never produces this.
+/// A malformed or hostile book never produces this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtractError {
     Unreadable(io::ErrorKind),
 }
 
-/// Reads `book` from its start: its uuid always, and its OPF when it is an EPUB that fits the
-/// bounds. Anything else falls back to filename-only metadata, with the reason in the traces.
-///
 /// # Errors
 ///
 /// [`ExtractError::Unreadable`] when `book` can't be read or seeked for hashing.
@@ -83,7 +77,6 @@ fn book_uuid<R: Read + Seek>(book: &mut R) -> io::Result<Uuid> {
     Ok(Uuid::new_v5(&BOOK_UUID_NAMESPACE, &hashing.0.finalize()))
 }
 
-/// The SHA-256 of everything written, as `io::copy`'s sink.
 struct Hashing(Sha256);
 
 impl io::Write for Hashing {

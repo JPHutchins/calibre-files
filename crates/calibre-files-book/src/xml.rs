@@ -15,7 +15,7 @@ pub(crate) const MAX_ATTRIBUTES: usize = 32;
 pub(crate) const MAX_TOTAL_ATTRIBUTES: usize = 4096;
 pub(crate) const MAX_DEPTH: usize = 64;
 
-/// Which elements a parse keeps; the rest are only checked for well-formedness.
+/// Elements out of scope are only checked for well-formedness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     Everything,
@@ -25,7 +25,7 @@ pub(crate) enum Scope {
 
 pub(crate) struct Parsed {
     pub(crate) elements: Vec<Element>,
-    /// Index in `elements` of the metadata element, under [`Scope::RootAndMetadata`].
+    /// Index in `elements`.
     pub(crate) metadata: Option<usize>,
     pub(crate) traces: Vec<BookTrace>,
 }
@@ -45,8 +45,7 @@ struct Walk {
     metadata_open: bool,
 }
 
-/// Parses well-formed UTF-8 XML without a DTD; only the five predefined entities and character
-/// references resolve.
+/// Only the five predefined entities and character references resolve.
 pub(crate) fn parse(bytes: &[u8], scope: Scope) -> Result<Parsed, Failure> {
     let document = core::str::from_utf8(bytes)
         .map_err(|_| Failure::Fallback(FallbackReason::BadXml))?
@@ -61,7 +60,6 @@ pub(crate) fn parse(bytes: &[u8], scope: Scope) -> Result<Parsed, Failure> {
         .map(Walk::finish)
 }
 
-/// One parse event, owned, with the element's namespaces and attributes already resolved.
 enum Step {
     Open(Element, Vec<BookTrace>),
     Empty(Element, Vec<BookTrace>),
@@ -70,7 +68,6 @@ enum Step {
     Ignored,
 }
 
-/// The next event, or `None` at the end of the document.
 fn step(reader: &mut NsReader<&[u8]>) -> Result<Option<Step>, Failure> {
     let (namespace, event) = reader
         .read_resolved_event()

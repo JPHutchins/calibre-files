@@ -28,7 +28,7 @@ struct Entry {
     uncompressed: u64,
 }
 
-/// The OPF package of the EPUB `book`, read within every bound before anything is inflated.
+/// An entry's declared size is checked before it is inflated.
 pub(crate) fn package<R: Read + Seek>(book: R) -> Result<(Package, Vec<BookTrace>), Failure> {
     let mut buffer = vec![0_u8; RECOMMENDED_BUFFER_SIZE];
     let archive = ZipArchive::from_seekable(book, &mut buffer)
@@ -50,7 +50,7 @@ pub(crate) fn package<R: Read + Seek>(book: R) -> Result<(Package, Vec<BookTrace
     opf::package(&read(&archive, opf, OPF_MAX_BYTES, Bound::OpfBytes)?)
 }
 
-/// Every central-directory entry, counted by us: rawzip never preallocates by declared counts.
+/// Counted by us: rawzip never preallocates by declared counts.
 fn index<R: ReaderAt>(archive: &ZipArchive<R>, buffer: &mut [u8]) -> Result<Vec<Entry>, Failure> {
     let mut records = archive.entries(buffer);
     core::iter::from_fn(|| match records.next_entry() {
@@ -89,7 +89,7 @@ impl From<&ZipFileHeaderRecord<'_>> for Entry {
     }
 }
 
-/// The entry whose name reads as `path` once sanitized like the container's attributes were.
+/// `path` comes from the container's attributes, which were sanitized.
 fn find_sanitized<'entries>(entries: &'entries [Entry], path: &str) -> Option<&'entries Entry> {
     entries.iter().rev().find(|entry| {
         core::str::from_utf8(&entry.name).is_ok_and(|name| Text::sanitized(name).0.as_str() == path)

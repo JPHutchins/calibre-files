@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Hostile books: each one falls back to the filename, with the trace that says which bound bit,
-//! and the whole extraction allocates far less than the hostile file claims.
-
 #![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
 
 mod common;
@@ -278,7 +275,6 @@ fn many_metadata_elements() -> Hostile {
     }
 }
 
-/// `count` elements of 32 attributes each, then one of `last`.
 fn attributed_elements(count: usize, last: usize) -> String {
     let element = |attributes: usize| {
         format!(
@@ -292,7 +288,7 @@ fn attributed_elements(count: usize, last: usize) -> String {
     [element(32).repeat(count), element(last)].concat()
 }
 
-/// `count` series-typed collections of 4 attributes each: `belongs-to-collection` and its refine.
+/// 4 attributes each.
 fn collections(count: usize) -> String {
     (0..count)
         .map(|index| {

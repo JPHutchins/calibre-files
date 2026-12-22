@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Zip archives assembled byte by byte, so a test can declare whatever sizes and counts it likes.
+//! Assembled byte by byte, so a test can declare whatever sizes and counts it likes.
 
 #![allow(dead_code)]
 
@@ -70,7 +70,6 @@ pub fn eocd(entries: u16, directory_size: u32, directory_offset: u32) -> Vec<u8>
     .concat()
 }
 
-/// Local headers and bodies, then the central directory, then `tail` in place of the EOCD.
 pub fn archive_with_tail(
     members: &[Member],
     tail: impl FnOnce(u16, u32, u32) -> Vec<u8>,

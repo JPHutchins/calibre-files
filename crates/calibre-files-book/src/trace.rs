@@ -3,7 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What extraction observed, for the executor to forward to `tracing`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BookTrace {
     BoundHit {

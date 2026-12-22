@@ -4,10 +4,8 @@
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-/// Book text that is safe to display: NFC, no control characters, at most [`Text::MAX_CHARS`].
-///
-/// Whitespace controls become spaces; every other control character, `ESC` included, and every
-/// bidirectional formatting character is dropped.
+/// Book text that is safe to display: NFC, no control or bidirectional formatting characters, at
+/// most [`Text::MAX_CHARS`].
 ///
 /// ```
 /// use calibre_files_book::Text;
@@ -31,7 +29,7 @@ impl Text {
         '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
     ];
 
-    /// The sanitized text, and its length in chars before the cap when the cap cut it short.
+    /// With its length in chars before the cap, when the cap cut it short.
     #[must_use]
     pub fn sanitized(raw: &str) -> (Self, Option<usize>) {
         let clean: String = raw.chars().filter_map(Self::displayable).nfc().collect();
