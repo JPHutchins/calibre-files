@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The session, answered with the reader's recorded replies from the oracle's own probes: each
-//! request gets the reply the reader recorded for the same request, and the requests the session
-//! sends follow its rules, not the recording. A `SEND_BOOK` it sends equals the recorded one once
-//! both are masked the way the oracle masks fixtures.
+//! The requests the session sends follow its rules, not the recording.
 
 #![allow(clippy::unwrap_used)]
 
@@ -26,7 +23,6 @@ use serde_json::value::RawValue;
 const PASSWORD: &str = "oracle-password";
 const CHALLENGE: &str = "1234567890";
 
-/// One recorded connection: each request's reply in order, and what the oracle sent as books.
 struct Recorded {
     replies: Vec<(Opcode, Box<RawValue>)>,
     send_books: Vec<SendBookArgs>,
@@ -110,7 +106,7 @@ fn outgoing(args: &SendBookArgs) -> OutgoingBook {
     }
 }
 
-/// The recorded books, or the oracle's one plain book when the connection ended before any.
+/// The oracle's one plain book when the connection ended before any.
 fn plan(recorded: &Recorded) -> Plan {
     Plan {
         books: Books::new(match recorded.send_books.as_slice() {
@@ -129,8 +125,6 @@ fn plan(recorded: &Recorded) -> Plan {
     }
 }
 
-/// The reader's recorded reply to the `nth` request of this opcode, with its masked password
-/// hash restored from the probe's outcome.
 fn reply(recorded: &Recorded, opcode: Opcode, nth: usize) -> Option<String> {
     recorded
         .replies
@@ -157,8 +151,6 @@ fn opcodes(run: &Run) -> Vec<Opcode> {
         .collect()
 }
 
-/// Answer whatever the session last asked, from the recording, until it ends or the recording
-/// has no reply for it.
 fn drive(run: Run, recorded: &Recorded, now: u64) -> Run {
     if run.end().is_some() {
         return run;
@@ -206,7 +198,7 @@ fn masked(args: &SendBookArgs) -> SendBookArgs {
     }
 }
 
-/// Whether the oracle sent the shape calibre-files sends: all ten kept fields.
+/// calibre-files sends all ten kept fields.
 fn has_our_shape(args: &SendBookArgs) -> bool {
     args.metadata.value().is_some_and(|metadata| {
         [

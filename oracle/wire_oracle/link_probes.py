@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""How KOReader finds a server and keeps or drops its link: discovery, the push-only session, holds and reconnects."""
-
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -39,7 +37,6 @@ def hello_checks(observed: Observed) -> tuple[Check, ...]:
 
 
 async def discovered_by_name(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""Discovery answered with a fixed server name in place of calibre's hostname, then the minimal session."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -63,7 +60,7 @@ async def discovered_by_name(name: str, variant: Variant, workdir: Path) -> Prob
 
 
 async def discovery_without_client_string(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""Discovery answered with only the name and ports; KOReader's pattern needs calibre's client string."""
+	"""KOReader's pattern needs calibre's client string."""
 	observed = await observe(
 		name, KoreaderConfig(variant, 0), workdir, [], partial(bare, SERVER_NAME, NO_CONTENT_SERVER)
 	)
@@ -84,7 +81,6 @@ async def discovery_without_client_string(name: str, variant: Variant, workdir: 
 
 
 async def pushed(name: str, variant: Variant, workdir: Path, books: tuple[BookSpec, ...]) -> ProbeResult:
-	"""The push-only session: handshake, each SEND_BOOK after the previous bytes, FREE_SPACE with the last, eject."""
 	sending = tuple(sent(book, f"{book.slug}.epub") for book in books)
 	observed = await observe(
 		name,
@@ -132,7 +128,7 @@ async def pushed(name: str, variant: Variant, workdir: Path, books: tuple[BookSp
 
 
 async def stale_reply_on_reconnect(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""The server closes while KOReader owes a reply: KOReader reconnects at once and opens with that reply."""
+	"""KOReader reconnects at once and opens with the reply it owed."""
 	observed = await observe(
 		name, KoreaderConfig(variant, 0), workdir, [close_with_reply_owed, stale_reply_then_eject]
 	)
@@ -157,7 +153,7 @@ async def stale_reply_on_reconnect(name: str, variant: Variant, workdir: Path) -
 
 
 async def held_link(name: str, variant: Variant, workdir: Path, how: Hold) -> ProbeResult:
-	"""The link held after GET_DEVICE_INFORMATION, as while a user confirms the device; then one book."""
+	"""The server holds the link as it would while a user confirms the device."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,

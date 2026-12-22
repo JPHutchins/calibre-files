@@ -20,8 +20,6 @@ fn is_unsafe(character: char) -> bool {
     ) || u32::from(character) < 32
 }
 
-/// calibre's `sanitize_file_name`, which neutralises separators, `..` and edge dots and spaces.
-///
 /// ```
 /// use calibre_files_naming::sanitize_file_name;
 ///
@@ -67,8 +65,6 @@ pub fn sanitize_file_name(name: &str) -> String {
     }
 }
 
-/// calibre's `ascii_filename`: transliterate, then sanitize.
-///
 /// ```
 /// use calibre_files_naming::ascii_filename;
 ///
@@ -106,7 +102,6 @@ fn last_chars(text: &str, count: usize) -> &str {
         .map_or("", |(start, _)| text.get(start..).unwrap_or_default())
 }
 
-/// Cuts the middle of `text`, keeping `(length - by) / 2` chars from each end.
 fn shorten_component(text: &str, by: usize) -> String {
     let length = char_count(text);
     let keep = length.checked_sub(by).map_or(0, |left| left / 2);
@@ -136,8 +131,6 @@ fn limit_component(component: &str) -> String {
     .unwrap_or_default()
 }
 
-/// calibre's `shorten_components_to`: cut each component in proportion to its length until the
-/// `/`-joined path fits `length`.
 #[must_use]
 pub fn shorten_components_to(
     length: usize,

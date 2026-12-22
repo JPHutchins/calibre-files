@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The rolling nightly issue: a verdict over every job the run discovered, and the body of a failing one."""
-
 from typing import Final, NamedTuple
 lazy from pathlib import Path
 

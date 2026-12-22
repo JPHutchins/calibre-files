@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Requests that arrive while the books are being prepared: sent from the hook as the first of two
-//! books is prepared, before the second is.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -21,7 +18,6 @@ const BOOKS: [(&str, &[u8]); 2] = [
     ("Second - Bea.txt", TEXT_BOOK),
 ];
 
-/// A core whose hook sends `request` once the first book is prepared.
 fn asking_after_the_first_book(request: impl Fn(&Core<Chunked>) + 'static) -> Rc<Core<Chunked>> {
     let chunked = Chunked::new(calibre_files_core::CHUNK_BYTES);
     let hooks = chunked.hooks();

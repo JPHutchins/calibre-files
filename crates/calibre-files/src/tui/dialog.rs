@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The question, over everything else until it is answered.
-
 use calibre_files_frontend::Question;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
@@ -19,8 +17,6 @@ const WIDEST: u16 = 60;
 const NARROWEST: u16 = 24;
 const CHOICE: &str = "[y/N]";
 
-/// The question centred over `notices`, or over `window` where that is too low for it; in a window
-/// too small for either, the question is all there is.
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     window: Rect,

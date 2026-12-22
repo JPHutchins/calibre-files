@@ -7,7 +7,6 @@ use crate::{BookTrace, Element, FallbackReason, MetadataTree, Package};
 
 const OPF_MEDIA_TYPE: &str = "application/oebps-package+xml";
 
-/// The OPF's path inside the archive: the first `rootfile` of the OPF media type that exists.
 pub(crate) fn rootfile(container: &[u8], exists: impl Fn(&str) -> bool) -> Result<String, Failure> {
     let bad = Failure::Fallback(FallbackReason::BadContainer);
     let Parsed { elements, .. } =

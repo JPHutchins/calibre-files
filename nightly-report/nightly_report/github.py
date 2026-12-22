@@ -1,9 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The rolling issue on GitHub, through `gh api` and REST: a failing run updates the open one or opens
-it, and leaves a comment naming the run; a clean run on the default branch closes every open one.
-"""
-
 import subprocess
 from typing import Final, NamedTuple
 lazy from pathlib import Path
@@ -16,8 +12,8 @@ class PullRequest(msgspec.Struct, frozen=True):
 
 
 class Issue(msgspec.Struct, frozen=True):
-	"""An issue as GitHub's REST API lists it, which lists pull requests too: typed for the fields used,
-	ignoring the rest of an object that changes outside our pins.
+	"""GitHub's REST API lists pull requests as issues too. Fields not used here are ignored, since the
+	object changes outside our pins.
 	"""
 
 	number: int
@@ -92,8 +88,7 @@ def clean(repository: str, label: str, ref: str, run_url: str) -> tuple[Issue, .
 
 
 def closes(ref: str, repository: Repository) -> bool:
-	"""Only a clean run on the default branch closes the issue; a clean branch run leaves it open.
-
+	"""
 	>>> closes("refs/heads/main", Repository("main")), closes("refs/heads/topic", Repository("main"))
 	(True, False)
 	>>> closes("refs/pull/1/merge", Repository("main")), closes("main", Repository("main"))
@@ -155,8 +150,7 @@ def listed(repository: str, label: str) -> tuple[Issue, ...]:
 
 
 def lines(output: bytes) -> tuple[Issue, ...]:
-	r"""Every page's issues, one JSON object per line.
-
+	r"""
 	>>> [issue.number for issue in lines(b'{"number":5,"html_url":"u"}\n{"number":7,"html_url":"u"}\n')]
 	[5, 7]
 	>>> lines(b"")

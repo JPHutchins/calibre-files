@@ -17,18 +17,15 @@ use crate::{
 pub use machine::Session;
 pub(crate) use phase::NoBookBytes;
 
-/// A monotonic instant or span in milliseconds, as the executor's clock reports it.
+/// A monotonic instant, or a span, by the executor's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct Millis(pub u64);
 
-/// How long the reader has to answer each request.
 pub const REPLY_DEADLINE: Millis = Millis(10_000);
-/// How long after a keepalive's reply the next keepalive goes out while the user confirms.
+/// From a keepalive's reply to the next keepalive, while the user confirms.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
-/// How long the user has to confirm the device, unless extended.
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
 
-/// One connection's job: the books, in the user's order, and how the device is admitted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub books: Books,
@@ -36,8 +33,6 @@ pub struct Plan {
     pub confirmation: Confirmation,
 }
 
-/// One to [`Books::MAX`] books.
-///
 /// ```
 /// # use calibre_files_protocol::Books;
 /// assert!(Books::new(Box::new([])).is_none());
@@ -45,7 +40,7 @@ pub struct Plan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Books(Box<[OutgoingBook]>);
 
-/// A book's place in the plan, from 0.
+/// From 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BookIndex(pub u32);
 
@@ -58,8 +53,7 @@ pub enum Authentication {
     },
 }
 
-/// The user's calibre wireless password: 1 to [`Password::MAX_BYTES`] bytes, no control
-/// characters; never displayed, logged or serialized.
+/// Never displayed, logged or serialized.
 ///
 /// ```
 /// use calibre_files_protocol::Password;
@@ -91,7 +85,6 @@ pub enum Input<'bytes> {
     },
     /// The executor has written all of the book's bytes that [`Output::Stream`] asked for.
     BookStreamed,
-    /// The executor could not write all of them.
     StreamFailed,
     PeerClosed,
     /// Stop gracefully: finish the book in flight, then close with an eject.
@@ -125,7 +118,7 @@ pub enum Output {
     End(SessionEnd),
 }
 
-/// The device, as it describes itself, sanitized for display.
+/// As the device describes itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceIdentity {
     pub name: DeviceText,
@@ -139,7 +132,7 @@ pub struct BookOutcome {
     pub fate: Fate,
 }
 
-/// What became of a book; when the session ended early, [`SessionEnd::reason`] says why.
+/// When the session ended early, [`SessionEnd::reason`] says why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fate {
     Delivered,
@@ -152,7 +145,7 @@ pub enum Fate {
     NotSent,
 }
 
-/// How one connection ended; `outcomes` has exactly one entry per planned book, in order.
+/// `outcomes` has exactly one entry per planned book, in order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SessionEnd {
     pub reason: EndReason,
@@ -214,7 +207,6 @@ pub enum SessionError {
     RepeatedStaleReply,
 }
 
-/// An [`Input`] without its data, to name one that arrived out of order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputKind {
     Confirm,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! `calibre-files send`: everything that can be refused is refused before anything listens.
+//! Everything that can be refused is refused before anything listens.
 
 pub mod confirm;
 pub mod run;
@@ -18,7 +18,6 @@ use crate::console::{Settings, Verbosity};
 use crate::password::command::{self, CommandError, HiddenPrompt};
 use crate::password::{CredentialStore, StoreError};
 
-/// A send that may go ahead: the books, the core's options, and how to print.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub books: Box<[BookFile]>,
@@ -26,7 +25,6 @@ pub struct Plan {
     pub settings: Settings,
 }
 
-/// Why a send stops before it starts, each a usage error.
 #[derive(Debug)]
 pub enum Refusal {
     NotUtf8(PathBuf),
@@ -35,7 +33,6 @@ pub enum Refusal {
     ConfirmationRequired,
 }
 
-/// The facts about this process that decide whether anyone can answer a question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Asking {
     pub stdin_is_a_terminal: bool,
@@ -94,8 +91,7 @@ pub fn plan(
     })
 }
 
-/// `--password` asks now; otherwise the stored one, if this system has a store. A store that
-/// exists but fails is an error, never a silent send without the password.
+/// A store that exists but fails is an error, never a silent send without the password.
 fn password(
     ask: bool,
     store: &impl CredentialStore,
@@ -117,7 +113,6 @@ fn password(
     }
 }
 
-/// A password, when there is one, decides admission even with `--yes`.
 fn admission(password: Option<Password>, args: &SendArgs, config: &ConfigV1) -> Admission {
     match password {
         Some(password) => Admission::Password(password),
@@ -173,7 +168,6 @@ mod tests {
         stdin_is_a_terminal: false,
     };
 
-    /// What the user types at the hidden prompt, if anything.
     struct Typed(Option<&'static str>);
 
     impl HiddenPrompt for Typed {
@@ -239,7 +233,7 @@ mod tests {
         ));
     }
 
-    /// Answers once; a second question would find nothing typed.
+    /// A second question would find nothing typed.
     struct Once(core::cell::Cell<Option<&'static str>>);
 
     impl HiddenPrompt for Once {

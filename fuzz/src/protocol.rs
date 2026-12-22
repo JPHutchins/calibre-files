@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The protocol crate's decoders and session, fed whatever libFuzzer makes up.
-
 use core::num::NonZeroU16;
 
 use calibre_files_protocol::{
@@ -15,11 +13,9 @@ use calibre_files_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Feeding the bytes whole and one at a time gives the same frames and errors.
-///
 /// # Panics
 ///
-/// When the two disagree.
+/// When feeding the bytes whole and one at a time gives different frames or errors.
 pub fn frame(input: &[u8]) {
     let whole = FrameDecoder::default().feed(input).frames.into_vec();
     let bytewise = input
@@ -35,9 +31,6 @@ pub fn frame(input: &[u8]) {
     assert_eq!(whole, bytewise);
 }
 
-/// The first byte picks a reply decoder for the frame the rest makes; whatever decodes
-/// re-encodes, and decodes again to the same message.
-///
 /// # Panics
 ///
 /// When a decoded reply doesn't survive the round trip.
@@ -85,11 +78,9 @@ fn framed(body: &[u8]) -> Option<Frame> {
     }
 }
 
-/// Only `hello` is answered, and the answer always names the port it was given.
-///
 /// # Panics
 ///
-/// When anything else is answered.
+/// When anything but `hello` is answered, or the answer doesn't name the port it was given.
 pub fn discovery(input: &[u8]) {
     assert_eq!(parse_hello(input).is_ok(), input == b"hello");
     if let Some(port) = input
@@ -100,12 +91,10 @@ pub fn discovery(input: &[u8]) {
     }
 }
 
-/// The bytes become a sequence of inputs to a session; it never panics, ends exactly once with
-/// exactly one outcome per book, never ejects in the same step as book bytes, and says nothing after.
-///
 /// # Panics
 ///
-/// When any of that fails.
+/// Unless the session ends exactly once, with exactly one outcome per book, never ejects in the
+/// same step as book bytes, and says nothing after.
 pub fn session(input: &[u8]) {
     let Some((setup, script)) = input.split_first() else {
         return;
@@ -218,7 +207,7 @@ fn book(index: usize) -> OutgoingBook {
     }
 }
 
-/// An input without borrowed bytes, so a script can own them.
+/// Without borrowed bytes, so a script can own them.
 enum Step {
     Received(Box<[u8]>),
     Tick,

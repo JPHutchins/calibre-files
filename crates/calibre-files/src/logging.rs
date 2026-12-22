@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Diagnostic logging: the core's typed traces through `tracing`, on stderr or appended to a
-//! file, never on stdout, which carries only the console's lines. The TUI has the whole terminal, so
-//! beside it they are appended to a file or dropped.
+//! Never on stdout, which carries only the console's lines. The TUI has the whole terminal, so
+//! beside it the log is appended to a file or dropped.
 
 use core::fmt;
 use std::io;
@@ -13,7 +12,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::ui::Ui;
 
-/// Where the filter came from, so a bad one can be blamed on the right source.
+/// So a bad filter can be blamed on the right source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilterSource {
     Flag(Box<str>),
@@ -24,8 +23,6 @@ pub enum FilterSource {
 impl FilterSource {
     pub const DEFAULT: &str = "warn";
 
-    /// `--log` wins over `RUST_LOG`, and with neither, warnings and errors.
-    ///
     /// ```
     /// # use calibre_files::logging::FilterSource;
     /// assert_eq!(FilterSource::choose(Some("debug"), Some("trace")), FilterSource::Flag("debug".into()));
@@ -89,8 +86,6 @@ pub enum LoggingError {
     File { path: PathBuf, kind: io::ErrorKind },
 }
 
-/// Install the one subscriber for this process, or none when its log would go nowhere.
-///
 /// # Errors
 ///
 /// When the filter is invalid or the log file can't be opened for appending.

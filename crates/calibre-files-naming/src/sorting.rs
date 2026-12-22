@@ -38,8 +38,6 @@ const AUTHOR_NAME_COPYWORDS: [&str; 17] = [
 ];
 const ESCAPED_AMPERSAND: char = '\u{ffff}';
 
-/// calibre's author list from one string: split on `&`, and on `and` or `with` between spaces.
-///
 /// ```
 /// use calibre_files_naming::string_to_authors;
 ///
@@ -131,9 +129,6 @@ fn remove_bracketed_text(source: &str) -> String {
         .collect()
 }
 
-/// calibre's default author sort: `Last, First Middle Suffix`, unless the name has a comma,
-/// one word, a company word, or nothing but prefixes or suffixes.
-///
 /// ```
 /// use calibre_files_naming::author_to_author_sort;
 ///
@@ -244,8 +239,6 @@ fn unquote(title: &str) -> &str {
         })
 }
 
-/// calibre's library-order sort title: a leading article of the book's language moves to the end.
-///
 /// ```
 /// use calibre_files_naming::title_sort;
 ///
@@ -290,7 +283,6 @@ fn article_length(title: &str, article: &Article) -> Option<usize> {
     }
 }
 
-/// `word\s+`, case-insensitively, at the start of `title`.
 fn word_length(title: &str, word: &str) -> Option<usize> {
     let after_word = prefix_length(title, word)?;
     let rest = title.get(after_word..)?;

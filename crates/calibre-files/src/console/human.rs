@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What only a person at a terminal sees.
-
 use calibre_files_frontend::Question;
 
 /// ```

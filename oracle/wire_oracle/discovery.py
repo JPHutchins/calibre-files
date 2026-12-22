@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""KOReader's UDP discovery of real calibre, relayed so both datagrams are recorded.
-
-The relay takes calibre's first broadcast port, so calibre binds its next one. KOReader's `hello` reaches the relay,
-which forwards it to calibre, records calibre's announcement, and answers KOReader with the recording proxy's port.
-"""
+"""The relay takes calibre's first broadcast port, so calibre binds its next one."""
 
 import asyncio
 import re
@@ -33,8 +29,6 @@ REPLY_TIMEOUT_S: Final = 2.5
 
 
 class Announcement(Model, frozen=True):
-	"""calibre's reply to `hello`: `calibre wireless device client (on <host>);<content port>,<wireless port>`."""
-
 	host: str
 	content_server_port: str
 	wireless_port: int
@@ -49,7 +43,7 @@ class Discovery(Model, frozen=True):
 
 
 def announcement(text: str) -> Announcement:
-	"""Parse it the way KOReader's `find_calibre_server` does.
+	"""As KOReader's `find_calibre_server` parses it.
 
 	Raises:
 		ValueError: `text` is not an announcement.
@@ -69,9 +63,8 @@ def announcement(text: str) -> Announcement:
 async def relay(
 	listener: Datagrams, calibre_port: int, proxy_port: int
 ) -> tuple[bytes, tuple[str, int], Announcement]:
-	"""Forward KOReader's first datagram to calibre; answer KOReader on loopback with the proxy's port.
-
-	The wait for calibre stays under the 3 s KOReader spends on each broadcast port (`find_calibre_server`).
+	"""The wait for calibre stays under the 3 s KOReader spends on each broadcast port
+	(`find_calibre_server`).
 	"""
 	hello, source = await listener.queue.get()
 	forward, answers = await endpoint("127.0.0.1", 0)
@@ -88,11 +81,6 @@ async def relay(
 
 
 def broadcast_port(banner: tuple[bytes, ...]) -> int:
-	"""The broadcast port calibre's driver logged while starting.
-
-	Raises:
-		RuntimeError: the driver logged none.
-	"""
 	match next((found for line in banner if (found := CALIBRE_BROADCAST_PORT.search(line))), None):
 		case None:
 			raise RuntimeError("drive.py did not log its broadcast port")

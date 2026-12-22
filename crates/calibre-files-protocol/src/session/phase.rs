@@ -42,7 +42,6 @@ pub(super) enum Phase {
     Ended,
 }
 
-/// How the session will end once it has closed cleanly with an eject.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ending {
     Completed,
@@ -61,7 +60,6 @@ pub(super) enum StaleReply {
     Discarded,
 }
 
-/// The reply `Closing` waits for, decoded as the phase it closed from would have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Owed {
     InitializationInfo(StaleReply),
@@ -99,7 +97,6 @@ impl Phase {
         }
     }
 
-    /// The request whose reply this phase is waiting for.
     pub(super) fn awaiting(self) -> Option<Opcode> {
         match self {
             Self::AwaitingInitializationInfo { .. } => Some(Opcode::GetInitializationInfo),
@@ -122,7 +119,7 @@ impl Phase {
         }
     }
 
-    /// Whether the user's confirmation is settled: given, or overtaken by a close.
+    /// The user's confirmation was given, or overtaken by a close.
     pub(super) fn past_confirmation(self) -> bool {
         matches!(
             self,

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The session's one task: it waits on requests, the listener, discovery, its timer and the
-//! reader's link at once, and hands each wake to the protocol session or the listener's rules.
-
 use core::net::{Ipv4Addr, SocketAddr};
 use std::io;
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -37,7 +34,6 @@ use discover::{discovered, receive};
 /// At most this many connections may fail their handshake before the session gives up.
 pub(crate) const MAX_ATTEMPTS: u8 = 10;
 
-/// What stays the same for the whole session.
 pub(crate) struct Fixed<'a, H> {
     pub(crate) core: &'a Core<H>,
     pub(crate) id: SessionId,
@@ -58,7 +54,6 @@ pub(crate) struct Fixed<'a, H> {
     pub(crate) start: Instant,
 }
 
-/// How the session ended, and who is waiting to hear it.
 #[derive(Clone)]
 pub(crate) struct Ended {
     pub(crate) reason: ReportReason,
@@ -75,7 +70,6 @@ pub(crate) struct Loop {
     pub(crate) discovered: Box<[Ipv4Addr]>,
     pub(crate) cancels: Box<[Sender<Stopped>]>,
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
-    /// The accept failures that count toward the listener having failed.
     pub(crate) accept_failures: u8,
     pub(crate) accepts_from: Option<Millis>,
 }
@@ -143,9 +137,9 @@ async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
     }
 }
 
-/// The next thing to happen. Requests win ties, so a stop is seen before the next chunk. A chunk
-/// in flight is interrupted only by an Abort, since half a chunk would corrupt a book that goes
-/// on; after an Abort the link drops anyway.
+/// Requests win ties, so a stop is seen before the next chunk. A chunk in flight is interrupted
+/// only by an Abort, since half a chunk would corrupt a book that goes on; after an Abort the link
+/// drops anyway.
 async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
     use crate::connection::Health;
 
@@ -257,7 +251,6 @@ impl<H> Fixed<'_, H> {
         self.core.emit(self.id, kind);
     }
 
-    /// The user's own index of the plan's book.
     pub(crate) fn user_index(&self, book: BookIndex) -> BookIndex {
         BookIndex(
             usize::try_from(book.0)
@@ -300,7 +293,6 @@ impl Ended {
         Self::stopped_before_listening(ReportReason::NothingToSend)
     }
 
-    /// Ended before anything listened, so no book was sent.
     pub(crate) fn stopped_before_listening(reason: ReportReason) -> Self {
         Self {
             reason,
@@ -312,7 +304,6 @@ impl Ended {
     }
 }
 
-/// Every pending cancel hears how the session ended.
 pub(crate) fn resolve(cancels: &[Sender<Stopped>], stopped: &Stopped) {
     for reply in cancels {
         respond(reply, stopped.clone());

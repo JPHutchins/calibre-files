@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Every end of a session goes through the same close, including a session that couldn't start.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

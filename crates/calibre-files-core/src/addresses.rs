@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The addresses to show a user whose reader connects to a fixed address.
-
 use core::net::{IpAddr, Ipv4Addr};
 use std::net::UdpSocket;
 
@@ -13,8 +11,8 @@ use crate::event::Address;
 /// TEST-NET-1: connecting a UDP socket to it sends nothing, but picks the outgoing interface.
 const UNROUTED: (Ipv4Addr, u16) = (Ipv4Addr::new(192, 0, 2, 1), 9);
 
-/// Every local, non-loopback IPv4 address, the primary one first. Which peers may connect is the
-/// source policy's business; these are the addresses a reader can be told to use.
+/// The addresses a reader can be told to use; which peers may connect is the source policy's
+/// business.
 pub(crate) fn addresses() -> Box<[Address]> {
     let primary = primary();
     let (first, rest): (Vec<Address>, Vec<Address>) = if_addrs::get_if_addrs()

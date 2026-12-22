@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""A target's nightly fuzz run, read from the filesystem: its corpus as it grew, and what libFuzzer wrote."""
-
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -16,7 +14,7 @@ HEAD_BYTES: Final = 64
 
 
 class Kind(StrEnum):
-	"""What an input did, from the prefix libFuzzer gives its file name."""
+	"""From the prefix libFuzzer gives an input's file name."""
 
 	CRASH = "crash"
 	TIMEOUT = "timeout"
@@ -134,10 +132,9 @@ def read[T](path: Path, model: type[T]) -> T | None:
 
 
 class Fuzzed(Model, frozen=True, tag="fuzz", tag_field="job"):
-	"""One target's run: `returncode` is None when `capture` never ran.
+	"""`returncode` is None when `capture` never ran.
 
-	It passes only when every step of `fuzz.nightly` did: the fuzzer exited 0 with no input written, and
-	the corpus was minimized and snapshotted after it.
+	It passes only when every step of `fuzz.nightly` did.
 	"""
 
 	target: str
@@ -163,7 +160,7 @@ class Fuzzed(Model, frozen=True, tag="fuzz", tag_field="job"):
 
 
 def fuzzed(target: str, seconds: int, directory: Path) -> Fuzzed:
-	"""The run `directory` records: what `layout.fuzzed` holds after `fuzz.nightly` and `fuzz.minimize`."""
+	"""What `layout.fuzzed` holds after `fuzz.nightly` and `fuzz.minimize`."""
 	return Fuzzed(
 		target=target,
 		seconds=seconds,

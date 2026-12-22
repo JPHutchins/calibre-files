@@ -49,8 +49,7 @@ static CODEPOINTS: LazyLock<tables::Table<u32, Box<str>>> = LazyLock::new(|| {
     )
 });
 
-/// calibre's `Unihandecoder` for its "zh and others" languages: NFKC, then each non-ASCII char
-/// becomes its table entry, or `?` without one.
+/// calibre's `Unihandecoder` for its "zh and others" languages.
 ///
 /// ```
 /// use calibre_files_naming::ascii_text;

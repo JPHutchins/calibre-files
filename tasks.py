@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Every check for calibre-files, local and CI."""
-
 import os
 import shlex
 import sys

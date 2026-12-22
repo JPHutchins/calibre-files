@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Every input and output, the view and every notice read back as they were written, so a plugin
-//! or a GUI on the far side of a serialized boundary sees the same session.
+//! A plugin or a GUI on the far side of a serialized boundary has to see the same session.
 
 #![allow(clippy::unwrap_used)]
 
@@ -337,7 +336,7 @@ fn session_errors() -> Vec<SessionError> {
     .collect()
 }
 
-/// Every way a session ends, each case of the sums it nests at least once.
+/// Each case of the sums it nests, at least once.
 #[test]
 fn every_ending_reads_back() {
     let reasons = [
@@ -380,7 +379,6 @@ fn every_ending_reads_back() {
     round_trips(&reasons.chain(refusals).collect::<Vec<_>>());
 }
 
-/// The sums the notices nest, each case at least once.
 #[test]
 fn every_nested_notice_case_reads_back() {
     let outcomes = [

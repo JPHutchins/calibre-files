@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A program in a pseudo-terminal of its own, which is its controlling terminal, so nothing it
-//! asks for reaches the terminal the tests run in.
+//! The pseudo-terminal is the program's controlling terminal, so nothing it asks for reaches the
+//! terminal the tests run in.
 
 use core::time::Duration;
 use std::fs::File;
@@ -32,7 +32,6 @@ pub struct Terminal {
     before: String,
 }
 
-/// What is left once the program has ended.
 #[derive(Debug)]
 pub struct Ended {
     pub status: ExitStatus,
@@ -134,8 +133,6 @@ fn settings(pty: &Pty) -> String {
 }
 
 impl Ended {
-    /// What was written to the normal screen after the TUI's, which must have been entered and left
-    /// once, with the cursor shown again and the terminal's settings as they were.
     pub fn after_the_screen(&self) -> &str {
         let Self { written, .. } = self;
         assert!(self.settings_restored, "{self:?}");

@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Record or check one probe."""
-
 import asyncio
 import tempfile
 from pathlib import Path

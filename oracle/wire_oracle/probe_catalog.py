@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Every probe by name, grouped by what runs alongside it safely."""
+"""Probes are grouped by what can safely run alongside them."""
 
 from functools import partial
 from typing import TYPE_CHECKING, Final

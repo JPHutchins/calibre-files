@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What every fuzz target asserts of the bytes libFuzzer hands it: none of them panics, and these
-//! checks hold for any input.
-
 mod executor;
 mod protocol;
 
@@ -17,11 +14,9 @@ use rawzip::{CompressionMethod, ZipArchiveWriter};
 pub use executor::{requests, sources};
 pub use protocol::{discovery, frame, reply, session};
 
-/// An accepted lpath is accepted again as itself, within the length cap.
-///
 /// # Panics
 ///
-/// When either check fails.
+/// When an accepted lpath isn't accepted again as itself, or is over the length cap.
 pub fn lpath(candidate: &[u8]) {
     if let Some(lpath) = core::str::from_utf8(candidate)
         .ok()
@@ -32,8 +27,8 @@ pub fn lpath(candidate: &[u8]) {
     }
 }
 
-/// Odd first bytes put the rest in a valid EPUB as its OPF, so XML parsing is reached through
-/// the zip path every time; even ones hand the bytes over as the whole archive.
+/// Odd first bytes put the rest in a valid EPUB as its OPF, so XML parsing is reached through the
+/// zip path every time.
 ///
 /// # Panics
 ///
@@ -52,9 +47,6 @@ pub fn epub(input: &[u8]) {
     assert_eq!(extracted.metadata.package.is_none(), fell_back);
 }
 
-/// The first line names the file and the rest is its OPF: naming gives a valid lpath for it,
-/// without falling back to the uuid.
-///
 /// # Panics
 ///
 /// When naming fails or falls back.

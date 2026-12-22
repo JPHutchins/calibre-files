@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""`cargo deny --format json check advisories`: the JSON lines it writes to stderr, decoded strictly."""
+"""`cargo deny --format json check advisories` writes these JSON lines to stderr."""
 
 from enum import StrEnum
 
@@ -111,8 +111,7 @@ LINE = msgspec.json.Decoder(Diagnostic | Summary | Log)
 
 
 def decoded(stderr: bytes) -> Lines:
-	r"""Every line, strictly: a field or line type this cargo-deny doesn't write fails loudly.
-
+	r"""
 	>>> decoded(b'{"fields":{"advisories":{"errors":0,"helps":0,"notes":0,"warnings":0}},"type":"summary"}\n')
 	(Summary(fields=SummaryFields(advisories=Counts(errors=0, warnings=0, notes=0, helps=0))),)
 	>>> decoded(b'{"fields":{"advisories":{"errors":0,"helps":0,"notes":0,"warnings":0,"x":1}},"type":"summary"}')
@@ -127,7 +126,7 @@ def diagnostics(lines: Lines) -> tuple[DiagnosticFields, ...]:
 
 
 class Advised(Model, frozen=True, tag="advisories", tag_field="job"):
-	"""One `cargo deny check advisories` run: it fails on an error-level advisory, warnings alone pass."""
+	"""It fails on an error-level advisory; warnings alone pass."""
 
 	argv: tuple[str, ...]
 	returncode: int

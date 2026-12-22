@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""cargo-fuzz targets on the pinned nightly: linted, license-checked, built, and each run briefly."""
-
 from pathlib import Path
 
 from camas import Claude, Config, Parallel, Task

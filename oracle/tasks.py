@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The wire oracle's checks, golden sessions and probes."""
-
 import shlex
 from pathlib import Path
 lazy from collections.abc import Iterable

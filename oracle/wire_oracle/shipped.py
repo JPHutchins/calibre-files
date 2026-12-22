@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The shipped `calibre-files send` against headless KOReader, found by discovery."""
-
 import asyncio
 import os
 import tempfile
@@ -125,7 +123,7 @@ class BookReport(Model, frozen=True):
 
 
 class Ended(Model, frozen=True):
-	"""A reason that carries the core's own error, which the core's tests check."""
+	"""The errors it carries are the core's own, which the core's tests check."""
 
 	declined: str | UnsetType = field(name="Declined", default=UNSET)
 	failed: msgspec.Raw | UnsetType = field(name="Failed", default=UNSET)
@@ -180,25 +178,23 @@ class Summary(Model, frozen=True):
 
 
 class Line(Model, frozen=True):
-	"""One line of `--format json`: an event, or the final summary."""
-
 	event: Event | UnsetType = UNSET
 	summary: Summary | UnsetType = UNSET
 
 
 def quiet(stderr: bytes) -> bool:
-	"""Nothing on stderr but the firewall hint, which a KOReader slow to start rightly earns."""
+	"""A KOReader slow to start rightly earns the firewall hint."""
 	return all(line.startswith(FIREWALL_HINT) for line in stderr.splitlines())
 
 
 def binary() -> Path:
-	"""The shipped binary, from the shell that carries calibre-files' own package."""
+	"""From the shell that carries calibre-files' own package."""
 	return Path(os.environ["ORACLE_CALIBRE_FILES_CLI"]) / "bin" / "calibre-files"
 
 
 def environment(workdir: Path) -> frozendict[str, str]:
-	"""This environment, with the child's own settings folder, no log filter, and a session bus
-	address whose socket doesn't exist, so no stored password can make the run password-based.
+	"""The session bus address names a socket that doesn't exist, so no stored password can make the run
+	password-based.
 	"""
 	return frozendict(
 		(
@@ -210,11 +206,6 @@ def environment(workdir: Path) -> frozendict[str, str]:
 
 
 async def first_line(stdout: asyncio.StreamReader) -> Line:
-	"""The first JSON Line, which must be `Listening`.
-
-	Raises:
-		RuntimeError: the binary ended first.
-	"""
 	read = await stdout.readline()
 	if not read:
 		raise RuntimeError("calibre-files ended before it listened")
@@ -222,11 +213,6 @@ async def first_line(stdout: asyncio.StreamReader) -> Line:
 
 
 def listening_of(line: Line) -> Listening:
-	"""The `Listening` event as the oracle's other runs read it.
-
-	Raises:
-		RuntimeError: the line is something else.
-	"""
 	if isinstance(line.event, UnsetType) or isinstance(line.event.kind.listening, UnsetType):
 		raise RuntimeError(f"the first line isn't Listening: {line}")
 	shown = line.event.kind.listening
@@ -267,7 +253,6 @@ def fate_of(outcome: Outcome) -> Fate:
 
 
 def verdict_of(report: Report) -> Verdict:
-	"""The CLI's report as the oracle's other runs judge it."""
 	return Verdict(
 		reason=reason_of(report.reason),
 		attempts=report.attempts,
@@ -285,11 +270,6 @@ def confirmation_requested(lines: tuple[Line, ...]) -> bool:
 
 
 async def shipped(variant: Variant, workdir: Path) -> tuple[Check, ...]:
-	"""`send --yes --format json` of one book, discovery on, to KOReader that finds it by name.
-
-	Raises:
-		RuntimeError: the summary carries no report.
-	"""
 	(workdir / "books").mkdir()
 	(workdir / "settings").mkdir()
 	book = write(PLAIN, workdir / "books")

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The confirmation deadline and what the reader hears while it runs, and the order a session
-//! closes in.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

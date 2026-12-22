@@ -13,8 +13,7 @@ use crate::{
 };
 
 impl Session {
-    /// Set aside one stale reply from the reader's previous connection, then check the password and
-    /// ask for the device information at once: the reader allows one second between the two.
+    /// The device information is asked for at once: the reader allows one second between the two.
     pub(super) fn initialization_info(
         self,
         now: Millis,
@@ -98,13 +97,12 @@ impl Session {
     }
 }
 
-/// An `OK` with an empty payload: never an initialization reply, always one owed elsewhere.
+/// An empty `OK` is never an initialization reply, always one owed elsewhere.
 pub(super) fn is_stale_reply(frame: &Frame) -> bool {
     decode_answer::<Empty>(frame)
         .is_ok_and(|decoded| decoded.ignored.is_empty() && decoded.message == Answer::Ok(Empty {}))
 }
 
-/// Whether the reader proved it knows the password; `None` when none is configured.
 fn password_verified(authentication: &Authentication, hash: &PasswordHash) -> Option<bool> {
     match authentication {
         Authentication::Open => None,
@@ -115,8 +113,7 @@ fn password_verified(authentication: &Authentication, hash: &PasswordHash) -> Op
     }
 }
 
-/// Whether the reader's hash is lowercase hex SHA-1 of the password then the challenge, compared
-/// without stopping at the first difference.
+/// Compared without stopping at the first difference.
 fn answers_challenge(password: &str, challenge: &Challenge, hash: &PasswordHash) -> bool {
     use sha1::{Digest, Sha1};
 

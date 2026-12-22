@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! One reader's connection: bytes and ticks go into the protocol session, and its outputs come
-//! out as frames, book bytes, timers and events. Every protocol rule stays in the session.
+//! Every protocol rule stays in the session.
 
 use core::future::Future;
 use core::net::Ipv4Addr;
@@ -43,12 +42,11 @@ pub(crate) struct Connection {
     pub(crate) health: Health,
 }
 
-/// What the reader has sent on this connection, as far as telling a parting reader apart goes.
+/// Only enough to tell a parting reader apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Heard {
     Nothing,
     OneFrame,
-    /// Its only frame was its own `NOOP`.
     OnlyItsNoop,
     More,
 }
@@ -78,7 +76,7 @@ pub(crate) enum Activity {
 }
 
 impl Connection {
-    /// No longer waiting for the user: given, or overtaken.
+    /// The user's confirmation was given, or overtaken.
     pub(crate) fn confirmed(self) -> Self {
         Self {
             confirming: None,
@@ -103,7 +101,6 @@ impl Connection {
         }
     }
 
-    /// The next chunk of the book being streamed, if one is.
     pub(crate) fn streaming<'a, H: Hooks>(
         &'a mut self,
         helper: &'a Helper,
@@ -149,7 +146,6 @@ pub(crate) async fn on_activity<H: Hooks>(
     }
 }
 
-/// The stream after one chunk, and what to tell the session once the book is through or broken.
 fn advanced<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
@@ -221,7 +217,6 @@ fn advanced<H: Hooks>(
     }
 }
 
-/// Hand `input` to the session, then carry out what it asks.
 pub(crate) async fn feed<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, input: Input<'_>) -> Next {
     match state.connection {
         None => Next::Continue(Loop {
@@ -275,8 +270,7 @@ fn forget_spent_timer(next: Next, spent: Option<Millis>, now: Millis) -> Next {
     }
 }
 
-/// The session's outputs, in order: frames are written together, a book starts streaming after
-/// them, and an end hands the connection back to the listener's rules.
+/// Frames are written together, and a book starts streaming after them.
 pub(crate) async fn apply<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
@@ -375,7 +369,6 @@ async fn start_streaming<H: Hooks>(
     }
 }
 
-/// The listener's rules once a connection's session has ended.
 fn ended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
@@ -432,7 +425,6 @@ fn ended<H: Hooks>(
     }
 }
 
-/// The session's outputs taken in, before the frames are written.
 struct Applied {
     connection: Connection,
     device: Option<(Ipv4Addr, calibre_files_protocol::DeviceIdentity)>,

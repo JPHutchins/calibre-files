@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The shipped binary as a child process, in a folder of its own, against the scripted reader.
-
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
 pub mod mirror;
@@ -16,11 +14,9 @@ use std::process::{Command, Output, Stdio};
 use async_io::Async;
 use calibre_files_test_support::{ReaderScript, Received, session};
 
-/// How long a child may take to start listening.
 const LISTENING_WITHIN: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 
-/// A finished `calibre-files` run.
 #[derive(Debug)]
 pub struct Child {
     pub code: Option<i32>,
@@ -45,7 +41,6 @@ impl From<Output> for Child {
 }
 
 impl Child {
-    /// `calibre-files <args>` in a fresh folder, with stdin closed and no config.toml.
     pub fn run(args: &[&str], config: Option<&str>) -> Self {
         let folder = tempfile::tempdir().unwrap();
         command(folder.path(), config)
@@ -56,9 +51,8 @@ impl Child {
     }
 }
 
-/// The binary under test, run in `folder` with its config folder inside it, so the user's own
-/// settings never apply, and a session bus address whose socket doesn't exist, so no stored
-/// password does either; `config` is written as its config.toml.
+/// The config folder is inside `folder`, so the user's own settings never apply, and the session
+/// bus address names a socket that doesn't exist, so no stored password does either.
 pub fn command(folder: &Path, config: Option<&str>) -> Command {
     let settings = folder.join("settings");
     let ours = settings.join("calibre-files");
@@ -81,13 +75,10 @@ pub fn command(folder: &Path, config: Option<&str>) -> Command {
     command
 }
 
-/// `send --no-discovery --port <free> <flags> <books>`, each book a small text file, with one
-/// scripted reader connecting once the send listens.
 pub fn sent_to_reader(flags: &[&str], books: &[&str], script: &ReaderScript) -> (Child, Received) {
     sent(flags, books, None, script)
 }
 
-/// One book sent with `config` as config.toml.
 pub fn sent_with_config(flags: &[&str], config: &str, script: &ReaderScript) -> (Child, Received) {
     sent(flags, &["Hobbit - Tolkien.txt"], Some(config), script)
 }
@@ -107,7 +98,6 @@ fn sent(
     )
 }
 
-/// [`sent_to_reader`] in `folder`, which the caller may have prepared.
 pub fn sent_in(
     folder: &Path,
     flags: &[&str],
@@ -131,7 +121,6 @@ pub fn sent_in(
     (child.wait_with_output().unwrap().into(), received)
 }
 
-/// A port nothing listens on, as the OS hands one out.
 pub fn free_port() -> u16 {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
@@ -140,7 +129,6 @@ pub fn free_port() -> u16 {
         .port()
 }
 
-/// Connect to `port` as soon as the child listens on it.
 pub async fn connect_once_listening(port: u16) -> Async<TcpStream> {
     use core::convert::identity;
 

@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use super::KeyedSlice;
 use crate::PeerText;
 
-/// The reader's answer to `GET_INITIALIZATION_INFO`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(clippy::struct_excessive_bools, reason = "the reader's wire schema")]
@@ -33,12 +32,11 @@ pub struct InitializationInfoReply {
     pub version_ok: bool,
 }
 
-/// What the reader computed from the password challenge; never displayed or logged.
+/// Never displayed or logged.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PasswordHash(Box<str>);
 
-/// The reader's answer to `GET_DEVICE_INFORMATION`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceInformationReply {
     pub device_info: DeviceInfo,
@@ -53,7 +51,7 @@ pub struct DeviceInfo {
     pub device_store_uuid: Option<PeerText>,
 }
 
-/// The reader's answer to `FREE_SPACE`, which serves only as a barrier: any number, or none, will do.
+/// Serves only as a barrier: any number, or none, will do.
 ///
 /// ```
 /// use calibre_files_protocol::FreeSpaceReply;
@@ -72,13 +70,12 @@ pub struct FreeSpaceReply {
 #[derive(Debug)]
 pub(crate) struct FreeSpaceBarrier(());
 
-/// The payload of an `ERROR` reply.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorReply {
     pub message: PeerText,
 }
 
-/// An empty JSON object, the payload of most `OK` replies.
+/// The payload of most `OK` replies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Empty {}
 

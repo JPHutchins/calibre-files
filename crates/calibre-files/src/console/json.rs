@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! `--format json`: one JSON object per line, each the core's own typed event, then a summary.
-
 use calibre_files_core::{
     AttemptFailure, BookOutcome, Event, EventKind, Fate, InvalidInputs, SessionReport,
     StartSendError,
@@ -12,7 +10,6 @@ use serde::Serialize;
 use super::Weight;
 use crate::exit::Exit;
 
-/// How the run ended, as the summary carries it.
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ending<'a> {
@@ -80,7 +77,6 @@ fn line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
     serde_json::to_string(value)
 }
 
-/// How much an event matters, which decides whether its line is shown.
 #[must_use]
 pub fn weight(kind: &EventKind) -> Weight {
     match kind {

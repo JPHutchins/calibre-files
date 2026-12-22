@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Headless KOReader from the flake: an isolated home per run, driven by the oracle's user patch."""
+"""An isolated home per run, driven by the oracle's user patch."""
 
 import asyncio
 import hashlib
@@ -34,7 +34,7 @@ class WirelessUrl(Model, frozen=True):
 
 
 class Settings(Model, frozen=True):
-	"""The `settings.reader.lua` keys the oracle seeds."""
+	"""Keys of KOReader's `settings.reader.lua`."""
 
 	inbox_dir: str
 	home_dir: str
@@ -68,8 +68,7 @@ type LuaValue = str | int | bool | Model
 
 
 def lua(value: LuaValue) -> str:
-	r"""A Lua literal: a struct becomes a table of its set fields.
-
+	r"""
 	>>> lua(WirelessUrl(address='127.0.0.1"', port=9))
 	'{["address"] = "127.0.0.1\\"", ["port"] = 9}'
 	"""
@@ -93,7 +92,6 @@ def lua(value: LuaValue) -> str:
 
 
 def koreader_root(variant: Variant) -> Path:
-	"""The flake's KOReader package for `variant`, from the dev shell."""
 	match variant:
 		case Variant.STABLE:
 			return Path(os.environ["ORACLE_KOREADER_STABLE"])
@@ -102,7 +100,6 @@ def koreader_root(variant: Variant) -> Path:
 
 
 def koreader_version(variant: Variant) -> str:
-	"""The packaged git revision, plus the plugin pin for the patched variant."""
 	return (koreader_root(variant) / "lib" / "koreader" / "git-rev").read_text().strip() + (
 		""
 		if variant is Variant.STABLE
@@ -137,7 +134,7 @@ def prepare(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
 
 
 async def run_koreader(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
-	"""Run KOReader to its own exit, or kill its process group after `timeout_s`; the log survives either."""
+	"""The log survives even a run that is killed after `timeout_s`."""
 	prepared = prepare(config, workdir)
 	with (workdir / "koreader.log").open("wb") as log:
 		process = await asyncio.create_subprocess_exec(
@@ -163,7 +160,6 @@ async def run_koreader(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
 
 
 async def exited(process: asyncio.subprocess.Process, timeout_s: float) -> int | None:
-	"""The exit code, or None when `timeout_s` passed and the whole process group was killed."""
 	try:
 		return await asyncio.wait_for(process.wait(), timeout_s)
 	except TimeoutError:

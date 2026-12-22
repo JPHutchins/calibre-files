@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The console: plain lines for what the session tells, with no terminal tricks. Every choice of
-//! what to print is the [`Renderer`]'s, a fold over the model's outputs; the frontend only writes
-//! its lines out.
-
 pub mod human;
 pub mod json;
 pub mod progress;
@@ -23,10 +19,8 @@ use sink::Sink;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verbosity {
-    /// Errors and the summary.
     Quiet,
     Milestones,
-    /// Milestones, and each book's progress.
     Progress,
 }
 
@@ -37,11 +31,10 @@ pub struct Settings {
     pub timestamps: bool,
 }
 
-/// When a step was presented: for spacing progress, and as printed by `--timestamps`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moment {
     pub instant: Instant,
-    /// The wall-clock time in RFC 3339 UTC, as the diagnostic log prints it.
+    /// RFC 3339 UTC, as the diagnostic log prints it.
     pub stamp: Box<str>,
 }
 
@@ -60,7 +53,7 @@ impl Moment {
     }
 }
 
-/// The console on `sink`, reading the clock once for each step it presents.
+/// Reads the clock once for each step it presents.
 pub struct Console<'sink, S> {
     renderer: Renderer,
     sink: &'sink S,
@@ -115,7 +108,6 @@ impl Line {
     }
 }
 
-/// How much a line matters, which decides whether it is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
     Milestone,
@@ -143,7 +135,6 @@ impl Renderer {
         }
     }
 
-    /// The renderer after `outputs`, presented at `at`, and the lines they print, in order.
     #[must_use]
     pub fn render(self, outputs: &[Output], at: &Moment) -> (Self, Vec<Line>) {
         outputs
@@ -192,7 +183,6 @@ impl Renderer {
         }
     }
 
-    /// Whether a line of `weight` is shown; progress also passes through the gate.
     fn admits(self, weight: Weight, at: &Moment) -> (Self, bool) {
         match (self.settings.verbosity, weight) {
             (_, Weight::Error | Weight::Summary)
@@ -216,14 +206,11 @@ impl Renderer {
     }
 }
 
-/// Where a notice goes, and in which formats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Channel {
-    /// Stdout in human mode, as its weight allows.
     Told(Weight),
-    /// Stderr in human mode; JSON says it in the summary instead.
+    /// JSON says it in the summary instead.
     Unstarted,
-    /// Stderr in every format.
     Warned,
 }
 
@@ -263,7 +250,7 @@ fn channel(notice: &Notice) -> Channel {
     }
 }
 
-/// A JSON Line on stdout, or, should serde fail, why on stderr: never a silent empty line.
+/// Never a silent empty line, should serde fail.
 fn printed(line: Result<String, serde_json::Error>) -> Line {
     line.map_or_else(
         |error| Line::Err(format!("a line couldn't be printed as JSON: {error}")),

@@ -5,7 +5,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// A book path, relative to the reader's inbox, that is safe on every reader filesystem.
+/// Relative to the reader's inbox, and safe on every reader filesystem.
 ///
 /// ```
 /// use calibre_files_protocol::Lpath;
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[serde(try_from = "String", into = "String")]
 pub struct Lpath(Box<str>);
 
-/// The first rule a candidate path breaks; `component` counts `/`-separated components from 0.
+/// `component` counts `/`-separated components from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LpathError {
     /// ```
@@ -58,8 +58,6 @@ pub enum LpathError {
     /// );
     /// ```
     TooManyComponents { components: usize },
-    /// Absolute paths, doubled separators and a trailing separator all leave an empty component.
-    ///
     /// ```
     /// # use calibre_files_protocol::{Lpath, LpathError};
     /// assert_eq!(Lpath::new("/etc/passwd.epub"), Err(LpathError::EmptyComponent { component: 0 }));
@@ -67,8 +65,6 @@ pub enum LpathError {
     /// assert_eq!(Lpath::new("a.epub/"), Err(LpathError::EmptyComponent { component: 1 }));
     /// ```
     EmptyComponent { component: usize },
-    /// Covers `.`, `..` and hidden names.
-    ///
     /// ```
     /// # use calibre_files_protocol::{Lpath, LpathError};
     /// assert_eq!(Lpath::new("../escape.epub"), Err(LpathError::LeadingDot { component: 0 }));
@@ -88,7 +84,7 @@ pub enum LpathError {
     /// assert_eq!(Lpath::new("b.epub "), Err(LpathError::TrailingDotOrSpace { component: 0 }));
     /// ```
     TrailingDotOrSpace { component: usize },
-    /// Windows device names, in any case, with or without an extension.
+    /// Windows device names.
     ///
     /// ```
     /// # use calibre_files_protocol::{Lpath, LpathError};
@@ -103,8 +99,6 @@ pub enum LpathError {
     /// assert!(Lpath::new("COM10.epub").is_ok());
     /// ```
     ReservedName { component: usize },
-    /// The last component must end in `.` and one to eight ASCII letters or digits.
-    ///
     /// ```
     /// # use calibre_files_protocol::{Lpath, LpathError};
     /// assert_eq!(Lpath::new("book"), Err(LpathError::MissingExtension));

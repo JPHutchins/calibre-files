@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Both sides of the write deadline, with readers that pause or stall mid-book, a book large
-//! enough that the core's writes block, and a short deadline set through the hooks.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -23,16 +20,14 @@ use common::{connect, listening, options, until, write_books};
 /// Far more than the loopback socket buffers hold, so a reader that stops reading blocks writes.
 const HUGE: usize = 32 * 1024 * 1024;
 const SHORT_DEADLINE: Duration = Duration::from_secs(1);
-/// Writes as production makes them, in full chunks.
+/// As production writes.
 const CHUNK: usize = calibre_files_core::CHUNK_BYTES;
 
 fn started(kind: &EventKind) -> Option<()> {
     matches!(kind, EventKind::BookStarted { .. }).then_some(())
 }
 
-/// One huge book to a reader set up as `script`, with `deadline` for writes; after the book
-/// starts, `cancels` cancels go in `cancel_after` later. Returns the report, how long the core
-/// took from the first cancel (or from the start), and what the reader got.
+/// With how long the core took from the first cancel, or from the start.
 fn huge_book(
     script: &ReaderScript,
     deadline: Duration,

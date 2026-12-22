@@ -12,16 +12,13 @@ use std::rc::{Rc, Weak};
 
 /// An event whose latest value is all a slow observer needs, such as progress.
 pub trait Coalesce {
-    /// Whether `self` makes `queued`, waiting at the tail, worthless.
     fn supersedes(&self, queued: &Self) -> bool;
 }
 
-/// One observer's subscription; [`Observer::next`] yields its events until the stream closes.
 pub struct Observer<E> {
     queue: Rc<Queue<E>>,
 }
 
-/// The publishing side: every live observer's queue.
 pub(crate) struct Observers<E> {
     queues: RefCell<Vec<Weak<Queue<E>>>>,
 }
@@ -34,7 +31,6 @@ struct Queue<E> {
     ready: event_listener::Event,
 }
 
-/// What a look at the queue found.
 enum Taken<E> {
     Event(E),
     Closed,
@@ -64,13 +60,11 @@ impl<E: Clone + Coalesce> Observers<E> {
             .for_each(|queue| queue.push(event.clone()));
     }
 
-    /// Every observer drains what it has, then sees the end.
     pub(crate) fn close(&self) {
         self.live().iter().for_each(|queue| queue.close());
         self.queues.borrow_mut().clear();
     }
 
-    /// The queues whose observers are still subscribed, forgetting the rest.
     fn live(&self) -> Vec<Rc<Queue<E>>> {
         let live: Vec<_> = self
             .queues
@@ -113,7 +107,7 @@ impl<E: Coalesce> Queue<E> {
 }
 
 impl<E: Coalesce> Observer<E> {
-    /// The next event, or `None` once the stream has closed and every event has been taken.
+    /// `None` once the stream has closed and every event has been taken.
     pub fn next(&self) -> Pin<Box<dyn Future<Output = Option<E>> + '_>> {
         Box::pin(async move {
             match self.queue.pop() {

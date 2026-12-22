@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Driving a session with scripted reader replies, and reading back what it sent.
-
 use calibre_files_protocol::{
     Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Input, Lpath, Millis,
     OutgoingBook, Output, Plan, Session, SessionEnd, Timestamp, WireMetadata, WireText,
@@ -23,7 +21,6 @@ pub fn error(message: &str) -> String {
     format!(r#"[20,{{"message":"{message}"}}]"#)
 }
 
-/// The prefixed bytes of one reader frame.
 pub fn wire(body: &str) -> Vec<u8> {
     [body.len().to_string().as_bytes(), body.as_bytes()].concat()
 }
@@ -51,7 +48,6 @@ pub fn plan(lpaths: &[&str]) -> Plan {
     }
 }
 
-/// A session and everything it has output so far, each output with the step that produced it.
 pub struct Run {
     pub session: Session,
     pub steps: Vec<Vec<Output>>,
@@ -78,7 +74,6 @@ impl Run {
         self.handle(now, Input::Received(&wire(body)))
     }
 
-    /// Through the handshake to the first `SEND_BOOK`.
     pub fn handshake(self) -> Self {
         self.reply(10, &initialization_info())
             .reply(20, DEVICE_INFORMATION)
@@ -100,7 +95,6 @@ impl Run {
     }
 }
 
-/// Every request a step sent, decoded strictly.
 pub fn sent(outputs: &[Output]) -> Vec<AnyRequest> {
     outputs
         .iter()

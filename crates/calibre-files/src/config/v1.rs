@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Version 1 of `config.toml`.
-
 use core::fmt;
 use core::num::NonZeroU16;
 use core::str::FromStr;
@@ -33,8 +31,6 @@ impl Default for ConfigV1 {
     }
 }
 
-/// The literal `version = 1`, and nothing else.
-///
 /// ```
 /// # use calibre_files::config::V1;
 /// assert_eq!(V1::try_from(1), Ok(V1));
@@ -80,8 +76,6 @@ impl fmt::Display for NotVersion1 {
     }
 }
 
-/// A timeout in whole seconds, from one second to one day.
-///
 /// ```
 /// # use calibre_files::config::Seconds;
 /// assert!(Seconds::try_from(0).is_err());

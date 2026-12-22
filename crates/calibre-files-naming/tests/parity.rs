@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Every book in the corpus gets the lpath real calibre gave it.
-
 #![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
@@ -35,7 +33,6 @@ fn calibre_library_fields_give_calibres_lpath(#[files("parity/fixtures/*.json")]
     assert_eq!(upload_path(&fixture.library, ".epub"), fixture.lpath);
 }
 
-/// calibre's fields as calibre-files displays them: NFC, without bidirectional controls.
 fn displayed(library: Library) -> Library {
     let shown = |text: &str| Text::sanitized(text).0.as_str().to_owned();
     Library {

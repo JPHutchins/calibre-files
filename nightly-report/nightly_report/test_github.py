@@ -15,8 +15,6 @@ LISTED = (
 
 
 class GitHub(NamedTuple):
-	"""`gh api` at the I/O boundary: records each call, and refuses a PATCH to `refused`."""
-
 	calls: list[tuple[str, ...]]
 	refused: str = ""
 

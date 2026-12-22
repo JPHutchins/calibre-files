@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""KOReader's calibre client probed with a minimal server: each plan, and what reading the source predicts."""
-
 import hashlib
 import re
 from functools import partial
@@ -58,7 +56,7 @@ def error_reply(observed: Observed) -> bool:
 
 
 def hits(run: KoreaderRun, query: str) -> bool:
-	"""Whether the patch logged a positive hit count for `query`; errors log no count."""
+	"""Errors log no count."""
 	return any(
 		int(found.group(1)) > 0
 		for line in run.log
@@ -67,7 +65,7 @@ def hits(run: KoreaderRun, query: str) -> bool:
 
 
 def received(name: str, run: KoreaderRun, book: SentBook) -> tuple[Check, ...]:
-	"""The assertions for a book that must land, one book per session."""
+	"""For a session of one book."""
 	return (
 		Check(name=f"{name}_in_inbox", expected=True, observed=in_inbox(run, book)),
 		Check(name=f"{name}_in_metadata_calibre", expected=True, observed=listed(run, book.lpath)),
@@ -85,7 +83,6 @@ def received(name: str, run: KoreaderRun, book: SentBook) -> tuple[Check, ...]:
 
 
 async def minimal(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""The minimal session: initialization, device information, calibre device info, one book, eject."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(name, KoreaderConfig(variant, 0), workdir, [partial(run_plan, Plan((book,)))])
 	return result(
@@ -104,7 +101,7 @@ async def minimal(name: str, variant: Variant, workdir: Path) -> ProbeResult:
 
 
 async def eject_with_book(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""The eject NOOP in the same write as the book's last bytes, so KOReader reads both at once."""
+	"""KOReader reads the eject and the book's last bytes at once."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -125,7 +122,6 @@ async def eject_with_book(name: str, variant: Variant, workdir: Path) -> ProbeRe
 
 
 async def skip_set_device_info(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""No SET_CALIBRE_DEVICE_INFO; then reconnect and send again in a full session."""
 	first, second = sent(PLAIN, "plain.epub"), sent(RICH, "rich.epub")
 	observed = await observe(
 		name,
@@ -152,7 +148,6 @@ async def skip_set_device_info(name: str, variant: Variant, workdir: Path) -> Pr
 
 
 async def free_space_with_book(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""FREE_SPACE in the same write as the book's last bytes; eject as soon as its reply arrives."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -182,7 +177,6 @@ async def free_space_with_book(name: str, variant: Variant, workdir: Path) -> Pr
 
 
 async def next_book_with_bytes(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""Book 2's SEND_BOOK in the same write as book 1's bytes."""
 	first, second = sent(PLAIN, "plain.epub"), sent(RICH, "rich.epub")
 	observed = await observe(
 		name,
@@ -209,7 +203,6 @@ async def next_book_with_bytes(name: str, variant: Variant, workdir: Path) -> Pr
 
 
 async def books_on_device(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""A second connection asks what KOReader holds: GET_BOOK_COUNT's follow-up frames, then `priKey` NOOPs."""
 	first, second = sent(PLAIN, "plain.epub"), sent(RICH, "rich.epub")
 	observed = await observe(
 		name,
@@ -241,7 +234,6 @@ async def books_on_device(name: str, variant: Variant, workdir: Path) -> ProbeRe
 
 
 async def no_send_ok(name: str, variant: Variant, workdir: Path, bytes_with_send_book: bool) -> ProbeResult:
-	"""`wantsSendOkToSendbook: false`: the bytes in the SEND_BOOK write, or 0.5 s after it."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -275,7 +267,7 @@ async def no_send_ok(name: str, variant: Variant, workdir: Path, bytes_with_send
 async def refusal_lpath(
 	name: str, variant: Variant, workdir: Path, calibre_version: tuple[int, int, int]
 ) -> ProbeResult:
-	"""An lpath one level above the inbox; the inbox sits in a per-run sandbox, so an escape stays in it."""
+	"""The inbox sits in a per-run sandbox, so an escape stays in it."""
 	book = sent(PLAIN, ESCAPE)
 	observed = await observe(
 		name,
@@ -316,7 +308,6 @@ async def refusal_lpath(
 async def refusal_metadata(
 	name: str, variant: Variant, workdir: Path, calibre_version: tuple[int, int, int]
 ) -> ProbeResult:
-	"""SEND_BOOK without its `metadata` object."""
 	book = sent(PLAIN, "plain.epub")._replace(metadata=UNSET)
 	observed = await observe(
 		name,
@@ -347,7 +338,7 @@ async def refusal_metadata(
 
 
 async def handshake_window(name: str, variant: Variant, workdir: Path, delay_s: float) -> ProbeResult:
-	"""GET_DEVICE_INFORMATION delayed by `delay_s`; KOReader allows 1 s after GET_INITIALIZATION_INFO."""
+	"""KOReader allows 1 s after GET_INITIALIZATION_INFO."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -377,7 +368,7 @@ async def handshake_window(name: str, variant: Variant, workdir: Path, delay_s: 
 
 
 async def password(name: str, variant: Variant, workdir: Path, reject: bool) -> ProbeResult:
-	"""A password challenge: KOReader answers SHA-1(password + challenge); a rejection reaches its UI."""
+	"""KOReader answers SHA-1(password + challenge)."""
 	book = sent(PLAIN, "plain.epub")
 	observed = await observe(
 		name,
@@ -409,7 +400,6 @@ async def password(name: str, variant: Variant, workdir: Path, reject: bool) -> 
 
 
 async def search_without(name: str, variant: Variant, workdir: Path, dropped: KeptField) -> ProbeResult:
-	"""The book sent without one kept field, then KOReader's calibre search by title and by author."""
 	book = sent(RICH, "rich.epub")
 	stripped = book._replace(metadata=without(metadata(RICH, book.lpath, len(book.data)), dropped))
 	observed = await observe(
@@ -439,7 +429,6 @@ async def search_without(name: str, variant: Variant, workdir: Path, dropped: Ke
 
 
 async def search_title_and_authors_only(name: str, variant: Variant, workdir: Path) -> ProbeResult:
-	"""The book sent with only `title` and `authors`, then KOReader's calibre search by title and by author."""
 	book = sent(RICH, "rich.epub")._replace(metadata=BookMetadata(title=RICH.title, authors=RICH.authors))
 	observed = await observe(
 		name,

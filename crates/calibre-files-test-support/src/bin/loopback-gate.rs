@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The loopback gate: runs a server and `scripted-reader`, the binary beside it, against each
-//! other on this machine's loopback, with discovery, on the default port. The server is
-//! `oracle-server`, beside it too, or with `--server shipped <calibre-files>` the shipped
-//! binary's `send --yes`, whose console isn't read: the reader keeps looking until it answers.
-//! Stdout is the reader's and the server's lines, the same on every OS; stderr reports whether
-//! the port rebinds at once after the session.
+//! With `--server shipped <calibre-files>` the shipped binary's console isn't read: the reader
+//! keeps looking until it answers. Stdout is the same on every OS.
 
 use core::net::Ipv4Addr;
 use std::ffi::OsString;
@@ -24,11 +20,8 @@ const BOOK: &[u8] = b"A book the loopback gate sends to its scripted reader.\n";
 /// a server, so a server that came up late fails in the reader, with its error, not by timeout.
 const SHIPPED_TIMEOUT_SECS: &str = "60";
 
-/// The server the scripted reader is sent to.
 enum Server {
-    /// `oracle-server`: the core, driven with a scenario.
     Core,
-    /// The shipped binary at this path, as `send --yes <book>`.
     Shipped(PathBuf),
 }
 
@@ -121,8 +114,7 @@ fn gate(server: &Server) -> Result<[String; 2], String> {
     }
 }
 
-/// The server, killed and reaped if the gate gives up before it ends by itself, so it never
-/// holds the gate's ports past the gate.
+/// Never holds the gate's ports past the gate.
 struct Running(std::process::Child);
 
 impl Drop for Running {
@@ -134,8 +126,7 @@ impl Drop for Running {
     }
 }
 
-/// The server's command line: `oracle-server` on the gate's scenario, or the shipped binary's
-/// `send --yes` with a settings folder of its own and no session bus, so no stored password.
+/// The shipped binary gets a settings folder of its own and no session bus, so no stored password.
 fn command(server: &Server, directory: &Path, book: &Path) -> Result<Command, String> {
     match server {
         Server::Core => {
@@ -164,7 +155,6 @@ fn command(server: &Server, directory: &Path, book: &Path) -> Result<Command, St
     }
 }
 
-/// A binary built beside this one.
 fn sibling(name: &str) -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -190,7 +180,6 @@ fn line_starting(
     }
 }
 
-/// The book on the default port, discovery answered, no confirmation, loopback allowed.
 fn scenario_json(book: &Path) -> Result<String, String> {
     serde_json::to_string(&GateScenario {
         send: GateSend {
@@ -212,8 +201,7 @@ fn scenario_json(book: &Path) -> Result<String, String> {
     .map_err(|error| error.to_string())
 }
 
-/// The scenario as `oracle-server` reads it; the shared type only deserializes, since a password
-/// never serializes.
+/// The shared type only deserializes, since a password never serializes.
 #[derive(Serialize)]
 struct GateScenario<'a> {
     send: GateSend<'a>,

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Answering a reader that looks for calibre on the network.
-
 use core::net::{Ipv4Addr, SocketAddr};
 use std::io;
 use std::net::UdpSocket;
@@ -13,7 +11,7 @@ use crate::hooks::Hooks;
 
 use super::{Fixed, Loop, Next};
 
-/// Discovery sources remembered for `DeviceDiscovered`; later ones are traced only.
+/// Later sources are traced only.
 const MAX_DISCOVERED: usize = 64;
 
 /// Every datagram arrives whole, so one too long for a hello is told apart from a failed receive
@@ -75,7 +73,6 @@ pub(super) async fn discovered<H: Hooks>(
     })
 }
 
-/// Whether a source that said hello gets its own `DeviceDiscovered`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Seen {
     First,

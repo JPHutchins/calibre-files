@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Accepting a reader, and what a failed accept means for the listener.
-
 use core::net::SocketAddr;
 use std::io;
 use std::net::TcpStream;
@@ -21,17 +19,13 @@ const ACCEPT_BACKOFF: Millis = Millis(100);
 /// Such failures, counted while no reader is in session, before the listener counts as failed.
 const MAX_ACCEPT_FAILURES: u8 = 50;
 
-/// What one accept brought.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Accept {
-    /// A reader the session takes.
     Reader,
-    /// A connection the session drops.
     Dropped,
     Failed(io::ErrorKind),
 }
 
-/// Whether accepting goes on, and from when, or the listener has failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Verdict {
     Go {
@@ -111,7 +105,6 @@ pub(super) fn verdict(
     }
 }
 
-/// The loop after `accept`, or how the session ended.
 fn judged<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, accept: Accept) -> Next {
     use crate::api::ReportReason;
 

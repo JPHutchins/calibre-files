@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The shipped binary's threads while it sends: its main thread, the reactor and the core's one
-//! helper, and nothing else; a credential store, the log writer or Ctrl+C adds none. A thread
-//! names itself once it runs, so each is judged by the last name it was seen with, and one only
-//! ever seen with the main thread's name, caught before it named itself, still counts against
-//! the budget.
+//! A credential store, the log writer and Ctrl+C add no thread. A thread names itself once it runs,
+//! so each is judged by the last name it was seen with, and one only ever seen with the main
+//! thread's name, caught before it named itself, still counts against the budget.
 
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::panic)]
@@ -20,11 +18,10 @@ use calibre_files_test_support::{ReaderScript, Trickle, session};
 
 static BOOK: [u8; 64 * 1024] = [b'x'; 64 * 1024];
 
-/// The main thread's name, which a new thread carries until it names itself.
+/// A new thread carries the main thread's name until it names itself.
 const MAIN: &str = "calibre-files";
 
-/// The child's threads, each by its id and name, from `/proc/<pid>/task/<tid>/comm`; one that
-/// ends while it is read is left out.
+/// A thread that ends while it is read is left out.
 fn threads(pid: u32) -> Vec<(u64, String)> {
     std::fs::read_dir(format!("/proc/{pid}/task"))
         .into_iter()

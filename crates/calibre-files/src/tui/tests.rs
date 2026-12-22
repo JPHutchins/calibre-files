@@ -42,7 +42,6 @@ impl Sink for Recording {
     }
 }
 
-/// An in-memory terminal, whose `leave` fails if `stuck`.
 struct Memory {
     screen: Terminal<TestBackend>,
     draws: usize,
@@ -123,7 +122,6 @@ fn progress() -> [Output; 2] {
     ]
 }
 
-/// The screen after `outputs`, and what was printed once it was closed.
 fn shown(outputs: &[Output], stuck: bool) -> (String, Vec<String>) {
     let printed = Recording::default();
     let model = Model::new(Box::new([BookFile(HOSTILE.into())]));

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Each book file becomes the protocol's outgoing book, or the outcome that says why it can't.
-
 use std::fs::{File, Metadata};
 use std::io::BufReader;
 use std::path::Path;
@@ -19,14 +17,13 @@ use crate::api::{BookFile, BookOutcome, IoKind};
 use crate::helper::Helper;
 use crate::trace::{CoreTrace, MetadataField, Trace};
 
-/// A book file, read and named, or the outcome that keeps it from being sent.
 pub(crate) struct Prepared {
     pub(crate) file: BookFile,
     pub(crate) book: Result<OutgoingBook, BookOutcome>,
     pub(crate) traces: Box<[Trace]>,
 }
 
-/// Read, hash and name `file` on the helper, awaited, so the executor never blocks.
+/// On the helper, so the executor never blocks.
 pub(crate) async fn prepare(helper: &Helper, file: BookFile) -> Prepared {
     let fallback = file.clone();
     helper
@@ -91,7 +88,6 @@ fn read(path: &Path) -> Result<(OutgoingBook, Vec<Trace>), BookOutcome> {
     ))
 }
 
-/// The file's modification time, or the epoch when the OS can't say.
 fn modified(metadata: &Metadata) -> Option<Timestamp> {
     metadata
         .modified()
@@ -110,8 +106,6 @@ fn unix_seconds(time: SystemTime) -> Option<i64> {
     }
 }
 
-/// calibre's library record as the wire carries it: text that won't fit is cut, with a trace,
-/// and a series index outside the wire's bounds becomes calibre's default of 1, with a trace.
 pub(crate) fn wire_metadata(
     uuid: BookUuid,
     library: &Library,
@@ -170,10 +164,9 @@ pub(crate) fn wire_metadata(
     ))
 }
 
-/// calibre's index for a series that names none, or names one the wire can't carry.
+/// calibre's own default.
 const DEFAULT_SERIES_INDEX: f64 = 1.0;
 
-/// `text` as wire text: when it doesn't fit, control characters dropped and cut to the cap.
 fn fitted(text: &str, field: MetadataField) -> Option<(WireText, Option<CoreTrace>)> {
     match WireText::new(text) {
         Ok(fits) => Some((fits, None)),

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core's one thread for blocking file I/O: jobs run there one at a time, and the executor
-//! awaits each.
+//! The core's one thread for blocking file I/O.
 
 use std::io;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
-/// The helper thread's name, within the 15 bytes Linux keeps of one.
+/// Within the 15 bytes Linux keeps of a thread's name.
 pub const HELPER_THREAD: &str = "calibre-book-io";
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -30,7 +29,7 @@ impl Helper {
             })
     }
 
-    /// Run `work` on the helper and await its result; `None` once the helper has stopped.
+    /// `None` once the helper has stopped.
     pub(crate) async fn run<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,

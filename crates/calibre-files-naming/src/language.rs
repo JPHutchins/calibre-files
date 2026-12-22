@@ -39,7 +39,7 @@ static ISO639: LazyLock<Iso639> = LazyLock::new(|| {
     }
 });
 
-/// calibre's ISO 639-2/T code for a language tag, code or English name.
+/// ISO 639-2/T.
 ///
 /// ```
 /// use calibre_files_naming::canonicalize_lang;

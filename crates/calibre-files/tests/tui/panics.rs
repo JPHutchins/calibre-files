@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Panics while the TUI has the terminal. The binary has no way to ask for one, so each test runs
-//! this test program again, in a pseudo-terminal, on the ignored test that panics.
+//! The binary has no way to ask for a panic, so each test runs this test program again, in a
+//! pseudo-terminal, on the ignored test that panics.
 
 use std::process::Command;
 

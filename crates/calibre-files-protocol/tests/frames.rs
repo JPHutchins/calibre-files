@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! However the peer's bytes are split into reads, the frame decoder gives the same frames and errors.
-
 use std::collections::BTreeSet;
 
 use calibre_files_protocol::{Fed, Frame, FrameDecoder, FrameError};

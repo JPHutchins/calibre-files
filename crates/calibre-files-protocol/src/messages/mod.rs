@@ -27,15 +27,13 @@ pub use requests::{CALIBRE_VERSION, CalibreVersion, Challenge, OutgoingBook};
 pub(crate) use replies::FreeSpaceBarrier;
 pub(crate) use requests::{Eject, Request};
 
-/// A decoded peer message, and the names of the fields it carried that no type here knows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decoded<T> {
     pub message: T,
     pub ignored: IgnoredFields,
 }
 
-/// Unknown fields a peer message carried: the first [`IgnoredFields::MAX_NAMES`] paths, each
-/// sanitized and capped, and how many there were in all. Their values are never kept.
+/// `count` goes on past the [`IgnoredFields::MAX_NAMES`] that are named; the values are never kept.
 ///
 /// ```
 /// use calibre_files_protocol::{Empty, IgnoredFields, decode_answer, FrameDecoder};
@@ -53,11 +51,11 @@ pub struct IgnoredFields {
     pub count: u32,
 }
 
-/// An unknown field's path, as printable ASCII of at most [`FieldName::MAX_BYTES`] bytes.
+/// Printable ASCII, at most [`FieldName::MAX_BYTES`] bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct FieldName(Box<str>);
 
-/// A peer's reply: `OK` with the payload its request implies, or `ERROR`.
+/// `T` is the payload the request implies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer<T> {
     Ok(T),
@@ -71,11 +69,10 @@ pub enum DecodeError {
     UnexpectedOpcode {
         found: u8,
     },
-    /// The payload doesn't fit the type its opcode and request imply.
     Payload(JsonFault),
 }
 
-/// Where `serde_json` gave up, without its message text.
+/// Without `serde_json`'s message text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct JsonFault {
     pub category: JsonCategory,
@@ -91,8 +88,6 @@ pub enum JsonCategory {
     Eof,
 }
 
-/// Decode a reply against the payload its request implies.
-///
 /// # Errors
 ///
 /// When the frame is not `[0, T]` or `[20, ErrorReply]`.
@@ -106,7 +101,7 @@ pub fn decode_answer<T: DeserializeOwned>(
     }
 }
 
-/// Decode a message the peer sends unprompted, such as its parting `NOOP`.
+/// Such as the reader's parting `NOOP`.
 ///
 /// # Errors
 ///
@@ -121,8 +116,6 @@ pub fn decode_unprompted<T: DeserializeOwned>(
     }
 }
 
-/// The opcode heading a frame, or why there is none.
-///
 /// # Errors
 ///
 /// When the frame is not a two-element JSON array headed by an opcode number.

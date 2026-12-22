@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Python's string primitives as calibre's code relies on them.
-
 use std::sync::LazyLock;
 
 use crate::tables;
@@ -23,7 +21,7 @@ static DECIMAL_DIGITS: LazyLock<tables::Table<u32, char>> = LazyLock::new(|| {
     )
 });
 
-/// `float(text)`, as Python reads a `str`.
+/// As Python reads a `str`.
 pub(crate) fn float(text: &str) -> Option<f64> {
     strip(text)
         .chars()
@@ -59,7 +57,6 @@ pub(crate) fn is_space(character: char) -> bool {
     character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character)
 }
 
-/// `str.strip()`.
 pub(crate) fn strip(text: &str) -> &str {
     text.trim_matches(is_space)
 }
@@ -72,7 +69,7 @@ pub(crate) fn collapse_whitespace(text: &str) -> String {
         .join(" ")
 }
 
-/// calibre's `uniq`: the first of each run of equal items, in order.
+/// calibre's `uniq`.
 pub(crate) fn uniq_by<T: Clone>(items: &[T], same: impl Fn(&T, &T) -> bool) -> Vec<T> {
     items
         .iter()
@@ -88,7 +85,7 @@ pub(crate) fn uniq_by<T: Clone>(items: &[T], same: impl Fn(&T, &T) -> bool) -> V
         .collect()
 }
 
-/// `posixpath.splitext`: a leading run of dots never starts an extension.
+/// `posixpath.splitext`.
 pub(crate) fn splitext(path: &str) -> (&str, &str) {
     let name_start = path
         .rfind('/')

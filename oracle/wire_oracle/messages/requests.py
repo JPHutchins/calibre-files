@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Server to client: one model per opcode, each encoding as `[opcode, {args}]`."""
-
 from msgspec import UNSET, UnsetType, field
 
 from wire_oracle.frames import Opcode

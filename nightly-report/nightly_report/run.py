@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The commands a nightly job runs: each child is an argv with no shell, so they run on every OS."""
+"""Each child is an argv with no shell, so these run on every OS."""
 
 import os
 import shutil
@@ -33,16 +33,14 @@ class Tee(NamedTuple):
 
 
 def written(sink: BinaryIO, data: bytes) -> int:
-	"""Write and flush, so a long run's output reaches its log and the console as it arrives."""
+	"""Flushed, so a long run's output reaches its log and the console as it arrives."""
 	count = sink.write(data)
 	sink.flush()
 	return count
 
 
 def captured(argv: tuple[str, ...], log: Path, record: Path, echo: BinaryIO = sys.stdout.buffer) -> int:
-	r"""Run `argv`, its stdout and stderr together written to `log` and `echo` as they arrive, and record
-	its exit code, which this returns.
-
+	r"""
 	>>> import io, tempfile
 	>>> echo = io.BytesIO()
 	>>> with tempfile.TemporaryDirectory() as tmp:
@@ -74,7 +72,6 @@ def echoed(process: subprocess.Popen[bytes], tee: Tee) -> int:
 
 
 def advised(argv: tuple[str, ...], out: Path) -> int:
-	"""Run a `cargo deny --format json` check, echo its stderr, and write its decoded lines to `out`."""
 	completed = subprocess.run(argv, stderr=subprocess.PIPE, check=False)
 	sys.stderr.buffer.write(completed.stderr)
 	out.mkdir(parents=True, exist_ok=True)
@@ -99,12 +96,11 @@ def snapshotted(target: str, stage: Stage) -> Path:
 
 
 def crash(target: str) -> Path | None:
-	"""The first crash input, the one `minimize` takes; timeouts and out-of-memory inputs stay raw."""
+	"""The one `minimize` takes; timeouts and out-of-memory inputs stay raw."""
 	return next((path for path in found(layout.findings(target)) if kind(path.name) is Kind.CRASH), None)
 
 
 def staged_fuzz(target: str, seconds: int, out: Path) -> Path:
-	"""The target's result, raw log, inputs and minimized input, under `out/<its job>/` for upload."""
 	job = out / layout.fuzz_job(target)
 	job.mkdir(parents=True, exist_ok=True)
 	if layout.fuzzed(target).is_dir():
@@ -114,7 +110,7 @@ def staged_fuzz(target: str, seconds: int, out: Path) -> Path:
 
 
 def staged_job(name: str, out: Path) -> Path:
-	"""A job's result directory under `out/<job>/` for upload; absent, the report shows the job unreported."""
+	"""When the job left no result, the report shows it unreported."""
 	if layout.job(name).is_dir():
 		shutil.copytree(layout.job(name), out / name, dirs_exist_ok=True)
 	return out / name

@@ -83,15 +83,12 @@ fn send(args: &SendArgs) -> Exit {
     }
 }
 
-/// An empty variable counts as one that isn't set.
 fn environment(name: &str) -> Option<String> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(|value| value.to_string_lossy().into_owned())
 }
 
-/// The settings in force for a send: config.toml's, its unknown keys warned about, or the
-/// defaults when this user has no settings folder at all.
 fn settings_for_send() -> Option<ConfigV1> {
     match config::path() {
         Err(error) => {
@@ -176,7 +173,7 @@ fn show(settings: &ConfigV1, format: Format) -> Exit {
     )
 }
 
-/// A line on stdout; a reader that went away isn't an error worth reporting.
+/// A reader that went away isn't an error worth reporting.
 fn say(line: &str) {
     drop(writeln!(io::stdout().lock(), "{line}"));
 }

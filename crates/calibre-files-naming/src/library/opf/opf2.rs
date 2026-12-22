@@ -90,8 +90,7 @@ pub(super) fn read(metadata: &MetadataTree) -> Read {
     }
 }
 
-/// `MetadataField`'s lookup: the last element whose name ends with `field`, or a `meta` named
-/// `calibre:<field>`.
+/// `MetadataField`'s lookup.
 fn field<'tree>(metadata: &'tree MetadataTree, field: &str) -> Option<&'tree Element> {
     metadata.descendants.iter().rfind(|element| {
         name_ends_with(element, field)
@@ -101,7 +100,6 @@ fn field<'tree>(metadata: &'tree MetadataTree, field: &str) -> Option<&'tree Ele
     })
 }
 
-/// `series`, and `series_index` as a float, 1 when absent or unreadable.
 fn series(metadata: &MetadataTree) -> Option<LibrarySeries> {
     field(metadata, "series").map(|series| LibrarySeries {
         name: strip(text(series)).to_owned(),

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Which frontend shows a send.
-
 use core::fmt;
 
 use clap::ValueEnum;
@@ -15,7 +13,7 @@ pub enum Ui {
     Console,
 }
 
-/// What this process was started in. `term` and `ci` are the environment's, and `None` when empty.
+/// `term` and `ci` are the environment's, and `None` when empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Surroundings<'a> {
     pub terminals: Terminals,
@@ -23,7 +21,6 @@ pub struct Surroundings<'a> {
     pub ci: Option<&'a str>,
 }
 
-/// Whether stdin and stdout are both terminals the TUI could take over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Terminals {
     Both,
@@ -34,7 +31,6 @@ pub enum Terminals {
     NotBoth,
 }
 
-/// Why the TUI that was asked for can't be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unusable {
     NoTerminal,
@@ -42,8 +38,6 @@ pub enum Unusable {
     Json,
 }
 
-/// The TUI where a person is at a terminal, and the console everywhere else, unless `asked`.
-///
 /// # Errors
 ///
 /// When the TUI was asked for and there's no terminal it can take over, or nobody to read it.

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! `--format json` as a consumer reads it: test-only mirrors of the core's events, strict, so a
-//! field the binary adds or renames fails here first.
+//! Strict, so a field the binary adds or renames fails here first.
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-/// One line of stdout: an event or the summary, with the time when `--timestamps` is on.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Line {
@@ -135,7 +133,7 @@ pub struct BookReport {
     pub outcome: Outcome,
 }
 
-/// Why a session ended; the errors a variant carries are the core's own, checked by its tests.
+/// The errors a variant carries are the core's own, checked by its tests.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reason {

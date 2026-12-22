@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core's decisions, as the traces it gives for them, and no secret in any trace or event.
-
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -187,7 +185,7 @@ fn ten_failed_attempts_are_traced_as_exhausted() {
     );
 }
 
-/// A password session's every trace and event, the secrets the reader saw, and the password.
+/// Every trace and event, then the secrets the reader saw and the password.
 fn password_session(given: &str) -> (Vec<String>, [Box<str>; 3]) {
     const PASSWORD: &str = "oracle-password";
     let dir = tempfile::tempdir().unwrap();

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The listener's rules: who may connect, how often, and on which port. Discovery's fixed ports
-//! are the oracle's to use, one run at a time.
+//! Discovery's fixed ports are the oracle's to use, one run at a time.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 

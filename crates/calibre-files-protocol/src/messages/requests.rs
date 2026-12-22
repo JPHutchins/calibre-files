@@ -21,8 +21,6 @@ pub const CALIBRE_VERSION: CalibreVersion = CalibreVersion([9, 17, 0]);
 #[serde(transparent)]
 pub struct CalibreVersion([u16; 3]);
 
-/// The executor's random password challenge: 1 to [`Challenge::MAX_BYTES`] ASCII digits and letters.
-///
 /// ```
 /// use calibre_files_protocol::Challenge;
 ///
@@ -36,7 +34,6 @@ pub struct CalibreVersion([u16; 3]);
 #[serde(transparent)]
 pub struct Challenge(Box<str>);
 
-/// A book to send: where it goes on the reader, how many bytes it is, and what it says about itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutgoingBook {
     pub lpath: Lpath,
@@ -44,7 +41,6 @@ pub struct OutgoingBook {
     pub metadata: WireMetadata,
 }
 
-/// Everything calibre-files ever sends the reader.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
     GetInitializationInfo {
@@ -62,8 +58,8 @@ pub(crate) enum Request {
     PasswordRejected,
 }
 
-/// The eject `NOOP`, which exists only once the reader has answered the `FREE_SPACE` barrier, or
-/// while no book bytes have gone out at all.
+/// Exists only once the reader has answered the `FREE_SPACE` barrier, or while no book bytes have
+/// gone out at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Eject(());
 
@@ -189,7 +185,7 @@ struct SendBookArgs<'a> {
 }
 
 /// The ten fields the reader keeps in `.metadata.calibre`; lpath and size come from the `SEND_BOOK`
-/// itself, so they can't disagree with it, and a book without a series sends `null` for both.
+/// itself, so they can't disagree with it.
 #[derive(Serialize)]
 struct SendBookMetadata<'a> {
     uuid: super::BookUuid,
@@ -216,7 +212,6 @@ struct DisplayMessageArgs {
     message: &'static str,
 }
 
-/// A field whose only value calibre-files ever sends is `true`.
 struct AlwaysTrue;
 
 impl Serialize for AlwaysTrue {

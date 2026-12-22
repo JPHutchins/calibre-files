@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Client to server: KOReader's replies, typed by the request each one answers."""
-
 from msgspec import UNSET, UnsetType, field
 
 from wire_oracle.frames import Opcode
@@ -55,7 +53,7 @@ class BookCountReply(Model, frozen=True):
 
 
 class BookIdReply(Model, frozen=True):
-	"""One of the frames KOReader sends after its GET_BOOK_COUNT reply, one per book in the inbox."""
+	"""Sent after the GET_BOOK_COUNT reply, one per book in the inbox."""
 
 	pri_key: int = field(name="priKey")
 	uuid: str | None
@@ -76,7 +74,7 @@ class Error(Model, frozen=True, array_like=True, tag=int(Opcode.ERROR)):
 
 
 class ClientNoop(Model, frozen=True, array_like=True, tag=int(Opcode.NOOP)):
-	"""KOReader's own parting NOOP, sent unprompted when it disconnects."""
+	"""Sent unprompted when KOReader disconnects."""
 
 	args: Empty
 

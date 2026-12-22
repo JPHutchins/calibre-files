@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! calibre-files' own server for the oracle and the Windows gate: `oracle-server <scenario.json>`
-//! prints `listening <json>`, then `verdict <json>` once the session ends.
-
 use std::process::ExitCode;
 
 use calibre_files_test_support::{Scenario, announce, run};

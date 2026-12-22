@@ -15,7 +15,6 @@ use crate::{
     decode_unprompted, opcode_of,
 };
 
-/// One connection's protocol state; drive it with [`Session::start`] and [`Session::handle`].
 pub struct Session {
     pub(super) plan: Plan,
     pub(super) decoder: FrameDecoder,
@@ -28,7 +27,6 @@ pub struct Session {
     pub(super) ending: Ending,
 }
 
-/// A session and the outputs that got it there, in order.
 pub(super) struct Transition {
     pub(super) session: Session,
     pub(super) outputs: Vec<Output>,
@@ -57,7 +55,6 @@ impl Session {
         .finish(None)
     }
 
-    /// Advance the session by one input, observed at `now`.
     #[must_use]
     pub fn handle(self, now: Millis, input: Input<'_>) -> (Self, Box<[Output]>) {
         let before = self.wake();
@@ -182,7 +179,6 @@ impl Session {
         }
     }
 
-    /// The reply owed in the current phase, decoded as the type its request implies.
     pub(super) fn answer<T: DeserializeOwned>(
         self,
         frame: &Frame,
@@ -247,8 +243,7 @@ impl Session {
         self.fail(SessionError::Decode { awaiting, error })
     }
 
-    /// End on an error: before the device has identified itself, even while closing, as a failed
-    /// handshake.
+    /// Before the device has identified itself, even while closing, an error is a failed handshake.
     pub(super) fn fail(self, error: SessionError) -> Transition {
         match self.phase {
             Phase::AwaitingInitializationInfo { .. }
@@ -309,7 +304,6 @@ impl Transition {
         }
     }
 
-    /// Continue with `step`, unless the session has already ended.
     pub(super) fn and(self, step: impl FnOnce(Session) -> Self) -> Self {
         if self.session.phase == Phase::Ended {
             self
@@ -350,7 +344,6 @@ impl Transition {
         )))
     }
 
-    /// Encode and queue `request`; a request that won't encode ends the session.
     pub(super) fn send(self, request: &Request) -> Self {
         self.and(|session| match request.encode() {
             Ok(frame) => Transition::idle(session)

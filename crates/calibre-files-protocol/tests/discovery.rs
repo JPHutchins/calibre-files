@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The recorded `hello` is answered, and the answer reads, the way the reader's discovery pattern
-//! `calibre wireless device client %(on (.-)%);(%d+),(%d+)$` reads it, as the session's port.
+//! The reader's discovery pattern is `calibre wireless device client %(on (.-)%);(%d+),(%d+)$`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -16,7 +15,6 @@ use common::{DiscoveryFile, read};
 use proptest::prelude::*;
 use rstest::rstest;
 
-/// The reader's three captures: the name, the content port, and the port it connects to.
 fn koreader_reads(reply: &str) -> Option<(&str, &str, &str)> {
     let (_, after) = reply.split_once("calibre wireless device client (on ")?;
     let (name, ports) = after.rsplit_once(");")?;

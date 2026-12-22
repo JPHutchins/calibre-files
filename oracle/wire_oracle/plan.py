@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""One probe connection, as data: which steps of the minimal session the server sends, and how."""
-
 import asyncio
 from enum import Enum, StrEnum, auto
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -66,7 +64,7 @@ DEVICE_STORE_UUID: Final = "6f0c1b9e-6a51-4c8e-9a51-0000000000d5"
 
 
 class Hold(NamedTuple):
-	"""The link held open after the handshake, as by a server waiting on its user; idle, or with keepalive NOOPs."""
+	"""As by a server waiting on its user: idle, or with keepalive NOOPs."""
 
 	seconds: float
 	keepalive_every_s: float | None = None
@@ -116,7 +114,7 @@ class ReplyKind(StrEnum):
 
 
 class Reply(Model, frozen=True):
-	"""How KOReader answered one request; `message` only for `ERROR`."""
+	"""`message` only for `ERROR`."""
 
 	kind: ReplyKind
 	message: str | UnsetType = UNSET
@@ -139,7 +137,7 @@ class Outcome(Model, frozen=True):
 
 
 class Library(NamedTuple):
-	"""What KOReader reports holding: each book's lpath from GET_BOOK_COUNT, and its title from a `priKey` NOOP."""
+	"""The lpaths come from GET_BOOK_COUNT, and the titles from `priKey` NOOPs."""
 
 	lpaths: tuple[str, ...]
 	titles: tuple[str, ...]
@@ -164,7 +162,7 @@ def reply(answered: Answered | None) -> Reply:
 
 
 def metadata(book: BookSpec, lpath: str, size: int) -> BookMetadata:
-	"""The fields KOReader's `metadata.calibre` keeps, filled the way calibre fills them."""
+	"""Filled the way calibre fills the fields KOReader's `metadata.calibre` keeps."""
 	return BookMetadata(
 		uuid=book.identifier.removeprefix("urn:uuid:"),
 		lpath=lpath,
@@ -180,7 +178,7 @@ def metadata(book: BookSpec, lpath: str, size: int) -> BookMetadata:
 
 
 def author_sort(author: str) -> str:
-	"""Calibre's default sort: last word first.
+	"""Calibre's default sort.
 
 	>>> author_sort("Zoë Ångström"), author_sort("李小龍")
 	('Ångström, Zoë', '李小龍')
@@ -249,7 +247,7 @@ async def hold(peer: Peer, how: Hold) -> HoldOutcome:
 
 
 async def idle(peer: Peer, seconds: float) -> Held:
-	"""Send nothing for `seconds`: KOReader owes nothing, so any frame from it is unowed, its parting NOOP or a stale reply."""
+	"""KOReader owes nothing here, so any frame from it is unowed: its parting NOOP or a stale reply."""
 	try:
 		await asyncio.wait_for(unowed_frame(peer), seconds)
 	except TimeoutError:
@@ -264,7 +262,7 @@ async def unowed_frame(peer: Peer) -> UnowedFrame:
 
 
 async def keep_alive(peer: Peer, every_s: float, remaining: int, answered: int) -> HoldOutcome:
-	"""Each keepalive is sent `every_s` after the previous reply, so at most one is ever owed."""
+	"""Each is sent after the previous reply, so at most one is ever owed."""
 	if remaining == 0:
 		return HoldOutcome(Held.CONNECTED, answered)
 	await asyncio.sleep(every_s)
@@ -290,7 +288,7 @@ async def stale_reply_then_eject(peer: Peer) -> Outcome:
 
 
 async def query_library(peer: Peer) -> Library:
-	"""GET_BOOK_COUNT and the frames that follow it, then a `priKey` NOOP per book, as calibre asks on connect."""
+	"""As calibre asks on connect."""
 	match await call(
 		peer,
 		GetBookCount(
@@ -344,7 +342,6 @@ def title_of(answered: Answered | None) -> str:
 
 
 async def finish(plan: Plan, peer: Peer) -> Ending:
-	"""Collect what rode on the last book, then eject: at once after a reply, or after a pause."""
 	match plan.tail:
 		case Tail.EJECT:
 			return Ending(UNSET, reply(await receive(peer, Answer.EMPTY)))
@@ -408,7 +405,7 @@ def send_book_request(plan: Plan, index: int, book: SentBook) -> SendBook:
 
 
 async def send_books(plan: Plan, peer: Peer, index: int, carried: bytes) -> tuple[Reply, ...]:
-	"""Send book `index` onward; `carried` is the previous book's bytes, when they ride on this SEND_BOOK."""
+	"""`carried` is the previous book's bytes, when they ride on this SEND_BOOK."""
 	if index == len(plan.books):
 		return ()
 	book = plan.books[index]
@@ -431,7 +428,7 @@ async def send_books(plan: Plan, peer: Peer, index: int, carried: bytes) -> tupl
 
 
 async def send_unconfirmed(plan: Plan, peer: Peer, header: bytes, data: bytes) -> None:
-	"""`wantsSendOkToSendbook: false`: the bytes in the SEND_BOOK `write`, or after a pause."""
+	"""For `wantsSendOkToSendbook: false`."""
 	if plan.bytes_with_send_book:
 		await send_raw(peer, header + data)
 		return

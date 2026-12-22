@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The command line, as clap parses it.
-
 use core::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -28,11 +26,9 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// The command given, or `send` for books given without one.
-    ///
     /// # Errors
     ///
-    /// When there is neither, as clap reports it.
+    /// When there is neither a command nor a book, as clap reports it.
     pub fn chosen(self) -> Result<Command, clap::Error> {
         use clap::CommandFactory;
         use clap::error::ErrorKind;
@@ -213,7 +209,6 @@ mod tests {
         );
     }
 
-    /// The files of the send that `args` ask for, or how they are refused.
     fn files(args: &[&str]) -> Result<Vec<String>, ErrorKind> {
         match Cli::try_parse_from(core::iter::once("calibre-files").chain(args.iter().copied()))
             .and_then(Cli::chosen)

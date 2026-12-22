@@ -5,11 +5,11 @@ use core::num::NonZeroU16;
 
 use serde::Serialize;
 
-/// The reader's discovery broadcast, the only datagram calibre-files answers.
+/// The only datagram calibre-files answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct Hello;
 
-/// Why a datagram got no answer; its bytes are never kept.
+/// The datagram's bytes are never kept.
 ///
 /// ```
 /// use calibre_files_protocol::{DiscoveryError, Hello, parse_hello};
@@ -44,8 +44,8 @@ pub fn parse_hello(datagram: &[u8]) -> Result<Hello, DiscoveryError> {
     }
 }
 
-/// The reply to [`Hello`]: calibre's greeting with calibre-files' fixed name where calibre puts
-/// its hostname, content port 0 since there is no content server, then the session's port.
+/// calibre-files' fixed name stands where calibre puts its hostname, and the content port is 0
+/// since there is no content server.
 ///
 /// ```
 /// use core::num::NonZeroU16;

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Each typed error a request can be answered with.
-
 #![allow(clippy::unwrap_used)]
 
 mod common;

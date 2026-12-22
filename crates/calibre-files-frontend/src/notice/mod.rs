@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What a person is told, typed; `Display` gives each its one English sentence.
-
 mod sentence;
 
 use core::net::Ipv4Addr;
@@ -136,8 +134,6 @@ pub enum Notice {
         book: Numbered,
         length: BookLength,
     },
-    /// The percentage is whole tenths of the book, as [`tenths`] counts them.
-    ///
     /// ```
     /// # use calibre_files_core::{BookIndex, BookLength};
     /// # use calibre_files_frontend::{Notice, Numbered};
@@ -285,7 +281,7 @@ pub enum Notice {
     Problem(InputProblem),
 }
 
-/// Why a session ended, when that needs saying: never when it simply completed.
+/// Never for a session that simply completed.
 ///
 /// ```
 /// # use calibre_files_frontend::{EndReason, Notice};
@@ -306,8 +302,6 @@ pub enum Notice {
 /// );
 /// assert_eq!(said(EndReason::NothingToSend), "None of these books can be sent.");
 /// ```
-///
-/// A failed connection names how it failed:
 ///
 /// ```
 /// # use calibre_files_core::{DeviceText, SessionError};
@@ -366,8 +360,6 @@ pub enum EndReason {
     NothingToSend,
 }
 
-/// A book by its place on the command line.
-///
 /// ```
 /// # use calibre_files_core::{BookFile, BookIndex};
 /// # use calibre_files_frontend::Numbered;

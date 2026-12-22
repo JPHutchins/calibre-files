@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A planned send on the core, shown by any frontend: one thread runs the executor, and
-//! everything the session needs to hear (events, Ctrl+C, the answer, a key, a timer) arrives on one
-//! channel.
+//! One thread runs the executor, and everything the session needs to hear (events, Ctrl+C, the
+//! answer, a key, a timer) arrives on one channel.
 
 use core::fmt::Display;
 use core::time::Duration;
@@ -25,10 +24,8 @@ use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
 
-/// What arrives on the driver's one channel.
 enum Heard {
     Input(Input),
-    /// Present the session again as it stands.
     Redraw,
 }
 
@@ -41,7 +38,6 @@ impl From<Press> for Heard {
     }
 }
 
-/// How far a run got before its frontend failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failed<E> {
     /// Nothing listened.
@@ -50,8 +46,6 @@ pub enum Failed<E> {
     Showing(E),
 }
 
-/// Validate the books, then send them, on a fresh core and the console; the exit status says how
-/// it ended.
 pub fn run(plan: Plan, asker: &impl Asker, sink: &impl Sink) -> Exit {
     let Plan {
         books,
@@ -69,9 +63,6 @@ pub fn run(plan: Plan, asker: &impl Asker, sink: &impl Sink) -> Exit {
     exit
 }
 
-/// [`run`] on a core with hooks and any frontend, with the firewall hint after `hint_after`, as
-/// tests drive it.
-///
 /// # Errors
 ///
 /// The frontend's, from `setup` or `present`, which ends the run; `teardown` is still tried after
@@ -120,7 +111,6 @@ pub(crate) fn after(timer: Timer) -> Duration {
     Duration::from_millis(timer.after().0)
 }
 
-/// What stops the fold: the session's end, or a frontend that can't go on.
 enum Halt<E> {
     Ended(Box<Ending>),
     Failed(E),
@@ -189,8 +179,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         }
     }
 
-    /// Pass on the core's events, Ctrl+C and the keys, and start the session; a refusal to start arrives
-    /// as an input too.
+    /// A refusal to start arrives as an input too.
     fn start(
         &self,
         books: Box<[BookFile]>,
@@ -230,7 +219,6 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             .detach();
     }
 
-    /// Spawn a task that passes on everything `stream` yields.
     fn forward(&self, stream: impl Stream<Item = Heard> + 'executor, inputs: &Sender<Heard>) {
         let inputs = inputs.clone();
         self.executor
@@ -240,7 +228,6 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             .detach();
     }
 
-    /// Carry out what `output` asks of the host; what it tells is the frontend's.
     fn perform(&self, output: &Output, inputs: &Sender<Heard>) {
         match output {
             Output::Request(CoreRequest::Confirm(confirm)) => drop(self.core.request(*confirm)),
@@ -302,7 +289,6 @@ mod tests {
     use crate::exit::Exit;
     use crate::send::confirm::{Asker, Press};
 
-    /// The user's answer, given at once.
     struct Scripted(Answer);
 
     impl Asker for Scripted {
@@ -311,7 +297,6 @@ mod tests {
         }
     }
 
-    /// Someone who presses these at once, and answers nothing.
     struct Pressing(&'static [Press]);
 
     impl Asker for Pressing {
@@ -324,7 +309,6 @@ mod tests {
         }
     }
 
-    /// The send of `plan` on a fresh core, with `answer` to any question, printed to `sink`.
     fn sent(plan: Plan, answer: Answer, sink: &Recording, hint_after: Duration) -> Exit {
         let Plan {
             books,
@@ -342,7 +326,6 @@ mod tests {
         exit
     }
 
-    /// Every line, in order, with the port passed on as soon as it is printed.
     struct Recording {
         lines: RefCell<Vec<String>>,
         port: mpsc::Sender<u16>,
@@ -369,8 +352,6 @@ mod tests {
         }
     }
 
-    /// One book sent to a scripted reader that connects once the send listens, with `answer` to
-    /// the confirmation.
     fn confirmed(answer: Answer) -> (Exit, Vec<String>, Received) {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("Hobbit - Tolkien.txt");
@@ -493,7 +474,6 @@ mod tests {
         );
     }
 
-    /// Nobody connects within a 1 s connect timeout; the firewall hint is due after `hint_after`.
     fn unheard(hint_after: Duration) -> (Exit, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("Hobbit - Tolkien.txt");
@@ -556,7 +536,6 @@ mod tests {
         }
     }
 
-    /// Fails at each of `failing`, and records every stage it was asked for.
     struct Faulty {
         failing: &'static [Stage],
         asked: Vec<Stage>,
@@ -600,8 +579,6 @@ mod tests {
         }
     }
 
-    /// A send of one book to nobody, by `person` and through a frontend failing at `failing`: what
-    /// it returned, the frontend afterwards, and every event the core emitted.
     fn to_nobody(
         person: &impl Asker,
         failing: &'static [Stage],

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What a request asks of the running session, with where its response goes.
-
 use async_channel::Sender;
 use calibre_files_protocol::Millis;
 
@@ -24,7 +22,6 @@ pub(crate) enum Control {
 }
 
 impl Control {
-    /// Answer a request that arrived as the session ended, and say what was asked.
     pub(crate) fn refuse(self, stopped: &Stopped) -> CoreTrace {
         match self {
             Self::Confirm { reply, .. } => {

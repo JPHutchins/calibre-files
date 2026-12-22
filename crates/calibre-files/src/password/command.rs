@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! `calibre-files password set|clear|status`.
-
 use core::fmt;
 use std::io;
 
@@ -10,7 +8,6 @@ use calibre_files_protocol::Password;
 
 use super::{Cleared, CredentialStore, Secret, StoreError};
 
-/// Reads a line the user types without showing it.
 pub trait HiddenPrompt {
     /// # Errors
     ///
@@ -44,7 +41,7 @@ pub enum CommandError {
     Mismatch,
 }
 
-/// Ask twice, so a typo can't become the stored password; with no store at all, ask nothing.
+/// Asks twice, so a typo can't become the stored password.
 ///
 /// # Errors
 ///
@@ -88,8 +85,6 @@ pub fn status(store: &impl CredentialStore) -> Result<Done, CommandError> {
         .map_err(CommandError::Store)
 }
 
-/// A password read for this session only, never stored.
-///
 /// # Errors
 ///
 /// When the prompt fails or what was typed isn't a usable password.
@@ -145,7 +140,6 @@ mod tests {
     use crate::password::memory::MemoryStore;
     use crate::password::{CredentialStore, StoreError};
 
-    /// Answers each question with the next line, in order.
     struct Typed(RefCell<Vec<&'static str>>);
 
     impl Typed {

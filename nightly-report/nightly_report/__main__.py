@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The nightly workflow's typed steps: run and record each job, then report the run on the rolling issue."""
-
 from pathlib import Path
 from typing import Annotated
 

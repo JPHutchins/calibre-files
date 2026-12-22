@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Masking the fields that vary run to run, or would leak the recording machine, on the typed models."""
+"""These fields vary run to run, or would leak the recording machine."""
 
 import getpass
 import re
@@ -35,8 +35,7 @@ MASKED: Final = "<masked>"
 
 
 def masked[T: str | UnsetType | None](value: str | T) -> str | T:
-	"""Mask a set, non-empty string; leave absent, null and empty values as they were.
-
+	"""
 	>>> masked("a-uuid"), masked(""), masked(None)
 	('<masked>', '', None)
 	"""
@@ -48,8 +47,7 @@ def mask_session(session: Session) -> Session:
 
 
 def mask_event(event: AnyEvent) -> AnyEvent:
-	"""Mask an event's fields; a frame that masking changed takes its masked payload's length.
-
+	"""
 	>>> from wire_oracle.messages.replies import FreeSpaceReply
 	>>> from wire_oracle.messages.requests import Empty, GetDeviceInformation
 	>>> mask_event(FreeSpaceAnswered(t_ms=0.0, length=40, message=Ok(FreeSpaceReply(31206707200)))).length
@@ -138,7 +136,7 @@ MACHINE_PATTERNS: Final = ("/tmp/", "/home/", "nix-shell", "/nix/store/")
 
 
 def private_strings() -> tuple[str, ...]:
-	"""This machine's home, temp dir, host and user, plus patterns that name any machine's paths."""
+	"""The patterns name any machine's paths."""
 	return MACHINE_PATTERNS + tuple(
 		value
 		for value in (str(Path.home()), tempfile.gettempdir() + "/", socket.gethostname(), getpass.getuser())
@@ -147,7 +145,7 @@ def private_strings() -> tuple[str, ...]:
 
 
 def leaks(text: str, private: tuple[str, ...]) -> tuple[str, ...]:
-	"""The private strings in `text`; an end that is a word character must sit on a word boundary.
+	"""An end of a private string that is a word character must sit on a word boundary.
 
 	>>> leaks('{"s": "adanbase64", "p": "/home/ada/x"}', ("ada",))
 	('ada',)
