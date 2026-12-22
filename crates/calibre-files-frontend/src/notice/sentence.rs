@@ -281,6 +281,24 @@ pub fn tenths(sent: u64, length: u64) -> u64 {
         .min(10)
 }
 
+/// Rounded down, so only a whole book is 100; an empty book is complete.
+///
+/// ```
+/// # use calibre_files_frontend::percent;
+/// assert_eq!(percent(0, 1000), 0);
+/// assert_eq!(percent(729, 1000), 72);
+/// assert_eq!(percent(999_999, 1_000_000), 99);
+/// assert_eq!(percent(2000, 1000), 100);
+/// assert_eq!(percent(0, 0), 100);
+/// ```
+#[must_use]
+pub fn percent(sent: u64, length: u64) -> u64 {
+    sent.saturating_mul(100)
+        .checked_div(length)
+        .unwrap_or(100)
+        .min(100)
+}
+
 /// The name of the book's file, without its folder.
 ///
 /// ```

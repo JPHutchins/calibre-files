@@ -8,14 +8,19 @@ use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction, Sen
 use calibre_files::config::{self, ConfigV1};
 use calibre_files::console::sink::Std;
 use calibre_files::exit::Exit;
-use calibre_files::logging::{self, FilterSource};
+use calibre_files::logging::{self, Destination, FilterSource};
 use calibre_files::password::OsStore;
 use calibre_files::password::command::{self, CommandError, Done, Terminal};
 use calibre_files::send::{self, Asking};
+use calibre_files::tui::{self, screen::Palette};
+use calibre_files::ui::{self, Surroundings, Terminals, Ui};
 use clap::Parser;
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    match Cli::parse()
+        .chosen()
+        .unwrap_or_else(|refused| refused.exit())
+    {
         Command::Send(args) => send(&args),
         Command::Password { action } => password(&action),
         Command::Config { action } => settings(&action),
@@ -26,14 +31,31 @@ fn main() -> ExitCode {
 fn send(args: &SendArgs) -> Exit {
     use std::io::IsTerminal;
 
+    let ui = match ui::choose(
+        args.ui,
+        args.format,
+        &Surroundings {
+            terminals: Terminals::of_this_process(),
+            term: environment("TERM").as_deref(),
+            ci: environment("CI").as_deref(),
+        },
+    ) {
+        Ok(ui) => ui,
+        Err(unusable) => {
+            complain(&unusable.to_string());
+            return Exit::Usage;
+        }
+    };
     let filter = FilterSource::choose(
-        args.logging.log.as_deref(),
+        args.log.as_deref(),
         std::env::var("RUST_LOG").ok().as_deref(),
     );
-    if let Err(error) = logging::install(&filter, args.logging.log_file.as_deref()) {
+    if let Err(error) = logging::install(&filter, Destination::choose(ui, args.log_file.as_deref()))
+    {
         complain(&error.to_string());
         return Exit::Usage;
     }
+    tracing::debug!(?ui, "chose the frontend");
     let Some(config) = settings_for_send() else {
         return Exit::Usage;
     };
@@ -50,8 +72,22 @@ fn send(args: &SendArgs) -> Exit {
             complain(&refusal.to_string());
             Exit::Usage
         }
-        Ok(plan) => send::run::run(plan, &send::confirm::Stdin, &Std),
+        Ok(plan) => match ui {
+            Ui::Console => send::run::run(plan, &send::confirm::Stdin, &Std),
+            Ui::Tui => tui::run(
+                plan,
+                Palette::choose(std::env::var_os("NO_COLOR").as_deref()),
+                &Std,
+            ),
+        },
     }
+}
+
+/// An empty variable counts as one that isn't set.
+fn environment(name: &str) -> Option<String> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.to_string_lossy().into_owned())
 }
 
 /// The settings in force for a send: config.toml's, its unknown keys warned about, or the

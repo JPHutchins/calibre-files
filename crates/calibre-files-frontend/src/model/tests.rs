@@ -262,6 +262,40 @@ fn the_question_is_put_once_and_the_answer_confirms() {
 }
 
 #[test]
+fn an_answer_before_the_question_is_ignored_and_the_question_still_put() {
+    let requested = event(EventKind::ConfirmationRequested {
+        remaining: Milliseconds(120_000),
+    });
+    let (model, early) = run([
+        event(connected()),
+        Input::Action(Action::Answer(Answer::Yes)),
+    ]);
+    assert_eq!(model.view().confirmation, Confirming::NotAsked);
+    assert!(
+        !early
+            .iter()
+            .any(|output| matches!(output, Output::Request(_)))
+    );
+    let (model, asked) = model.step(requested);
+    assert!(matches!(asked.last(), Some(Output::Ask(_))));
+    assert!(matches!(model.view().confirmation, Confirming::Asking(_)));
+}
+
+#[test]
+fn a_second_answer_changes_nothing() {
+    let (model, _) = run([
+        event(connected()),
+        event(EventKind::ConfirmationRequested {
+            remaining: Milliseconds(120_000),
+        }),
+        Input::Action(Action::Answer(Answer::No)),
+    ]);
+    let (model, second) = model.step(Input::Action(Action::Answer(Answer::Yes)));
+    assert_eq!(second, []);
+    assert_eq!(model.view().confirmation, Confirming::Answered(Answer::No));
+}
+
+#[test]
 fn a_question_before_the_reader_is_known_names_nobody() {
     let (model, _) = run([event(EventKind::ConfirmationRequested {
         remaining: Milliseconds(1),
@@ -412,11 +446,22 @@ fn each_book_moves_from_waiting_through_sending_to_its_outcome() {
             BookOutcome::Sent(Fate::Delivered),
         ],
     );
+    let delivered = BookState::Finished {
+        outcome: BookOutcome::Sent(Fate::Delivered),
+        length: Some(length),
+    };
+    assert_eq!(
+        states(vec![started.clone(), progress.clone(), finished.clone()]),
+        [BookState::Waiting, delivered.clone()]
+    );
     assert_eq!(
         states(vec![started, progress, finished, ended(&report)]),
         [
-            BookState::Finished(BookOutcome::Sent(Fate::NotSent)),
-            BookState::Finished(BookOutcome::Sent(Fate::Delivered))
+            BookState::Finished {
+                outcome: BookOutcome::Sent(Fate::NotSent),
+                length: None,
+            },
+            delivered,
         ]
     );
     let notices = caused([event(EventKind::BookFinished {
@@ -433,6 +478,32 @@ fn each_book_moves_from_waiting_through_sending_to_its_outcome() {
             },
             outcome: BookOutcome::TooLarge,
         })]
+    );
+}
+
+#[test]
+fn a_book_the_end_cuts_short_keeps_its_size() {
+    let length = BookLength::new(1000).unwrap();
+    let not_sent = || BookOutcome::Sent(Fate::NotSent);
+    let (model, _) = run([
+        event(EventKind::BookStarted {
+            index: BookIndex(0),
+            lpath: Lpath::new("Hobbit - Tolkien.epub").unwrap(),
+            length,
+        }),
+        ended(&report(ReportReason::Cancelled, [not_sent(), not_sent()])),
+    ]);
+    assert_eq!(
+        model
+            .view()
+            .books
+            .iter()
+            .map(|book| book.state.clone())
+            .collect::<Vec<_>>(),
+        [Some(length), None].map(|length| BookState::Finished {
+            outcome: not_sent(),
+            length,
+        })
     );
 }
 

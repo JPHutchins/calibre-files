@@ -13,7 +13,7 @@ use calibre_files_core::{
 };
 use serde::{Deserialize, Serialize};
 
-pub use sentence::{file_name, size, tenths};
+pub use sentence::{file_name, percent, size, tenths};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {

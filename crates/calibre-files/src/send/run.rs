@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 //! A planned send on the core, shown by any frontend: one thread runs the executor, and
-//! everything the session needs to hear (events, Ctrl+C, the answer, a timer) arrives on one
-//! channel to the model.
+//! everything the session needs to hear (events, Ctrl+C, the answer, a key, a timer) arrives on one
+//! channel.
 
 use core::fmt::Display;
 use core::time::Duration;
@@ -20,10 +20,35 @@ use calibre_files_frontend::{
 use futures_lite::{Stream, StreamExt, future, stream};
 
 use super::Plan;
-use super::confirm::Asker;
+use super::confirm::{Asker, Press};
 use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
+
+/// What arrives on the driver's one channel.
+enum Heard {
+    Input(Input),
+    /// Present the session again as it stands.
+    Redraw,
+}
+
+impl From<Press> for Heard {
+    fn from(press: Press) -> Self {
+        match press {
+            Press::Action(action) => Self::Input(Input::Action(action)),
+            Press::Redraw => Self::Redraw,
+        }
+    }
+}
+
+/// How far a run got before its frontend failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failed<E> {
+    /// Nothing listened.
+    Starting(E),
+    /// The session was dropped with it.
+    Showing(E),
+}
 
 /// Validate the books, then send them, on a fresh core and the console; the exit status says how
 /// it ended.
@@ -49,8 +74,8 @@ pub fn run(plan: Plan, asker: &impl Asker, sink: &impl Sink) -> Exit {
 ///
 /// # Errors
 ///
-/// The frontend's, which ends the run: from `setup`, before anything listens; from `present`,
-/// after a best-effort `teardown`, the session left to the core's drop.
+/// The frontend's, from `setup` or `present`, which ends the run; `teardown` is still tried after
+/// `present`. Once the session has ended, a frontend that fails changes nothing about how.
 pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     core: &Core<H>,
     books: Box<[BookFile]>,
@@ -58,13 +83,16 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     asker: &impl Asker,
     frontend: &mut F,
     hint_after: Duration,
-) -> Result<Exit, F::Error> {
-    frontend.setup().inspect_err(
-        |error| tracing::error!(%error, "the frontend couldn't start; nothing listens"),
-    )?;
+) -> Result<Exit, Failed<F::Error>> {
     let interrupts = Signals::new([Signal::Int])
         .inspect_err(|error| tracing::warn!(%error, "Ctrl+C can't be caught; it will end the process at once"))
         .ok();
+    frontend
+        .setup()
+        .inspect_err(
+            |error| tracing::error!(%error, "the frontend couldn't start; nothing listens"),
+        )
+        .map_err(Failed::Starting)?;
     let observer = core.observe();
     let executor = LocalExecutor::new();
     let ended = async_io::block_on(executor.run(async {
@@ -78,14 +106,17 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
             .send(books, options, &observer, interrupts.as_ref(), frontend)
             .await
     }));
-    let torn_down = frontend
-        .teardown()
-        .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down"));
-    let ending = ended?;
-    torn_down.map(|()| Exit::of_ending(&ending))
+    drop(
+        frontend
+            .teardown()
+            .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down")),
+    );
+    ended
+        .map(|ending| Exit::of_ending(&ending))
+        .map_err(Failed::Showing)
 }
 
-fn after(timer: Timer) -> Duration {
+pub(crate) fn after(timer: Timer) -> Duration {
     Duration::from_millis(timer.after().0)
 }
 
@@ -111,7 +142,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         interrupts: Option<&'executor Signals>,
         frontend: &mut F,
     ) -> Result<Ending, F::Error> {
-        let (inputs, received) = async_channel::unbounded::<Input>();
+        let (inputs, received) = async_channel::unbounded::<Heard>();
         match self
             .core
             .request(ValidateInputs {
@@ -119,30 +150,36 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             })
             .await
         {
-            Err(invalid) => drop(inputs.try_send(Input::Unstarted(Unstarted::Invalid(invalid)))),
+            Err(invalid) => {
+                drop(inputs.try_send(Heard::Input(Input::Unstarted(Unstarted::Invalid(invalid)))));
+            }
             Ok(Validated) => self.start(books.clone(), options, observer, interrupts, &inputs),
         }
         match core::pin::pin!(received.map(Ok))
-            .try_fold(Model::new(books), |model, input| {
-                let (model, outputs) = model.step(input);
-                frontend.present(&outputs, model.view()).map_err(|error| {
-                    tracing::error!(%error, "the frontend failed; the session ends with it");
-                    Halt::Failed(error)
-                })?;
+            .try_fold(Model::new(books), |model, heard| {
+                let (model, outputs) = match heard {
+                    Heard::Input(input) => model.step(input),
+                    Heard::Redraw => (model, Vec::new()),
+                };
+                let presented = frontend
+                    .present(&outputs, model.view())
+                    .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
                 for output in &outputs {
                     self.perform(output, &inputs);
                 }
-                outputs
-                    .into_iter()
-                    .find_map(|output| match output {
-                        Output::Ended(ending) => Some(ending),
-                        Output::Observed(_)
-                        | Output::Notice(_)
-                        | Output::Ask(_)
-                        | Output::Request(_)
-                        | Output::Start(_) => None,
-                    })
-                    .map_or(Ok(model), |ending| Err(Halt::Ended(Box::new(ending))))
+                let ending = outputs.into_iter().find_map(|output| match output {
+                    Output::Ended(ending) => Some(ending),
+                    Output::Observed(_)
+                    | Output::Notice(_)
+                    | Output::Ask(_)
+                    | Output::Request(_)
+                    | Output::Start(_) => None,
+                });
+                match (ending, presented) {
+                    (Some(ending), _) => Err(Halt::Ended(Box::new(ending))),
+                    (None, Err(error)) => Err(Halt::Failed(error)),
+                    (None, Ok(())) => Ok(model),
+                }
             })
             .await
         {
@@ -152,7 +189,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         }
     }
 
-    /// Pass on the core's events and Ctrl+C, and start the session; a refusal to start arrives
+    /// Pass on the core's events, Ctrl+C and the keys, and start the session; a refusal to start arrives
     /// as an input too.
     fn start(
         &self,
@@ -160,20 +197,24 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         options: SendOptions,
         observer: &'executor Observer<Event>,
         interrupts: Option<&'executor Signals>,
-        inputs: &Sender<Input>,
+        inputs: &Sender<Heard>,
     ) {
         self.forward(
             stream::unfold(observer, |observer| async move {
                 observer
                     .next()
                     .await
-                    .map(|event| (Input::Event(event), observer))
+                    .map(|event| (Heard::Input(Input::Event(event)), observer))
             }),
             inputs,
         );
         if let Some(signals) = interrupts {
-            self.forward(signals.map(|_| Input::Action(Action::Stop)), inputs);
+            self.forward(
+                signals.map(|_| Heard::from(Press::Action(Action::Stop))),
+                inputs,
+            );
         }
+        self.forward(self.asker.presses().map(Heard::from), inputs);
         let core = self.core;
         let refusals = inputs.clone();
         self.executor
@@ -181,7 +222,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 if let Err(error) = core.request(StartSend { books, options }).await {
                     drop(
                         refusals
-                            .send(Input::Unstarted(Unstarted::Refused(error)))
+                            .send(Heard::Input(Input::Unstarted(Unstarted::Refused(error))))
                             .await,
                     );
                 }
@@ -190,7 +231,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     }
 
     /// Spawn a task that passes on everything `stream` yields.
-    fn forward(&self, stream: impl Stream<Item = Input> + 'executor, inputs: &Sender<Input>) {
+    fn forward(&self, stream: impl Stream<Item = Heard> + 'executor, inputs: &Sender<Heard>) {
         let inputs = inputs.clone();
         self.executor
             .spawn(async move {
@@ -200,7 +241,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     }
 
     /// Carry out what `output` asks of the host; what it tells is the frontend's.
-    fn perform(&self, output: &Output, inputs: &Sender<Input>) {
+    fn perform(&self, output: &Output, inputs: &Sender<Heard>) {
         match output {
             Output::Request(CoreRequest::Confirm(confirm)) => drop(self.core.request(*confirm)),
             Output::Request(CoreRequest::Cancel(cancel) | CoreRequest::Abort(cancel)) => {
@@ -212,7 +253,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 self.executor
                     .spawn(async move {
                         async_io::Timer::after(after).await;
-                        drop(due.send(Input::Due(timer)).await);
+                        drop(due.send(Heard::Input(Input::Due(timer))).await);
                     })
                     .detach();
             }
@@ -222,7 +263,11 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 self.executor
                     .spawn(async move {
                         let answer = asker.answer().await;
-                        drop(answers.send(Input::Action(Action::Answer(answer))).await);
+                        drop(
+                            answers
+                                .send(Heard::Input(Input::Action(Action::Answer(answer))))
+                                .await,
+                        );
                     })
                     .detach();
             }
@@ -242,17 +287,20 @@ mod tests {
     use calibre_files_core::{
         Admission, BookFile, Core, Discovery, EventKind, Milliseconds, SendOptions, SourcePolicy,
     };
-    use calibre_files_frontend::{Answer, Frontend, Output, Timer, View};
+    use calibre_files_frontend::{Action, Answer, Frontend, Output, Timer, View};
     use calibre_files_test_support::{ReaderScript, Received, session};
 
     use core::time::Duration;
 
-    use super::{Plan, after, run_with};
+    use futures_lite::{Stream, stream};
+    use rstest::rstest;
+
+    use super::{Failed, Plan, after, run_with};
     use crate::cli::Format;
     use crate::console::sink::Sink;
     use crate::console::{Console, Settings, Verbosity};
     use crate::exit::Exit;
-    use crate::send::confirm::Asker;
+    use crate::send::confirm::{Asker, Press};
 
     /// The user's answer, given at once.
     struct Scripted(Answer);
@@ -260,6 +308,19 @@ mod tests {
     impl Asker for Scripted {
         fn answer(&self) -> impl Future<Output = Answer> {
             core::future::ready(self.0)
+        }
+    }
+
+    /// Someone who presses these at once, and answers nothing.
+    struct Pressing(&'static [Press]);
+
+    impl Asker for Pressing {
+        fn answer(&self) -> impl Future<Output = Answer> {
+            core::future::pending()
+        }
+
+        fn presses(&self) -> impl Stream<Item = Press> {
+            stream::iter(self.0.iter().copied())
         }
     }
 
@@ -484,6 +545,8 @@ mod tests {
     enum Stage {
         Setup,
         Present,
+        /// Presenting the end.
+        End,
         Teardown,
     }
 
@@ -494,12 +557,13 @@ mod tests {
     }
 
     /// Fails at each of `failing`, and records every stage it was asked for.
-    struct Failing {
+    struct Faulty {
         failing: &'static [Stage],
         asked: Vec<Stage>,
+        redraws: usize,
     }
 
-    impl Failing {
+    impl Faulty {
         fn at(&mut self, stage: Stage) -> Result<(), Stage> {
             self.asked.push(stage);
             if self.failing.contains(&stage) {
@@ -510,15 +574,25 @@ mod tests {
         }
     }
 
-    impl Frontend for Failing {
+    impl Frontend for Faulty {
         type Error = Stage;
 
         fn setup(&mut self) -> Result<(), Stage> {
             self.at(Stage::Setup)
         }
 
-        fn present(&mut self, _: &[Output], _: &View) -> Result<(), Stage> {
-            self.at(Stage::Present)
+        fn present(&mut self, outputs: &[Output], _: &View) -> Result<(), Stage> {
+            self.redraws = self.redraws.saturating_add(usize::from(outputs.is_empty()));
+            self.at(
+                if outputs
+                    .iter()
+                    .any(|output| matches!(output, Output::Ended(_)))
+                {
+                    Stage::End
+                } else {
+                    Stage::Present
+                },
+            )
         }
 
         fn teardown(&mut self) -> Result<(), Stage> {
@@ -526,17 +600,21 @@ mod tests {
         }
     }
 
-    /// A send of one book to nobody, through a frontend failing at `failing`: what it returned,
-    /// the stages the frontend was asked for, and every event the core emitted.
-    fn failed(failing: &'static [Stage]) -> (Result<Exit, Stage>, Vec<Stage>, Vec<EventKind>) {
+    /// A send of one book to nobody, by `person` and through a frontend failing at `failing`: what
+    /// it returned, the frontend afterwards, and every event the core emitted.
+    fn to_nobody(
+        person: &impl Asker,
+        failing: &'static [Stage],
+    ) -> (Result<Exit, Failed<Stage>>, Faulty, Vec<EventKind>) {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("Hobbit - Tolkien.txt");
         std::fs::write(&book, b"A small book.\n").unwrap();
         let core = Core::new();
         let observer = core.observe();
-        let mut frontend = Failing {
+        let mut frontend = Faulty {
             failing,
             asked: Vec::new(),
+            redraws: 0,
         };
         let returned = run_with(
             &core,
@@ -548,7 +626,7 @@ mod tests {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
             },
-            &Scripted(Answer::No),
+            person,
             &mut frontend,
             after(Timer::FirewallHint),
         );
@@ -556,6 +634,13 @@ mod tests {
         let events = core::iter::from_fn(|| async_io::block_on(observer.next()))
             .map(|event| event.kind)
             .collect();
+        (returned, frontend, events)
+    }
+
+    fn failed(
+        failing: &'static [Stage],
+    ) -> (Result<Exit, Failed<Stage>>, Vec<Stage>, Vec<EventKind>) {
+        let (returned, frontend, events) = to_nobody(&Scripted(Answer::No), failing);
         (returned, frontend.asked, events)
     }
 
@@ -564,7 +649,11 @@ mod tests {
     fn a_frontend_that_cant_start_ends_the_run_before_anything_listens() {
         assert_eq!(
             failed(&[Stage::Setup]),
-            (Err(Stage::Setup), vec![Stage::Setup], vec![])
+            (
+                Err(Failed::Starting(Stage::Setup)),
+                vec![Stage::Setup],
+                vec![]
+            )
         );
     }
 
@@ -578,7 +667,7 @@ mod tests {
         assert_eq!(
             (returned, asked, listened(&events)),
             (
-                Err(Stage::Present),
+                Err(Failed::Showing(Stage::Present)),
                 vec![Stage::Setup, Stage::Present, Stage::Teardown],
                 true
             )
@@ -591,10 +680,30 @@ mod tests {
         assert_eq!(
             (returned, asked, listened(&events)),
             (
-                Err(Stage::Present),
+                Err(Failed::Showing(Stage::Present)),
                 vec![Stage::Setup, Stage::Present, Stage::Teardown],
                 true
             )
+        );
+    }
+
+    #[rstest]
+    #[case::to_tear_down(&[Stage::Teardown])]
+    #[case::to_present_the_end(&[Stage::End])]
+    #[case::to_do_either(&[Stage::End, Stage::Teardown])]
+    fn failing_after_the_end_keeps_how_the_send_ended(#[case] failing: &'static [Stage]) {
+        let (returned, frontend, _) = to_nobody(&Pressing(&[Press::Action(Action::Stop)]), failing);
+        assert_eq!(returned, Ok(Exit::Stopped));
+        assert!(frontend.asked.ends_with(&[Stage::End, Stage::Teardown]));
+    }
+
+    #[test]
+    fn a_redraw_presents_the_session_with_nothing_new() {
+        let redraws = |presses| to_nobody(&Pressing(presses), &[]).1.redraws;
+        assert_eq!(redraws(&[Press::Action(Action::Stop)]), 0);
+        assert_eq!(
+            redraws(&[Press::Redraw, Press::Redraw, Press::Action(Action::Stop)]),
+            2
         );
     }
 }

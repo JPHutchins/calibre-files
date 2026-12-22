@@ -50,8 +50,33 @@ pub struct Book {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BookState {
     Waiting,
-    Sending { sent: u64, length: BookLength },
-    Finished(BookOutcome),
+    Sending {
+        sent: u64,
+        length: BookLength,
+    },
+    Finished {
+        outcome: BookOutcome,
+        /// `None` when the book was never announced.
+        length: Option<BookLength>,
+    },
+}
+
+impl BookState {
+    pub(crate) fn finished(&self, outcome: BookOutcome) -> Self {
+        Self::Finished {
+            outcome,
+            length: self.length(),
+        }
+    }
+
+    #[must_use]
+    pub fn length(&self) -> Option<BookLength> {
+        match self {
+            Self::Waiting => None,
+            Self::Sending { length, .. } => Some(*length),
+            Self::Finished { length, .. } => *length,
+        }
+    }
 }
 
 /// The question is put once per run, however often a reader asks to be confirmed.

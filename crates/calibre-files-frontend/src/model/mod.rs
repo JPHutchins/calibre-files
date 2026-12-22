@@ -68,7 +68,10 @@ impl Model {
             _ if self.stage == Stage::Over => (self, Vec::new()),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
-            Input::Action(Action::Answer(answer)) => self.answered(answer),
+            Input::Action(Action::Answer(answer)) => match self.view.confirmation {
+                Confirming::Asking(_) => self.answered(answer),
+                Confirming::NotAsked | Confirming::Answered(_) => (self, Vec::new()),
+            },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
                 (self, hint.into_iter().collect())
@@ -239,26 +242,22 @@ impl Model {
                 },
                 ..view
             }),
-            EventKind::BookStarted { index, length, .. } => self.book(
-                *index,
-                &BookState::Sending {
+            EventKind::BookStarted { index, length, .. } => {
+                self.book(*index, |_| BookState::Sending {
                     sent: 0,
                     length: *length,
-                },
-            ),
+                })
+            }
             EventKind::Progress {
                 index,
                 sent,
                 length,
-            } => self.book(
-                *index,
-                &BookState::Sending {
-                    sent: *sent,
-                    length: *length,
-                },
-            ),
+            } => self.book(*index, |_| BookState::Sending {
+                sent: *sent,
+                length: *length,
+            }),
             EventKind::BookFinished { index, outcome } => {
-                self.book(*index, &BookState::Finished(outcome.clone()))
+                self.book(*index, |state| state.finished(outcome.clone()))
             }
             EventKind::SessionEnded { report } => self.seen(|view| View {
                 books: view
@@ -273,7 +272,7 @@ impl Model {
                     )
                     .map(|(book, reported)| match reported {
                         Some(reported) => Book {
-                            state: BookState::Finished(reported.outcome.clone()),
+                            state: book.state.finished(reported.outcome.clone()),
                             ..book
                         },
                         None => book,
@@ -338,7 +337,7 @@ impl Model {
         }
     }
 
-    fn book(self, index: BookIndex, state: &BookState) -> Self {
+    fn book(self, index: BookIndex, next: impl Fn(&BookState) -> BookState) -> Self {
         let place = usize::try_from(index.0).ok();
         self.seen(|view| View {
             books: view
@@ -348,7 +347,7 @@ impl Model {
                 .map(|(at, book)| {
                     if Some(at) == place {
                         Book {
-                            state: state.clone(),
+                            state: next(&book.state),
                             ..book
                         }
                     } else {

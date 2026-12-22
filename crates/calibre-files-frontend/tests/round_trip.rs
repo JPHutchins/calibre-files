@@ -492,7 +492,16 @@ fn the_view_reads_back() {
                 from: READER,
                 identity: identity(),
             },
-            Box::new([book(BookState::Finished(BookOutcome::TooLarge))]),
+            Box::new([
+                book(BookState::Finished {
+                    outcome: BookOutcome::TooLarge,
+                    length: None,
+                }),
+                book(BookState::Finished {
+                    outcome: BookOutcome::Sent(Fate::Delivered),
+                    length: Some(length()),
+                }),
+            ]),
             Confirming::Answered(Answer::Yes),
         ),
     ]);

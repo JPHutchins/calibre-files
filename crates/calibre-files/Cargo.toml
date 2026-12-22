@@ -22,6 +22,7 @@ clap = { version = "4.6", default-features = false, features = ["derive", "error
 etcetera = "0.11"
 futures-lite = "2.6"
 keyring-core = "1.1"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 rpassword = "7.5"
 serde.workspace = true
 serde_ignored = "0.1.14"
@@ -36,6 +37,7 @@ dbus-secret-service = "4.2"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
+crossterm_winapi = "0.9.1"
 windows-native-keyring-store = "1.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -46,6 +48,10 @@ calibre-files-book.workspace = true
 calibre-files-test-support = { path = "../calibre-files-test-support" }
 rstest.workspace = true
 tempfile = "3.27"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+pty-process = "0.5.4"
+rustix = { version = "1.1.6", features = ["process", "termios"] }
 
 [lints]
 workspace = true

@@ -26,5 +26,5 @@ pub use session::{
     KEEPALIVE_INTERVAL, Millis, Output, Password, Plan, REPLY_DEADLINE, Session, SessionEnd,
     SessionError,
 };
-pub use text::{DeviceText, PeerText};
+pub use text::{DeviceText, PeerText, sanitized};
 pub use trace::{Phase, ProtocolTrace};
