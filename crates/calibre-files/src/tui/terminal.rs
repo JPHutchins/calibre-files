@@ -6,12 +6,10 @@ use std::panic::{self, PanicHookInfo};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{LeaveAlternateScreen, disable_raw_mode};
-
-use super::screen::{Scene, draw};
+use ratatui::{Frame, Terminal};
 
 /// In order; each is undone in the reverse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +38,7 @@ pub trait Device {
     /// # Errors
     ///
     /// When the terminal can't be written to.
-    fn draw(&mut self, scene: &Scene<'_>) -> io::Result<()>;
+    fn draw(&mut self, paint: impl FnOnce(&mut Frame<'_>)) -> io::Result<()>;
 }
 
 pub(super) fn open(device: &mut impl Device) -> io::Result<()> {
@@ -115,10 +113,10 @@ impl Device for Tty {
         }
     }
 
-    fn draw(&mut self, scene: &Scene<'_>) -> io::Result<()> {
-        self.screen.as_mut().map_or(Ok(()), |screen| {
-            screen.draw(|frame| draw(frame, scene)).map(drop)
-        })
+    fn draw(&mut self, paint: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
+        self.screen
+            .as_mut()
+            .map_or(Ok(()), |screen| screen.draw(paint).map(drop))
     }
 }
 
@@ -202,10 +200,10 @@ fn said(panicked: &PanicHookInfo<'_>) -> String {
 mod tests {
     use std::io;
 
+    use ratatui::Frame;
     use rstest::rstest;
 
     use super::{Device, Held, Step, close, open};
-    use crate::tui::screen::Scene;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Did {
@@ -245,7 +243,7 @@ mod tests {
             self.ask(Did::Leave(step))
         }
 
-        fn draw(&mut self, _: &Scene<'_>) -> io::Result<()> {
+        fn draw(&mut self, _: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
             Ok(())
         }
     }

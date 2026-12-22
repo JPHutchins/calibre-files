@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use calibre_files_core::{Core, Event, EventKind};
 use calibre_files_frontend::{Frontend, Notice, Output, Timer, View};
+use ratatui::Frame;
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
@@ -68,6 +69,7 @@ pub struct Tui<'sink, D, S> {
     drawn: Option<Instant>,
     closing: Closing,
     held: Held,
+    open: bool,
     sink: &'sink S,
 }
 
@@ -81,8 +83,23 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
             drawn: None,
             closing: Closing::default(),
             held: Held::new(),
+            open: false,
             sink,
         }
+    }
+
+    /// # Errors
+    ///
+    /// When the terminal can't be written to.
+    pub fn show<T: Default>(
+        &mut self,
+        paint: impl FnOnce(&mut Frame<'_>, Palette) -> T,
+    ) -> io::Result<T> {
+        let palette = self.palette;
+        let mut painted = T::default();
+        self.device
+            .draw(|frame| painted = paint(frame, palette))
+            .map(|()| painted)
     }
 
     fn print_held(&self) {
@@ -97,9 +114,15 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
 
     const STAYS_OPEN: bool = true;
 
+    /// A screen shown before the send may have done it already.
     fn setup(&mut self) -> io::Result<()> {
-        terminal::hold_panics(&self.held);
-        terminal::open(&mut self.device).inspect_err(|_| self.print_held())
+        if !self.open {
+            self.held = Held::new();
+            terminal::hold_panics(&self.held);
+            terminal::open(&mut self.device).inspect_err(|_| self.print_held())?;
+            self.open = true;
+        }
+        Ok(())
     }
 
     fn present(&mut self, outputs: &[Output], view: &View) -> io::Result<()> {
@@ -107,11 +130,12 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
         self.closing.hear(&told);
         self.notices.extend(told);
         if due(outputs, self.drawn, Instant::now()) {
-            self.device.draw(&Scene {
+            let scene = Scene {
                 view,
                 notices: &self.notices,
                 palette: self.palette,
-            })?;
+            };
+            self.device.draw(|frame| screen::draw(frame, &scene))?;
             self.drawn = Some(Instant::now());
         }
         Ok(())
@@ -120,7 +144,8 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     /// What must outlast the screen is printed once it is closed.
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
-        for line in &self.closing.lines {
+        self.open = false;
+        for line in core::mem::take(&mut self.closing).lines {
             line.write(self.sink);
         }
         self.print_held();

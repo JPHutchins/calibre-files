@@ -12,10 +12,10 @@ use calibre_files_core::{
 };
 use calibre_files_frontend::{Frontend, Model, Notice, Numbered, Output};
 use calibre_files_protocol::PeerText;
-use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::{Frame, Terminal};
 
-use super::screen::{Palette, Scene, draw};
+use super::screen::Palette;
 use super::terminal::{Device, Step};
 use super::{SPACING, Tui, due, failure};
 use crate::console::sink::Sink;
@@ -45,6 +45,7 @@ impl Sink for Recording {
 
 struct Memory {
     screen: Terminal<TestBackend>,
+    entered: Vec<Step>,
     draws: usize,
     stuck: bool,
 }
@@ -53,6 +54,7 @@ impl Memory {
     fn new(stuck: bool) -> Self {
         Self {
             screen: Terminal::new(TestBackend::new(80, 24)).unwrap(),
+            entered: Vec::new(),
             draws: 0,
             stuck,
         }
@@ -70,7 +72,8 @@ impl Memory {
 }
 
 impl Device for Memory {
-    fn enter(&mut self, _: Step) -> io::Result<()> {
+    fn enter(&mut self, step: Step) -> io::Result<()> {
+        self.entered.push(step);
         Ok(())
     }
 
@@ -82,9 +85,9 @@ impl Device for Memory {
         }
     }
 
-    fn draw(&mut self, scene: &Scene<'_>) -> io::Result<()> {
+    fn draw(&mut self, paint: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
         self.draws = self.draws.saturating_add(1);
-        self.screen.draw(|frame| draw(frame, scene)).unwrap();
+        self.screen.draw(paint).unwrap();
         Ok(())
     }
 }
@@ -222,6 +225,23 @@ fn a_terminal_that_cant_be_put_back_says_so_after_the_summary() {
              reset"
         ]
     );
+}
+
+#[test]
+fn a_terminal_is_opened_only_when_it_isnt_open() {
+    let printed = Recording::default();
+    let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);
+    tui.setup().unwrap();
+    tui.show(|frame, _| frame.render_widget("a screen before the send", frame.area()))
+        .unwrap();
+    assert!(tui.device.text().contains("a screen before the send"));
+    tui.setup().unwrap();
+    assert_eq!(tui.device.entered, Step::ALL);
+    tui.teardown().unwrap();
+    assert!(!tui.held.hold("while it is closed".to_owned()));
+    tui.setup().unwrap();
+    assert!(tui.held.hold("while it is open".to_owned()));
+    assert_eq!(tui.device.entered, [Step::ALL, Step::ALL].concat());
 }
 
 #[test]
