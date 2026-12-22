@@ -33,7 +33,7 @@ pub use api::{
 };
 pub use calibre_files_protocol::{
     BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,
-    SessionError, sanitized,
+    LeftOut, ListFault, SessionError, sanitized,
 };
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use helper::HELPER_THREAD;

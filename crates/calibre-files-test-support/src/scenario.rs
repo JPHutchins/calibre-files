@@ -89,6 +89,7 @@ pub enum FateName {
     Delivered,
     Refused,
     SkippedUnacceptedExtension,
+    LeftOut,
     PossiblyPartial,
     NotSent,
     Unreadable,
@@ -127,6 +128,7 @@ impl From<&SessionReport> for Verdict {
                         BookOutcome::Sent(Fate::SkippedUnacceptedExtension) => {
                             FateName::SkippedUnacceptedExtension
                         }
+                        BookOutcome::Sent(Fate::LeftOut { .. }) => FateName::LeftOut,
                         BookOutcome::Sent(Fate::PossiblyPartial) => FateName::PossiblyPartial,
                         BookOutcome::Sent(Fate::NotSent) => FateName::NotSent,
                         BookOutcome::Unreadable(_) => FateName::Unreadable,

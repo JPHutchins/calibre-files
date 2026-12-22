@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::{BookIndex, BookLength, FieldName, Opcode, SessionError};
+use crate::{BookIndex, BookLength, FieldName, IgnoredFields, ListFault, Opcode, SessionError};
 
 /// Frames appear as opcode and length only: never book bytes, the password, the challenge or the
 /// hash.
@@ -34,12 +34,27 @@ pub enum ProtocolTrace {
         book: BookIndex,
     },
     PasswordVerified,
+    /// Its messages aren't traced one by one.
+    ListRead {
+        listed: u32,
+        /// Entries that name no file.
+        unnamed: u32,
+        same: usize,
+        different: usize,
+        /// Of the count and the entries, each name once.
+        unknown: IgnoredFields,
+    },
+    ListGivenUp {
+        fault: ListFault,
+        /// Of what was read, each name once.
+        unknown: IgnoredFields,
+    },
     ClientNoop,
     StaleReplyDiscarded,
     /// A cancel that arrived once every book was through; the session closes as it would have.
     CancelAfterBooks,
-    /// An error after the user stopped the session, or the reader closing after the eject; the
-    /// session still ends for its planned reason.
+    /// An error after a stop, a decline, or leaving every book out for a list that couldn't be
+    /// read, or the reader closing after the eject; the session still ends for its planned reason.
     ErrorWhileClosing {
         error: SessionError,
     },
@@ -51,6 +66,8 @@ pub enum Phase {
     AwaitingDeviceInformation,
     Confirming,
     Draining,
+    AwaitingBookCount,
+    ReadingList,
     AwaitingSendOk,
     Streaming,
     AwaitingFreeSpace,

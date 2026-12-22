@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use calibre_files_core::{BookOutcome, Fate};
+use calibre_files_core::{BookOutcome, Fate, LeftOut};
 use calibre_files_frontend::{Book, BookState, file_name, percent, size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -112,6 +112,12 @@ fn ended(outcome: &BookOutcome) -> (&'static str, Color) {
     match outcome {
         BookOutcome::Sent(Fate::Delivered) => ("delivered", Color::Green),
         BookOutcome::Sent(Fate::PossiblyPartial) => ("may be incomplete", Color::Yellow),
+        BookOutcome::Sent(Fate::LeftOut {
+            why: LeftOut::DifferentOnReader,
+        }) => ("kept on the reader", Color::Yellow),
+        BookOutcome::Sent(Fate::LeftOut {
+            why: LeftOut::ListUnread(_),
+        }) => ("left out", Color::Yellow),
         BookOutcome::Sent(Fate::NotSent) => ("not sent", Color::Reset),
         BookOutcome::Sent(Fate::Refused { .. }) => ("refused", Color::Red),
         BookOutcome::Sent(Fate::SkippedUnacceptedExtension) => ("format not accepted", Color::Red),

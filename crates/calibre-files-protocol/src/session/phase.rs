@@ -18,9 +18,21 @@ pub(super) enum Phase {
         until: Millis,
         keepalive: Keepalive,
     },
-    /// Accepted while a keepalive's reply was still owed: the books start once it arrives.
+    /// Accepted while a keepalive's reply was still owed: the list or the books come once it
+    /// arrives.
     Draining {
         deadline: Millis,
+    },
+    AwaitingBookCount {
+        /// Never past `whole`.
+        deadline: Millis,
+        whole: Millis,
+    },
+    ReadingList {
+        /// Never past `whole`.
+        deadline: Millis,
+        whole: Millis,
+        left: u32,
     },
     AwaitingSendOk {
         deadline: Millis,
@@ -47,6 +59,8 @@ pub(super) enum Ending {
     Completed,
     Declined(DeclineReason),
     Cancelled,
+    /// The reader's list couldn't be read, so no book was sent.
+    AllLeftOut,
 }
 
 /// Proof that no book bytes have gone out on this connection, so an eject can't be read as one.
@@ -65,6 +79,8 @@ pub(super) enum Owed {
     InitializationInfo(StaleReply),
     DeviceInformation,
     Keepalive,
+    /// A keepalive's reply, behind what is left of the list.
+    RestOfList,
 }
 
 /// At most one keepalive is ever outstanding: the next is due only after the last one's reply.
@@ -80,6 +96,8 @@ impl Phase {
             Self::AwaitingInitializationInfo { deadline, .. }
             | Self::AwaitingDeviceInformation { deadline }
             | Self::Draining { deadline }
+            | Self::AwaitingBookCount { deadline, .. }
+            | Self::ReadingList { deadline, .. }
             | Self::AwaitingSendOk { deadline, .. }
             | Self::AwaitingFreeSpace { deadline, .. }
             | Self::AwaitingEjectReply { deadline, .. }
@@ -107,6 +125,7 @@ impl Phase {
                 ..
             }
             | Self::AwaitingEjectReply { .. } => Some(Opcode::Noop),
+            Self::AwaitingBookCount { .. } | Self::ReadingList { .. } => Some(Opcode::GetBookCount),
             Self::AwaitingSendOk { .. } => Some(Opcode::SendBook),
             Self::AwaitingFreeSpace { .. } => Some(Opcode::FreeSpace),
             Self::Closing { owed, .. } => Some(owed.opcode()),
@@ -124,6 +143,8 @@ impl Phase {
         matches!(
             self,
             Self::Draining { .. }
+                | Self::AwaitingBookCount { .. }
+                | Self::ReadingList { .. }
                 | Self::AwaitingSendOk { .. }
                 | Self::Streaming
                 | Self::AwaitingFreeSpace { .. }
@@ -139,6 +160,8 @@ impl Phase {
             | Self::AwaitingDeviceInformation { .. }
             | Self::Confirming { .. }
             | Self::Draining { .. }
+            | Self::AwaitingBookCount { .. }
+            | Self::ReadingList { .. }
             | Self::Closing { .. } => Some(NoBookBytes(())),
             Self::AwaitingSendOk { .. }
             | Self::Streaming
@@ -148,12 +171,27 @@ impl Phase {
         }
     }
 
+    /// The reader is sending its list, or what is left of one that was given up.
+    pub(super) fn hears_the_list(self) -> bool {
+        matches!(
+            self,
+            Self::AwaitingBookCount { .. }
+                | Self::ReadingList { .. }
+                | Self::Closing {
+                    owed: Owed::RestOfList,
+                    ..
+                }
+        )
+    }
+
     pub(super) fn name(self) -> PhaseName {
         match self {
             Self::AwaitingInitializationInfo { .. } => PhaseName::AwaitingInitializationInfo,
             Self::AwaitingDeviceInformation { .. } => PhaseName::AwaitingDeviceInformation,
             Self::Confirming { .. } => PhaseName::Confirming,
             Self::Draining { .. } => PhaseName::Draining,
+            Self::AwaitingBookCount { .. } => PhaseName::AwaitingBookCount,
+            Self::ReadingList { .. } => PhaseName::ReadingList,
             Self::AwaitingSendOk { .. } => PhaseName::AwaitingSendOk,
             Self::Streaming => PhaseName::Streaming,
             Self::AwaitingFreeSpace { .. } => PhaseName::AwaitingFreeSpace,
@@ -169,7 +207,7 @@ impl Owed {
         match self {
             Self::InitializationInfo(_) => Opcode::GetInitializationInfo,
             Self::DeviceInformation => Opcode::GetDeviceInformation,
-            Self::Keepalive => Opcode::Noop,
+            Self::Keepalive | Self::RestOfList => Opcode::Noop,
         }
     }
 }
@@ -177,7 +215,7 @@ impl Owed {
 impl Ending {
     pub(super) fn reason(self) -> EndReason {
         match self {
-            Self::Completed => EndReason::Completed,
+            Self::Completed | Self::AllLeftOut => EndReason::Completed,
             Self::Declined(reason) => EndReason::Declined(reason),
             Self::Cancelled => EndReason::Cancelled,
         }

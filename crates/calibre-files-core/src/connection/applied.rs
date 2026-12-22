@@ -65,6 +65,7 @@ impl Applied {
                     ..self
                 }
             }
+            Output::OnReader(_) => self,
             Output::Outcome(outcome) => {
                 fixed.emit(EventKind::BookFinished {
                     index: fixed.user_index(outcome.book),

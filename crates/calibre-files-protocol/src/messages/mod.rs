@@ -96,9 +96,29 @@ pub enum JsonCategory {
 pub fn decode_answer<T: DeserializeOwned>(
     frame: &Frame,
 ) -> Result<Decoded<Answer<T>>, DecodeError> {
+    decode_answer_except(frame, &[])
+}
+
+pub(crate) fn decode_book_count(
+    frame: &Frame,
+) -> Result<Decoded<Answer<BookCountReply>>, DecodeError> {
+    decode_answer_except(frame, &BookCountReply::UNUSED)
+}
+
+pub(crate) fn decode_listed_book(
+    frame: &Frame,
+) -> Result<Decoded<Answer<ListedBook>>, DecodeError> {
+    decode_answer_except(frame, &ListedBook::UNUSED)
+}
+
+/// The fields in `unused` don't count as unknown, whatever they hold.
+fn decode_answer_except<T: DeserializeOwned>(
+    frame: &Frame,
+    unused: &[&str],
+) -> Result<Decoded<Answer<T>>, DecodeError> {
     match opcode_of(frame)? {
-        0 => decode_payload::<T>(frame).map(|decoded| decoded.map(Answer::Ok)),
-        20 => decode_payload::<ErrorReply>(frame).map(|decoded| decoded.map(Answer::Error)),
+        0 => decode_payload::<T>(frame, unused).map(|decoded| decoded.map(Answer::Ok)),
+        20 => decode_payload::<ErrorReply>(frame, &[]).map(|decoded| decoded.map(Answer::Error)),
         found => Err(DecodeError::UnexpectedOpcode { found }),
     }
 }
@@ -113,7 +133,7 @@ pub fn decode_unprompted<T: DeserializeOwned>(
     expected: Opcode,
 ) -> Result<Decoded<T>, DecodeError> {
     match opcode_of(frame)? {
-        found if found == u8::from(expected) => decode_payload::<T>(frame),
+        found if found == u8::from(expected) => decode_payload::<T>(frame, &[]),
         found => Err(DecodeError::UnexpectedOpcode { found }),
     }
 }
@@ -127,13 +147,21 @@ pub fn opcode_of(frame: &Frame) -> Result<u8, DecodeError> {
         .map_err(|error| DecodeError::NotAMessage(JsonFault::from(&error)))
 }
 
-fn decode_payload<T: DeserializeOwned>(frame: &Frame) -> Result<Decoded<T>, DecodeError> {
+fn decode_payload<T: DeserializeOwned>(
+    frame: &Frame,
+    unused: &[&str],
+) -> Result<Decoded<T>, DecodeError> {
     let mut ignored = IgnoredFields::default();
     let mut deserializer = serde_json::Deserializer::from_slice(frame.body());
-    serde_ignored::deserialize(&mut deserializer, |path| ignored.push(&path.to_string()))
-        .and_then(|(_, message): (u8, T)| deserializer.end().map(|()| message))
-        .map(|message| Decoded { message, ignored })
-        .map_err(|error| DecodeError::Payload(JsonFault::from(&error)))
+    serde_ignored::deserialize(&mut deserializer, |path| {
+        let path = path.to_string();
+        if !unused.contains(&path.as_str()) {
+            ignored.push(&path);
+        }
+    })
+    .and_then(|(_, message): (u8, T)| deserializer.end().map(|()| message))
+    .map(|message| Decoded { message, ignored })
+    .map_err(|error| DecodeError::Payload(JsonFault::from(&error)))
 }
 
 impl<T> Answer<T> {
@@ -167,6 +195,21 @@ impl IgnoredFields {
                 .collect();
         }
         self.count = self.count.saturating_add(1);
+    }
+
+    /// Each name once.
+    pub(crate) fn and(&self, later: &Self) -> Self {
+        let names = self.names.iter().chain(&later.names);
+        Self {
+            names: names
+                .clone()
+                .enumerate()
+                .filter(|&(index, name)| !names.clone().take(index).any(|earlier| earlier == name))
+                .map(|(_, name)| name.clone())
+                .take(Self::MAX_NAMES)
+                .collect(),
+            count: self.count.saturating_add(later.count),
+        }
     }
 
     #[must_use]

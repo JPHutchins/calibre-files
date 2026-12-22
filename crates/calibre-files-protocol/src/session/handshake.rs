@@ -21,7 +21,7 @@ impl Session {
         deadline: Millis,
         stale_reply: StaleReply,
     ) -> Transition {
-        match (is_stale_reply(frame), stale_reply) {
+        match (is_empty_ok(frame), stale_reply) {
             (true, StaleReply::Allowed) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::StaleReplyDiscarded))
                 .enter(Phase::AwaitingInitializationInfo {
@@ -83,7 +83,7 @@ impl Session {
                     device_version: (&reply.device_version).into(),
                 }))
                 .and(|session| match session.plan.confirmation {
-                    Confirmation::Skip => session.next_book(now),
+                    Confirmation::Skip => session.list_or_books(now),
                     Confirmation::Ask { timeout } => Transition::idle(session)
                         .push(Output::AwaitingConfirmation {
                             until: now.after(timeout),
@@ -98,7 +98,7 @@ impl Session {
 }
 
 /// An empty `OK` is never an initialization reply, always one owed elsewhere.
-pub(super) fn is_stale_reply(frame: &Frame) -> bool {
+pub(super) fn is_empty_ok(frame: &Frame) -> bool {
     decode_answer::<Empty>(frame)
         .is_ok_and(|decoded| decoded.ignored.is_empty() && decoded.message == Answer::Ok(Empty {}))
 }

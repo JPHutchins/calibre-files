@@ -156,19 +156,21 @@ impl BookUuid {
     }
 }
 
+impl core::fmt::Display for BookUuid {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, byte)| match index {
+                4 | 6 | 8 | 10 => write!(formatter, "-{byte:02x}"),
+                _ => write!(formatter, "{byte:02x}"),
+            })
+    }
+}
+
 impl Serialize for BookUuid {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(
-            &self
-                .0
-                .iter()
-                .enumerate()
-                .map(|(index, byte)| match index {
-                    4 | 6 | 8 | 10 => format!("-{byte:02x}"),
-                    _ => format!("{byte:02x}"),
-                })
-                .collect::<String>(),
-        )
+        serializer.collect_str(self)
     }
 }
 

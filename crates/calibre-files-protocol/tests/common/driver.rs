@@ -3,7 +3,8 @@
 
 use calibre_files_protocol::{
     Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Input, Lpath, Millis,
-    OutgoingBook, Output, Plan, Session, SessionEnd, Timestamp, WireMetadata, WireText,
+    OutgoingBook, Output, Plan, Replacement, Session, SessionEnd, Timestamp, WireMetadata,
+    WireText,
 };
 
 use super::calibre::AnyRequest;
@@ -45,6 +46,7 @@ pub fn plan(lpaths: &[&str]) -> Plan {
         books: Books::new(lpaths.iter().map(|lpath| book(lpath, 3)).collect()).unwrap(),
         authentication: Authentication::Open,
         confirmation: Confirmation::Skip,
+        replacement: Replacement::Always,
     }
 }
 

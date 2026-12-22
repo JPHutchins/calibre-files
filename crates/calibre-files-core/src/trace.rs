@@ -91,6 +91,8 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | ProtocolTrace::UnknownFields { .. }
             | ProtocolTrace::ExtensionNotAccepted { .. }
             | ProtocolTrace::StaleReplyDiscarded
+            | ProtocolTrace::ListRead { .. }
+            | ProtocolTrace::ListGivenUp { .. }
             | ProtocolTrace::CancelAfterBooks
             | ProtocolTrace::ErrorWhileClosing { .. } => Verbosity::Debug,
             ProtocolTrace::PasswordVerified => Verbosity::Info,

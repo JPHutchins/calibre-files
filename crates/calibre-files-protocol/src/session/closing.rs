@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::handshake::is_stale_reply;
+use super::handshake::is_empty_ok;
 use super::machine::{Ending, Keepalive, Owed, Phase, Session, StaleReply, Transition};
 use super::{Millis, Output, REPLY_DEADLINE, SessionError};
 use crate::messages::{Eject, Request};
@@ -32,6 +32,8 @@ impl Session {
                 | Phase::AwaitingDeviceInformation { .. }
                 | Phase::Confirming { .. }
                 | Phase::Draining { .. }
+                | Phase::AwaitingBookCount { .. }
+                | Phase::ReadingList { .. }
                 | Phase::Closing { .. }
                 | Phase::Ended,
                 _,
@@ -40,12 +42,8 @@ impl Session {
     }
 
     fn nothing_to_send_after_the_current_book(&self) -> bool {
-        (self.fates.len().saturating_add(1)..self.plan.books.len()).all(|index| {
-            self.plan
-                .books
-                .get(index)
-                .is_some_and(|book| !self.accepts(book))
-        })
+        (self.fates.len().saturating_add(1)..self.plan.books.len())
+            .all(|index| self.passed_over(index).is_some())
     }
 
     /// End with an eject whenever the link allows; mid-book, after the current book and the
@@ -84,6 +82,9 @@ impl Session {
                     owed: Owed::DeviceInformation,
                 })
             }
+            Phase::AwaitingBookCount { .. } | Phase::ReadingList { .. } => {
+                closing.close_past_the_list(now)
+            }
             Phase::AwaitingSendOk { .. }
             | Phase::Streaming
             | Phase::AwaitingFreeSpace { .. }
@@ -114,7 +115,7 @@ impl Session {
         owed: Owed,
     ) -> Transition {
         match owed {
-            Owed::InitializationInfo(stale_reply) => match (is_stale_reply(frame), stale_reply) {
+            Owed::InitializationInfo(stale_reply) => match (is_empty_ok(frame), stale_reply) {
                 (true, StaleReply::Allowed) => Transition::idle(self)
                     .push(Output::Trace(ProtocolTrace::StaleReplyDiscarded))
                     .enter(Phase::Closing {
@@ -130,6 +131,7 @@ impl Session {
                 .answer::<DeviceInformationReply>(frame, |session, _| {
                     session.eject_before_books(now)
                 }),
+            Owed::RestOfList => self.list_frame(now, frame),
             Owed::Keepalive => {
                 self.answer::<Empty>(frame, |session, _| session.eject_before_books(now))
             }
@@ -167,9 +169,9 @@ impl Session {
         self.lost(SessionError::ReplyTimeout { awaiting })
     }
 
-    /// Once the user has stopped the session, the link failing on the way to the eject, or the
-    /// eject's reply failing, doesn't change how it ends; nor does the reader closing after an
-    /// eject.
+    /// Once the user has stopped the session, or no book will be sent because the reader's list
+    /// couldn't be read, the link failing on the way to the eject, or the eject's reply failing,
+    /// doesn't change how it ends; nor does the reader closing after an eject.
     pub(super) fn lost(self, error: SessionError) -> Transition {
         let as_planned = match (self.phase, &error) {
             (Phase::AwaitingEjectReply { .. }, SessionError::PeerClosed { .. }) => true,
@@ -186,6 +188,8 @@ impl Session {
                 | Phase::AwaitingDeviceInformation { .. }
                 | Phase::Confirming { .. }
                 | Phase::Draining { .. }
+                | Phase::AwaitingBookCount { .. }
+                | Phase::ReadingList { .. }
                 | Phase::Ended,
                 _,
             ) => false,

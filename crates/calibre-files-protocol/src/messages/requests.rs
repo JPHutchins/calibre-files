@@ -47,6 +47,7 @@ pub(crate) enum Request {
         password_challenge: Option<Challenge>,
     },
     GetDeviceInformation,
+    GetBookCount,
     SendBook {
         book: OutgoingBook,
         this_book: u32,
@@ -106,6 +107,7 @@ impl Request {
         match self {
             Self::GetInitializationInfo { .. } => Opcode::GetInitializationInfo,
             Self::GetDeviceInformation => Opcode::GetDeviceInformation,
+            Self::GetBookCount => Opcode::GetBookCount,
             Self::SendBook { .. } => Opcode::SendBook,
             Self::FreeSpace => Opcode::FreeSpace,
             Self::Keepalive | Self::Eject(_) => Opcode::Noop,
@@ -132,6 +134,17 @@ impl Serialize for Request {
             Self::GetDeviceInformation | Self::FreeSpace | Self::Keepalive => {
                 (self.opcode(), Empty {}).serialize(serializer)
             }
+            Self::GetBookCount => (
+                self.opcode(),
+                BookCountArgs {
+                    can_stream: AlwaysTrue,
+                    can_scan: AlwaysTrue,
+                    will_use_cached_metadata: AlwaysTrue,
+                    supports_sync: false,
+                    can_support_book_format_sync: AlwaysTrue,
+                },
+            )
+                .serialize(serializer),
             Self::SendBook {
                 book,
                 this_book,
@@ -168,6 +181,17 @@ struct InitializationInfoArgs<'a> {
     calibre_version: CalibreVersion,
     #[serde(rename = "passwordChallenge", skip_serializing_if = "Option::is_none")]
     password_challenge: Option<&'a Challenge>,
+}
+
+/// calibre's own, so that the reader answers as it does calibre.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BookCountArgs {
+    can_stream: AlwaysTrue,
+    can_scan: AlwaysTrue,
+    will_use_cached_metadata: AlwaysTrue,
+    supports_sync: bool,
+    can_support_book_format_sync: AlwaysTrue,
 }
 
 #[derive(Serialize)]

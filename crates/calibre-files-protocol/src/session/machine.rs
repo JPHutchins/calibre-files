@@ -3,12 +3,13 @@
 
 use serde::de::DeserializeOwned;
 
+use super::list::List;
 pub(super) use super::phase::{Ending, Keepalive, Owed, Phase, StaleReply};
 pub(super) use super::transition::Transition;
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
-    HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, Millis, Output, Plan, REPLY_DEADLINE,
-    SessionEnd, SessionError,
+    HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, LeftOut, ListFault, Millis, Output,
+    Plan, REPLY_DEADLINE, SessionEnd, SessionError,
 };
 use crate::messages::Request;
 use crate::{
@@ -24,7 +25,11 @@ pub struct Session {
     pub(super) fates: Box<[Fate]>,
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
-    /// Set by a graceful cancel or a decline; every clean close ends with it.
+    pub(super) list: List,
+    /// The books that aren't sent because of what `list` says, or doesn't.
+    pub(super) left_out: Option<LeftOut>,
+    /// Set by a graceful cancel, a decline, or leaving every book out for a list that couldn't be
+    /// read; every clean close ends with it.
     pub(super) ending: Ending,
 }
 
@@ -45,6 +50,8 @@ impl Session {
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
+            list: List::NotAsked,
+            left_out: None,
             ending: Ending::Completed,
         })
         .send(&Request::GetInitializationInfo { password_challenge })
@@ -56,14 +63,20 @@ impl Session {
         let before = self.wake();
         match (self.phase, input) {
             (Phase::Ended, _) => Transition::idle(self),
-            (_, Input::Received(bytes)) => self.received(now, bytes),
+            (_, Input::Received(bytes)) => self.received(now, bytes).and(|session| {
+                if session.phase.hears_the_list() {
+                    session.tick(now)
+                } else {
+                    Transition::idle(session)
+                }
+            }),
             (_, Input::Tick) => self.tick(now),
             (_, Input::PeerClosed) => self.peer_closed(),
             (_, Input::Cancel) => self.cancel(now),
             (_, Input::Abort) => self.end(EndReason::Aborted),
             (Phase::Confirming { keepalive, .. }, Input::Confirm(Decision::Accept)) => {
                 match keepalive {
-                    Keepalive::Due(_) => self.next_book(now),
+                    Keepalive::Due(_) => self.list_or_books(now),
                     Keepalive::Owed(deadline) => {
                         Transition::idle(self).enter(Phase::Draining { deadline })
                     }
@@ -114,6 +127,7 @@ impl Session {
 
     fn frame(self, now: Millis, frame: &Frame) -> Transition {
         match opcode_of(frame) {
+            _ if self.phase.hears_the_list() => self.list_frame(now, frame),
             Err(error) => self.decode_failed(error),
             Ok(opcode) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::FrameReceived {
@@ -153,7 +167,7 @@ impl Session {
                 })
             }),
             (false, Phase::Draining { .. }) => {
-                self.keepalive_reply(frame, |session| session.next_book(now))
+                self.keepalive_reply(frame, |session| session.list_or_books(now))
             }
             (false, Phase::AwaitingSendOk { book, length, .. }) => {
                 self.send_ok(now, frame, book, length)
@@ -169,6 +183,8 @@ impl Session {
                     keepalive: Keepalive::Due(_),
                     ..
                 }
+                | Phase::AwaitingBookCount { .. }
+                | Phase::ReadingList { .. }
                 | Phase::Streaming
                 | Phase::Ended,
             ) => self.fail(SessionError::UnexpectedFrame { opcode }),
@@ -222,6 +238,11 @@ impl Session {
                         until,
                         keepalive: Keepalive::Owed(now.after(REPLY_DEADLINE)),
                     })
+            }
+            Phase::AwaitingBookCount { deadline, .. } | Phase::ReadingList { deadline, .. }
+                if now >= deadline =>
+            {
+                self.give_up(now, ListFault::Late)
             }
             phase => match (phase.deadline(), phase.awaiting()) {
                 (Some(deadline), Some(awaiting)) if now >= deadline => self.reply_timeout(awaiting),

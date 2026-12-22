@@ -38,6 +38,14 @@ pub struct ListedBook {
     pub uuid: Option<PeerText>,
 }
 
+impl BookCountReply {
+    pub(super) const UNUSED: [&str; 2] = ["1.willStream", "1.willScan"];
+}
+
+impl ListedBook {
+    pub(super) const UNUSED: [&str; 2] = ["1.priKey", "1.last_modified"];
+}
+
 fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PeerText>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]

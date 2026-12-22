@@ -10,6 +10,7 @@ use async_channel::{Receiver, Sender};
 use async_io::{Async, Timer};
 use calibre_files_protocol::{
     Authentication, BookIndex, Books, Confirmation, DeviceIdentity, Input, Lpath, Millis, Plan,
+    Replacement,
 };
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
@@ -244,6 +245,7 @@ impl<H: Hooks> Fixed<'_, H> {
             books: self.books.clone(),
             authentication: self.authentication.clone(),
             confirmation: self.confirmation,
+            replacement: Replacement::Always,
         }
     }
 

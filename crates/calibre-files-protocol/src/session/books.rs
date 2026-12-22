@@ -10,15 +10,20 @@ impl Session {
     /// A graceful cancel lets the current book finish, then goes to the `FREE_SPACE` barrier as the
     /// last book does.
     pub(super) fn next_book(self, now: Millis) -> Transition {
+        self.pass_over_books()
+            .and(|session| session.send_book_or_barrier(now))
+    }
+
+    /// Up to the next book that is sent.
+    pub(super) fn pass_over_books(self) -> Transition {
         let first = self.fates.len();
-        let skips: Box<[usize]> = (first..self.plan.books.len())
-            .take_while(|&index| {
-                self.ending == Ending::Completed
-                    && self
-                        .plan
-                        .books
-                        .get(index)
-                        .is_some_and(|book| !self.accepts(book))
+        let passed_over: Box<[(BookIndex, Fate)]> = (first..self.plan.books.len())
+            .map_while(|index| {
+                Some((
+                    BookIndex::of(index),
+                    self.passed_over(index)
+                        .filter(|_| self.ending == Ending::Completed)?,
+                ))
             })
             .collect();
         Transition::idle(Self {
@@ -26,22 +31,30 @@ impl Session {
                 .fates
                 .iter()
                 .cloned()
-                .chain(skips.iter().map(|_| Fate::SkippedUnacceptedExtension))
+                .chain(passed_over.iter().map(|(_, fate)| fate.clone()))
                 .collect(),
             ..self
         })
-        .extend(skips.iter().flat_map(|&index| {
-            [
-                Output::Trace(ProtocolTrace::ExtensionNotAccepted {
-                    book: BookIndex::of(index),
-                }),
-                Output::Outcome(BookOutcome {
-                    book: BookIndex::of(index),
-                    fate: Fate::SkippedUnacceptedExtension,
-                }),
-            ]
+        .extend(passed_over.into_iter().flat_map(|(book, fate)| {
+            (fate == Fate::SkippedUnacceptedExtension)
+                .then_some(Output::Trace(ProtocolTrace::ExtensionNotAccepted { book }))
+                .into_iter()
+                .chain([Output::Outcome(BookOutcome { book, fate })])
         }))
-        .and(|session| session.send_book_or_barrier(now))
+    }
+
+    /// Why a book isn't sent, if it isn't.
+    pub(super) fn passed_over(&self, index: usize) -> Option<Fate> {
+        if self
+            .plan
+            .books
+            .get(index)
+            .is_some_and(|book| !self.accepts(book))
+        {
+            Some(Fate::SkippedUnacceptedExtension)
+        } else {
+            self.left_out(index).map(|why| Fate::LeftOut { why })
+        }
     }
 
     fn send_book_or_barrier(self, now: Millis) -> Transition {

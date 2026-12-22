@@ -357,6 +357,7 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha1",
+ "stats_alloc",
  "unicode-normalization",
 ]
 

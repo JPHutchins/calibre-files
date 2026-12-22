@@ -3,7 +3,9 @@
 
 mod books;
 mod closing;
+mod comparison;
 mod handshake;
+mod list;
 mod machine;
 mod phase;
 mod transition;
@@ -26,12 +28,16 @@ pub const REPLY_DEADLINE: Millis = Millis(10_000);
 /// From a keepalive's reply to the next keepalive, while the user confirms.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
+/// For the reader's whole list of books; each of its messages also has [`REPLY_DEADLINE`].
+pub const LIST_DEADLINE: Millis = Millis(120_000);
+pub const MAX_LISTED: u32 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub books: Books,
     pub authentication: Authentication,
     pub confirmation: Confirmation,
+    pub replacement: Replacement,
 }
 
 /// ```
@@ -75,6 +81,15 @@ pub enum Confirmation {
     Ask { timeout: Millis },
 }
 
+/// Of a book on the reader's own list, under the same name with other contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    /// Without asking the reader which books it has.
+    Always,
+    /// Such a book is left out, and so is every book when the reader's list can't be read.
+    Never,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input<'bytes> {
     Received(&'bytes [u8]),
@@ -114,6 +129,7 @@ pub enum Output {
     AwaitingConfirmation {
         until: Millis,
     },
+    OnReader(OnReader),
     Outcome(BookOutcome),
     Trace(ProtocolTrace),
     End(SessionEnd),
@@ -125,6 +141,14 @@ pub struct DeviceIdentity {
     pub name: DeviceText,
     pub app_version: DeviceText,
     pub device_version: DeviceText,
+}
+
+/// The books to be sent that the reader has by its own list, in order. A book of a format that it
+/// doesn't accept isn't compared.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OnReader {
+    pub same: Box<[BookIndex]>,
+    pub different: Box<[BookIndex]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -141,9 +165,27 @@ pub enum Fate {
         message: DeviceText,
     },
     SkippedUnacceptedExtension,
+    LeftOut {
+        why: LeftOut,
+    },
     /// The reader may hold some of its bytes; re-sending replaces them.
     PossiblyPartial,
     NotSent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LeftOut {
+    DifferentOnReader,
+    /// It isn't known which books the reader has.
+    ListUnread(ListFault),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ListFault {
+    TooLong,
+    /// A message that can't be read as part of a list, or an error in its place.
+    Broken,
+    Late,
 }
 
 /// `outcomes` has exactly one entry per planned book, in order.

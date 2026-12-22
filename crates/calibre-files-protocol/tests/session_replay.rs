@@ -12,7 +12,7 @@ use std::path::Path;
 use calibre_files_protocol::{
     Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation, EndReason,
     HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, ProtocolTrace,
-    Series, SeriesIndex, Timestamp, WireMetadata, WireText,
+    Replacement, Series, SeriesIndex, Timestamp, WireMetadata, WireText,
 };
 use common::calibre::{AnyRequest, BookMetadata, Field, SendBookArgs};
 use common::driver::{Run, sent};
@@ -122,6 +122,7 @@ fn plan(recorded: &Recorded) -> Plan {
             _ => Authentication::Open,
         },
         confirmation: Confirmation::Skip,
+        replacement: Replacement::Always,
     }
 }
 
