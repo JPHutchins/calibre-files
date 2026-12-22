@@ -14,6 +14,7 @@ use calibre_files::password::command::{self, CommandError, Done, Terminal};
 use calibre_files::send::{self, Asking};
 use calibre_files::tui::{self, screen::Palette};
 use calibre_files::ui::{self, Surroundings, Terminals, Ui};
+use calibre_files_frontend::shown_path;
 use clap::Parser;
 
 fn main() -> ExitCode {
@@ -102,7 +103,7 @@ fn settings_for_send() -> Option<ConfigV1> {
             }
             Ok(loaded) => {
                 loaded.unknown.iter().for_each(|key| {
-                    complain(&format!("{path}: {key}", path = path.display()));
+                    complain(&format!("{path}: {key}", path = shown_path(&path)));
                 });
                 Some(loaded.config)
             }
@@ -148,7 +149,7 @@ fn settings(action: &ConfigAction) -> Exit {
             }
             Ok(loaded) => {
                 loaded.unknown.iter().for_each(|key| {
-                    complain(&format!("{path}: {key}", path = path.display()));
+                    complain(&format!("{path}: {key}", path = shown_path(&path)));
                 });
                 show(&loaded.config, *format)
             }

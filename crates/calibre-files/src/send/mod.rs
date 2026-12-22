@@ -129,11 +129,13 @@ fn admission(password: Option<Password>, args: &SendArgs, config: &ConfigV1) -> 
 
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use calibre_files_frontend::shown_path;
+
         match self {
             Self::NotUtf8(path) => write!(
                 formatter,
                 "{path}: the name isn't valid UTF-8, which the reader needs",
-                path = path.display()
+                path = shown_path(path)
             ),
             Self::Store(error) => write!(formatter, "{error}"),
             Self::Password(error) => write!(formatter, "{error}"),
@@ -405,21 +407,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_path_that_isnt_utf8_is_a_usage_error() {
+    fn a_path_that_isnt_utf8_is_refused_and_named_without_its_controls() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
         let mut args = args(&["--yes"]);
-        args.files = vec![OsStr::from_bytes(b"caf\xe9.epub").into()];
-        assert!(matches!(
-            plan(
-                &args,
-                &ConfigV1::default(),
-                &MemoryStore::Absent,
-                &Typed(None),
-                PIPE
-            ),
-            Err(Refusal::NotUtf8(_))
-        ));
+        args.files = vec![OsStr::from_bytes(b"boo\x1b]0;ks/caf\xe9\x1b[31m.epub").into()];
+        let refusal = plan(
+            &args,
+            &ConfigV1::default(),
+            &MemoryStore::Absent,
+            &Typed(None),
+            PIPE,
+        )
+        .unwrap_err();
+        assert!(matches!(refusal, Refusal::NotUtf8(_)));
+        assert_eq!(
+            refusal.to_string(),
+            "boo/caf\u{fffd}.epub: the name isn't valid UTF-8, which the reader needs"
+        );
     }
 }
