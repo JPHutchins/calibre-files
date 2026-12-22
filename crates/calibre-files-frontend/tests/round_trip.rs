@@ -458,7 +458,10 @@ fn every_nested_notice_case_reads_back() {
 
 #[test]
 fn the_view_reads_back() {
+    use calibre_files_frontend::Run;
+
     let view = |reader, books: Box<[Book]>, confirmation| View {
+        run: Run::Underway,
         listening: Some(Listening {
             port: 9090,
             addresses: addresses(),
@@ -505,5 +508,13 @@ fn the_view_reads_back() {
             ]),
             Confirming::Answered(Answer::Yes),
         ),
+        View {
+            run: Run::Ended,
+            ..view(Reader::Unheard, Box::new([]), Confirming::Unanswered)
+        },
+        View {
+            run: Run::Stopped,
+            ..view(Reader::Unheard, Box::new([]), Confirming::NotAsked)
+        },
     ]);
 }

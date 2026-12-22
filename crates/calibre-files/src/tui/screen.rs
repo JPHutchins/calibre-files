@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 
 use calibre_files_core::DiscoveryStatus;
-use calibre_files_frontend::{Confirming, Listening, Notice, Reader, View};
+use calibre_files_frontend::{Confirming, Listening, Notice, Reader, Run, View};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect, Spacing};
 use ratatui::style::{Color, Style};
@@ -17,6 +17,7 @@ use super::{books, dialog, notices};
 const NARROWEST: u16 = 24;
 const LOWEST: u16 = 7;
 const KEYS: &str = " y/n answer · q or Ctrl+C stop (twice: stop at once) ";
+const CLOSING_KEYS: &str = " q, Enter, Esc or Ctrl+C close ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Palette {
@@ -93,7 +94,10 @@ fn panes(frame: &mut Frame<'_>, window: Rect, scene: &Scene<'_>) -> Rect {
     let pane = || Block::bordered().merge_borders(MergeStrategy::Exact);
     let top = pane().title(title(view.listening.as_ref()));
     let middle = pane().title(" Books ");
-    let bottom = pane().title(" Notices ").title_bottom(KEYS);
+    let bottom = pane().title(" Notices ").title_bottom(match view.run {
+        Run::Underway => KEYS,
+        Run::Ended | Run::Stopped => CLOSING_KEYS,
+    });
     frame.render_widget(reader(view), top.inner(reader_area));
     books::draw(frame, middle.inner(books_area), &view.books, *palette);
     notices::draw(frame, bottom.inner(notices_area), notices, *palette);
@@ -131,7 +135,11 @@ fn title(listening: Option<&Listening>) -> String {
 fn reader(view: &View) -> String {
     match &view.reader {
         Reader::Unheard if view.reading() => "Reading the books…".to_owned(),
-        Reader::Unheard => "Reader: none yet".to_owned(),
+        Reader::Unheard => match view.run {
+            Run::Underway => "Reader: none yet",
+            Run::Ended | Run::Stopped => "Reader: none",
+        }
+        .to_owned(),
         Reader::Heard { from } => format!("Reader: heard from {from}, not connected"),
         Reader::Connected { from, identity } => {
             format!("Reader: {name} at {from}", name = identity.name.as_str())

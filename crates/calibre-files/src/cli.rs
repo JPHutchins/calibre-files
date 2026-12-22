@@ -82,6 +82,8 @@ pub struct SendArgs {
     #[arg(long, value_name = "SECONDS")]
     pub confirmation_timeout: Option<Seconds>,
     /// A live screen or printed lines [default: the TUI at a terminal, the console elsewhere].
+    ///
+    /// After a send that wasn't stopped, the TUI stays open until it is closed.
     #[arg(long, value_enum)]
     pub ui: Option<Ui>,
     /// Also print each book's progress; for the console.

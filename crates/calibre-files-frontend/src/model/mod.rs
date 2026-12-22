@@ -37,8 +37,11 @@ enum Stage {
 impl Model {
     #[must_use]
     pub fn new(books: Box<[BookFile]>) -> Self {
+        use crate::view::Run;
+
         Self {
             view: View {
+                run: Run::Underway,
                 listening: None,
                 reader: Reader::Unheard,
                 books: books
@@ -76,7 +79,9 @@ impl Model {
             Input::Action(Action::Stop) => self.stopped(),
             Input::Action(Action::Answer(answer)) => match self.view.confirmation {
                 Confirming::Asking(_) => self.answered(answer),
-                Confirming::NotAsked | Confirming::Answered(_) => (self, Vec::new()),
+                Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered => {
+                    (self, Vec::new())
+                }
             },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
@@ -360,32 +365,6 @@ impl Model {
             view: change(self.view),
             ..self
         }
-    }
-
-    fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
-        use calibre_files_core::{BookOutcome, Fate};
-
-        let ended = self.seen(|view| View {
-            books: view
-                .books
-                .into_iter()
-                .map(|book| match book.state {
-                    BookState::Finished { .. } => book,
-                    BookState::Waiting | BookState::Sending { .. } => Book {
-                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
-                        ..book
-                    },
-                })
-                .collect(),
-            ..view
-        });
-        (
-            Self {
-                stage: Stage::Over,
-                ..ended
-            },
-            outputs,
-        )
     }
 }
 

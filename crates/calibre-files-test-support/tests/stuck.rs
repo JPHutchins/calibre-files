@@ -149,7 +149,7 @@ fn a_stop_ends_a_stuck_session_and_the_next_one_still_delivers() {
 }
 
 #[test]
-fn a_second_stop_during_a_stuck_read_changes_nothing_and_both_are_answered() {
+fn a_second_stop_while_a_file_never_opens_changes_nothing_and_both_are_answered() {
     use calibre_files_core::{BookOutcome, Cancel, Fate, SessionId, Stopped};
 
     in_time(|| {

@@ -13,6 +13,8 @@ use crate::boundary::{Answer, Question};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
+    pub run: Run,
+    /// `None` before it listens, and again once the run has ended.
     pub listening: Option<Listening>,
     pub reader: Reader,
     pub books: Box<[Book]>,
@@ -30,6 +32,14 @@ impl View {
                 .iter()
                 .any(|book| !matches!(book.state, BookState::Finished { .. }))
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Run {
+    Underway,
+    Ended,
+    /// The user had asked for a stop, even if that isn't what ended it.
+    Stopped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +106,8 @@ pub enum Confirming {
     NotAsked,
     Asking(Question),
     Answered(Answer),
+    /// The run ended first.
+    Unanswered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

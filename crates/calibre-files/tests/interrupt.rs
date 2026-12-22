@@ -11,11 +11,9 @@ mod common;
 use core::future::Future;
 use core::time::Duration;
 
-use calibre_files::exit::Exit;
 use calibre_files::send::confirm::{Asker, Press};
-use calibre_files_core::{BookFile, Core};
 use calibre_files_frontend::{Answer, Frontend, Output, View};
-use futures_lite::{Stream, future, stream};
+use futures_lite::{Stream, future};
 
 /// Presses nothing, but interrupts the process once the check has had time to begin.
 struct Interrupting;
@@ -26,6 +24,7 @@ impl Asker for Interrupting {
     }
 
     fn presses(&self) -> impl Stream<Item = Press> {
+        use futures_lite::stream;
         use rustix::process::{Signal, getpid, kill_process};
 
         stream::unfold((), |()| async {
@@ -60,9 +59,10 @@ impl Frontend for Unseen {
 fn an_interrupt_ends_the_run_while_its_files_are_still_checked() {
     use std::sync::mpsc;
 
+    use calibre_files::exit::Exit;
     use calibre_files::send::run::run_with;
     use calibre_files_core::{
-        Admission, Discovery, Milliseconds, SendOptions, SourcePolicy, StartSend,
+        Admission, BookFile, Core, Discovery, Milliseconds, SendOptions, SourcePolicy, StartSend,
     };
 
     let (sent, ended) = mpsc::channel();

@@ -13,11 +13,14 @@ pub use boundary::{
 };
 pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, size, tenths};
-pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, View};
+pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, Run, View};
 
 /// `setup` once, `present` before the first step and after each one, `teardown` at the end.
 pub trait Frontend {
     type Error;
+
+    /// Whether an end that the user didn't ask for is shown until they close it.
+    const STAYS_OPEN: bool = false;
 
     /// # Errors
     ///

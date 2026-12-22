@@ -17,18 +17,18 @@ use crate::common::{self, connect_once_listening};
 use crate::pty::{ENTER, Ended, Terminal};
 
 /// The part of the question that is drawn in one piece.
-const ASKED: &str = "[y/N]";
-const CTRL_C: &str = "\u{3}";
+pub const ASKED: &str = "[y/N]";
+pub const CTRL_C: &str = "\u{3}";
 
-struct Send {
-    terminal: Terminal,
-    port: u16,
-    folder: TempDir,
+pub struct Send {
+    pub terminal: Terminal,
+    pub port: u16,
+    pub folder: TempDir,
 }
 
 /// A port for this test alone, below those the OS hands out: with this many sends at once, one of
 /// those can go to another test's connection before the send listens on it.
-fn unused_port() -> u16 {
+pub fn unused_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static TAKEN: AtomicU32 = AtomicU32::new(0);
@@ -48,7 +48,7 @@ fn unused_port() -> u16 {
 }
 
 /// As at a person's terminal, unless `environment` says otherwise.
-fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send {
+pub fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send {
     send_in((24, 80), book_bytes, flags, environment)
 }
 
@@ -97,7 +97,7 @@ fn send_by(
     }
 }
 
-fn reader(port: u16, script: ReaderScript) -> JoinHandle<Received> {
+pub fn reader(port: u16, script: ReaderScript) -> JoinHandle<Received> {
     thread::spawn(move || {
         async_io::block_on(async { session(connect_once_listening(port).await, &script).await })
             .unwrap()
@@ -114,7 +114,7 @@ fn slowly() -> ReaderScript {
     }
 }
 
-fn exited(ended: &Ended, code: i32, last_line: &str) {
+pub fn exited(ended: &Ended, code: i32, last_line: &str) {
     assert_eq!(ended.status.code(), Some(code), "{ended:?}");
     assert_eq!(
         ended.after_the_screen().trim_end().lines().last(),
@@ -141,6 +141,7 @@ fn y_sends_the_book_and_the_terminal_is_given_back(
     assert!(terminal.is_raw());
     terminal.press("y");
     assert_eq!(reader.join().unwrap().books.len(), 1);
+    terminal.close_with("q");
     let ended = terminal.end();
     exited(&ended, 0, "Delivered 1 of 1 book(s).");
     let colour = ended.written.contains("\u{1b}[38;5;");
@@ -165,6 +166,7 @@ fn a_no_declines(#[case] key: &str) {
     terminal.wait_for(ASKED);
     terminal.press(key);
     assert!(reader.join().unwrap().books.is_empty());
+    terminal.close_with("q");
     exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }
 
@@ -187,6 +189,7 @@ fn a_y_before_the_question_doesnt_answer_it() {
     terminal.wait_for(ASKED);
     terminal.press("y");
     assert_eq!(reader.join().unwrap().books.len(), 1);
+    terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
 }
 
@@ -295,11 +298,12 @@ fn books_without_a_command_are_sent() {
     let terminal = Terminal::run(command);
     let received = reader(port, ReaderScript::default()).join().unwrap();
     assert_eq!(received.books.len(), 1);
+    terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
 }
 
 /// One that hasn't named itself yet still has the main one's name.
-fn threads(pid: u32) -> Vec<String> {
+pub fn threads(pid: u32) -> Vec<String> {
     std::fs::read_dir(format!("/proc/{pid}/task"))
         .into_iter()
         .flatten()
@@ -332,6 +336,7 @@ fn a_send_adds_one_thread_for_the_keys_and_none_for_the_question() {
     })
     .collect();
     assert_eq!(reader.join().unwrap().books.len(), 1);
+    terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
     let budget = BTreeSet::from(["async-io", HELPER_THREAD, KEYS_THREAD]);
     for sample in sending.iter().chain([&asking]) {
@@ -469,7 +474,7 @@ const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
 /// The shell's own process group, which is the foreground one.
 const CHILD: &str = r#""$@"; exit $?"#;
 
-fn in_a_shell(script: &str, program: &Command) -> Command {
+pub fn in_a_shell(script: &str, program: &Command) -> Command {
     let mut shell = Command::new("bash");
     shell
         .args(["-c", script, "bash"])

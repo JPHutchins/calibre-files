@@ -10,7 +10,7 @@ use calibre_files_core::{
 };
 use calibre_files_frontend::{
     Answer, Book, BookState, Confirming, EndReason, Listening, Notice, Numbered, Question, Reader,
-    View,
+    Run, View,
 };
 use calibre_files_protocol::PeerText;
 use ratatui::Terminal;
@@ -119,6 +119,7 @@ fn connected() -> Reader {
 
 fn view(reader: Reader, confirmation: Confirming, books: &[(&str, BookState)]) -> View {
     View {
+        run: Run::Underway,
         listening: Some(listening()),
         reader,
         books: books
@@ -156,11 +157,27 @@ fn numbered(index: u32, of: usize, file: &str) -> Numbered {
     }
 }
 
+#[rstest]
+#[case::underway(
+    Run::Underway,
+    "└ y/n answer · q or Ctrl+C stop (twice: stop at once) ─"
+)]
+#[case::ended(Run::Ended, "└ q, Enter, Esc or Ctrl+C close ─")]
+#[case::stopped(Run::Stopped, "└ q, Enter, Esc or Ctrl+C close ─")]
+fn the_bottom_line_says_what_the_keys_do_now(#[case] run: Run, #[case] keys: &str) {
+    let view = View {
+        run,
+        ..view(Reader::Unheard, Confirming::NotAsked, &[])
+    };
+    assert!(row_with(&text(&view, &[], (80, 16)), &[keys]));
+}
+
 #[test]
 fn until_it_listens_the_books_are_being_read() {
-    let shown = |state| {
+    let shown = |run, state| {
         text(
             &View {
+                run,
                 listening: None,
                 ..view(Reader::Unheard, Confirming::NotAsked, &[(DUNE, state)])
             },
@@ -168,11 +185,12 @@ fn until_it_listens_the_books_are_being_read() {
             (80, 16),
         )
     };
-    let reading = shown(BookState::Waiting);
+    let reading = shown(Run::Underway, BookState::Waiting);
     assert!(row_with(&reading, &["Reading the books…"]));
     assert!(!row_with(&reading, &["Reader:"]));
-    let ended = shown(finished(Fate::NotSent, None));
-    assert!(row_with(&ended, &["Reader: none yet"]));
+    let ended = shown(Run::Ended, finished(Fate::NotSent, None));
+    assert!(row_with(&ended, &["Reader: none "]));
+    assert!(!row_with(&ended, &["none yet"]));
     assert!(!row_with(&ended, &["Reading the books…"]));
 }
 

@@ -46,6 +46,45 @@ impl Model {
             ) => self.over(summary(report)),
         }
     }
+
+    pub(super) fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
+        use crate::view::{Book, BookState, Confirming, Run, View};
+
+        let run = if self.stops == 0 {
+            Run::Ended
+        } else {
+            Run::Stopped
+        };
+        let ended = self.seen(|view| View {
+            run,
+            listening: None,
+            books: view
+                .books
+                .into_iter()
+                .map(|book| match book.state {
+                    BookState::Finished { .. } => book,
+                    BookState::Waiting | BookState::Sending { .. } => Book {
+                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
+                        ..book
+                    },
+                })
+                .collect(),
+            confirmation: match view.confirmation {
+                Confirming::Asking(_) => Confirming::Unanswered,
+                settled @ (Confirming::NotAsked
+                | Confirming::Answered(_)
+                | Confirming::Unanswered) => settled,
+            },
+            ..view
+        });
+        (
+            Self {
+                stage: Stage::Over,
+                ..ended
+            },
+            outputs,
+        )
+    }
 }
 
 /// The end's summary precedes the warnings wherever both are shown.
