@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The sentences. Device text arrives sanitized by the core and is written as is.
+//! Device text arrives sanitized by the core and is written as is.
 
 use core::fmt::{self, Formatter};
 
@@ -75,7 +75,6 @@ impl fmt::Display for Notice {
     }
 }
 
-/// The addresses, the primary first, as ` at 192.168.1.20 (wlan0), …`; none says nothing.
 fn at(addresses: &[Address]) -> String {
     let shown: Vec<String> = addresses
         .iter()
@@ -264,8 +263,6 @@ impl fmt::Display for Numbered {
     }
 }
 
-/// The whole tenths of `length` that `sent` covers; an empty book is complete.
-///
 /// ```
 /// # use calibre_files_frontend::tenths;
 /// assert_eq!(tenths(99, 1000), 0);
@@ -281,7 +278,7 @@ pub fn tenths(sent: u64, length: u64) -> u64 {
         .min(10)
 }
 
-/// Rounded down, so only a whole book is 100; an empty book is complete.
+/// Rounded down, so only a whole book is 100.
 ///
 /// ```
 /// # use calibre_files_frontend::percent;
@@ -299,8 +296,6 @@ pub fn percent(sent: u64, length: u64) -> u64 {
         .min(100)
 }
 
-/// The name of the book's file, without its folder.
-///
 /// ```
 /// # use calibre_files_frontend::file_name;
 /// # use calibre_files_core::BookFile;

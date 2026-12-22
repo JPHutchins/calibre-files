@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What goes into the model and what comes out of it.
-
 use core::fmt;
 use core::net::Ipv4Addr;
 
@@ -22,7 +20,6 @@ pub enum Input {
     Unstarted(Unstarted),
 }
 
-/// What the user did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     /// Once stops gracefully; again stops at once.
@@ -56,7 +53,6 @@ impl Timer {
     }
 }
 
-/// Why the session never got going.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unstarted {
     Refused(StartSendError),

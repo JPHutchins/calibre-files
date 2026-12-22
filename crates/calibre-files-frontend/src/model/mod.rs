@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The session as a fold: each input gives the next model and what follows from it, in order.
-
 mod end;
 
 use core::net::Ipv4Addr;
@@ -61,7 +59,6 @@ impl Model {
         &self.view
     }
 
-    /// The model after `input`, and what follows from it, in order; nothing once it has ended.
     #[must_use]
     pub fn step(self, input: Input) -> (Self, Vec<Output>) {
         match input {
@@ -284,7 +281,6 @@ impl Model {
         }
     }
 
-    /// What `kind` asks for beyond telling: a timer, the question, or the end.
     fn reaction(self, kind: &EventKind) -> (Self, Vec<Output>) {
         match kind {
             EventKind::Listening { .. } => (self, vec![Output::Start(Timer::FirewallHint)]),
@@ -366,7 +362,6 @@ impl Model {
         }
     }
 
-    /// The model once `outputs`, which end the session, are out.
     fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
         (
             Self {

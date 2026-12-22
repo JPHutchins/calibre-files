@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! How a session ends: once, with why, the tally, and what the user must still do.
-
 use calibre_files_core::{
     BookOutcome, DeclineReason, Fate, InvalidInputs, ReportReason, SessionReport, StartSendError,
 };
@@ -45,8 +43,7 @@ impl Model {
     }
 }
 
-/// Why, unless it simply completed, then the tally, the end, and the warnings: in that order, so
-/// that the end's summary precedes the warnings wherever both are shown.
+/// The end's summary precedes the warnings wherever both are shown.
 fn summary(report: SessionReport) -> Vec<Output> {
     let every = Delivered::of(&report) == Delivered::Every;
     let reason = reason(&report, every).map(Notice::Ended);

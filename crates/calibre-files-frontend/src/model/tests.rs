@@ -89,7 +89,6 @@ fn ended(report: &SessionReport) -> Input {
     })
 }
 
-/// The model after `inputs`, and every output, in order.
 fn run(inputs: impl IntoIterator<Item = Input>) -> (Model, Vec<Output>) {
     inputs.into_iter().fold(
         (Model::new(books()), Vec::new()),
@@ -104,7 +103,6 @@ fn outputs(inputs: impl IntoIterator<Item = Input>) -> Vec<Output> {
     run(inputs).1
 }
 
-/// Everything but the observed events.
 fn caused(inputs: impl IntoIterator<Item = Input>) -> Vec<Output> {
     outputs(inputs)
         .into_iter()

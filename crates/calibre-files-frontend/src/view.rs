@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The session as it stands, for a frontend that draws it whole.
-
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
@@ -87,7 +85,6 @@ pub enum Confirming {
     Answered(Answer),
 }
 
-/// How many of a session's books the reader confirmed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Delivered {
     Every,
