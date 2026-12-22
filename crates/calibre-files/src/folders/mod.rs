@@ -4,12 +4,15 @@
 //! Any of this can wait without end on a drive that no longer answers.
 
 mod dates;
+mod start;
 
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
 
 use calibre_files_frontend::{Entry, Listing, Place};
 use jiff::tz::TimeZone;
+
+pub use start::{given, start};
 
 /// # Errors
 ///
