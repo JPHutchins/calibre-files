@@ -309,7 +309,7 @@ mod tests {
 
     use core::time::Duration;
 
-    use futures_lite::{Stream, StreamExt, stream};
+    use futures_lite::{Stream, stream};
     use rstest::rstest;
 
     use super::{Failed, Plan, after, run_with};
@@ -339,6 +339,8 @@ mod tests {
         }
 
         fn presses(&self) -> impl Stream<Item = Press> {
+            use futures_lite::StreamExt;
+
             stream::once_future(self.listens.recv())
                 .flat_map(|_| stream::iter(self.presses.iter().copied()))
         }
@@ -638,7 +640,6 @@ mod tests {
     enum Stage {
         Setup,
         Present,
-        /// Presenting that it listens.
         Listen,
         /// Presenting the end.
         End,

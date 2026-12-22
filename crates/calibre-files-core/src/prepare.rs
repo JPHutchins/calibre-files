@@ -235,7 +235,7 @@ fn fitted(text: &str, field: MetadataField) -> Option<(WireText, Option<CoreTrac
 #[cfg(test)]
 mod tests {
     use core::sync::atomic::{AtomicBool, Ordering};
-    use std::io::{self, BufReader, Read, Seek, SeekFrom};
+    use std::io::{self, Read, Seek, SeekFrom};
     use std::sync::Arc;
 
     use calibre_files_naming::{Library, LibrarySeries};
@@ -295,6 +295,8 @@ mod tests {
 
     #[test]
     fn a_book_nobody_wants_any_more_is_read_no_further() {
+        use std::io::BufReader;
+
         use calibre_files_book::{ExtractError, extract};
 
         let unwanted = Arc::<AtomicBool>::default();

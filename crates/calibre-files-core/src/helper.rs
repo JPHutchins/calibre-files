@@ -53,8 +53,8 @@ impl Helper {
     }
 }
 
-/// Closing the queue lets the thread finish its job in hand and return; the join waits for that,
-/// unless the thread was left.
+/// Closing the queue lets the thread finish the job in hand and those queued behind it; the join
+/// waits for that, unless the thread was left.
 impl Drop for Helper {
     fn drop(&mut self) {
         drop(self.jobs.take());
