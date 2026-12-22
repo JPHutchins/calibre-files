@@ -94,7 +94,7 @@ fn panes(frame: &mut Frame<'_>, window: Rect, scene: &Scene<'_>) -> Rect {
     let top = pane().title(title(view.listening.as_ref()));
     let middle = pane().title(" Books ");
     let bottom = pane().title(" Notices ").title_bottom(KEYS);
-    frame.render_widget(reader(&view.reader), top.inner(reader_area));
+    frame.render_widget(reader(view), top.inner(reader_area));
     books::draw(frame, middle.inner(books_area), &view.books, *palette);
     notices::draw(frame, bottom.inner(notices_area), notices, *palette);
     frame.render_widget(top, reader_area);
@@ -128,8 +128,9 @@ fn title(listening: Option<&Listening>) -> String {
     )
 }
 
-fn reader(reader: &Reader) -> String {
-    match reader {
+fn reader(view: &View) -> String {
+    match &view.reader {
+        Reader::Unheard if view.reading() => "Reading the books…".to_owned(),
         Reader::Unheard => "Reader: none yet".to_owned(),
         Reader::Heard { from } => format!("Reader: heard from {from}, not connected"),
         Reader::Connected { from, identity } => {

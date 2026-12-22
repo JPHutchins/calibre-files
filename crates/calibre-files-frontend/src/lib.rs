@@ -15,7 +15,7 @@ pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, size, tenths};
 pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, View};
 
-/// `setup` once, `present` after every step, `teardown` at the end.
+/// `setup` once, `present` before the first step and after each one, `teardown` at the end.
 pub trait Frontend {
     type Error;
 

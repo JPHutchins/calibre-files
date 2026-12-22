@@ -86,25 +86,38 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
         .map_err(Failed::Starting)?;
     let observer = core.observe();
     let executor = LocalExecutor::new();
-    let ended = async_io::block_on(executor.run(async {
-        let session = Session {
-            executor: &executor,
-            core,
-            asker,
-            hint_after,
-        };
-        session
-            .send(books, options, &observer, interrupts.as_ref(), frontend)
-            .await
-    }));
+    let unchecked = Model::new(books.clone());
+    let ended = frontend
+        .present(&[], unchecked.view())
+        .inspect_err(|error| tracing::error!(%error, "the frontend failed; nothing listens"))
+        .map_err(Failed::Starting)
+        .and_then(|()| {
+            async_io::block_on(executor.run(async {
+                let session = Session {
+                    executor: &executor,
+                    core,
+                    asker,
+                    hint_after,
+                };
+                session
+                    .send(
+                        unchecked,
+                        books,
+                        options,
+                        &observer,
+                        interrupts.as_ref(),
+                        frontend,
+                    )
+                    .await
+            }))
+            .map_err(Failed::Showing)
+        });
     drop(
         frontend
             .teardown()
             .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down")),
     );
-    ended
-        .map(|ending| Exit::of_ending(&ending))
-        .map_err(Failed::Showing)
+    ended.map(|ending| Exit::of_ending(&ending))
 }
 
 pub(crate) fn after(timer: Timer) -> Duration {
@@ -126,6 +139,7 @@ struct Session<'a, 'executor, H, A> {
 impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     async fn send<F: Frontend<Error: Display>>(
         &self,
+        unchecked: Model,
         books: Box<[BookFile]>,
         options: SendOptions,
         observer: &'executor Observer<Event>,
@@ -142,7 +156,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         self.forward(self.asker.presses().map(Heard::from), &inputs);
         self.check(books.clone(), &inputs);
         match core::pin::pin!(received.map(Ok))
-            .try_fold(Model::new(books.clone()), |model, heard| {
+            .try_fold(unchecked, |model, heard| {
                 let checked = matches!(heard, Heard::Input(Input::Checked));
                 let (model, outputs) = match heard {
                     Heard::Input(input) => model.step(input),
@@ -754,6 +768,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_first_view_is_shown_before_anything_else_happens() {
+        assert_eq!(
+            failed(&[Stage::Present]),
+            (
+                Err(Failed::Starting(Stage::Present)),
+                vec![Stage::Setup, Stage::Present, Stage::Teardown],
+                vec![]
+            )
+        );
+    }
+
     fn listened(events: &[EventKind]) -> bool {
         events
             .iter()
@@ -770,6 +796,73 @@ mod tests {
         assert!(
             asked.ends_with(&[Stage::Listen, Stage::Teardown]),
             "{asked:?}"
+        );
+    }
+
+    /// Dropping the session may wait for a read, and nothing may keep the terminal from its owner.
+    #[test]
+    fn teardown_comes_before_the_session_is_dropped() {
+        use calibre_files_core::{Cancel, SessionId};
+        use futures_lite::future;
+
+        struct Leaving<'core> {
+            core: &'core Core,
+            running_at_teardown: Option<bool>,
+        }
+
+        impl Frontend for Leaving<'_> {
+            type Error = Stage;
+
+            fn setup(&mut self) -> Result<(), Stage> {
+                Ok(())
+            }
+
+            fn present(&mut self, _: &[Output], view: &View) -> Result<(), Stage> {
+                view.listening
+                    .as_ref()
+                    .map_or(Ok(()), |_| Err(Stage::Listen))
+            }
+
+            fn teardown(&mut self) -> Result<(), Stage> {
+                self.running_at_teardown = Some(
+                    async_io::block_on(future::poll_once(self.core.request(Cancel {
+                        session: SessionId(1),
+                    })))
+                    .is_none(),
+                );
+                Ok(())
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Hobbit - Tolkien.txt");
+        std::fs::write(&book, b"A small book.\n").unwrap();
+        let core = Core::new();
+        let mut frontend = Leaving {
+            core: &core,
+            running_at_teardown: None,
+        };
+        let (_listens, once_it_listens) = async_channel::bounded(1);
+        let returned = run_with(
+            &core,
+            Box::new([BookFile(book.to_str().unwrap().into())]),
+            SendOptions {
+                port: 0,
+                connect_timeout: Milliseconds(10_000),
+                admission: Admission::Open,
+                sources: SourcePolicy::default(),
+                discovery: Discovery::Off,
+            },
+            &Pressing {
+                presses: &[],
+                listens: once_it_listens,
+            },
+            &mut frontend,
+            after(Timer::FirewallHint),
+        );
+        assert_eq!(
+            (returned, frontend.running_at_teardown),
+            (Err(Failed::Showing(Stage::Listen)), Some(true))
         );
     }
 

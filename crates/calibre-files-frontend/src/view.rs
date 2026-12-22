@@ -19,6 +19,19 @@ pub struct View {
     pub confirmation: Confirming,
 }
 
+impl View {
+    /// The books are being checked or read, so no reader can connect yet. False once the run has
+    /// ended, however it did: every book is finished then.
+    #[must_use]
+    pub fn reading(&self) -> bool {
+        self.listening.is_none()
+            && self
+                .books
+                .iter()
+                .any(|book| !matches!(book.state, BookState::Finished { .. }))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listening {
     pub port: u16,

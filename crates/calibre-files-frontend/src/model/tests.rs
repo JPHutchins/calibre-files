@@ -563,6 +563,53 @@ fn the_reader_is_heard_then_connected_and_stays_connected() {
 }
 
 #[test]
+fn the_books_are_being_read_until_it_listens_or_the_run_ends() {
+    use calibre_files_core::InvalidInputs;
+
+    let reading = |inputs: Vec<Input>| {
+        inputs
+            .into_iter()
+            .fold(Model::new(books()), |model, input| model.step(input).0)
+            .view()
+            .reading()
+    };
+    let created = || event(EventKind::SessionCreated { books: 2 });
+    let not_sent = || BookOutcome::Sent(Fate::NotSent);
+    let failure = StartFailure::PortInUse { port: 9090 };
+    let ended = |reason| ended(&report(reason, [not_sent(), not_sent()]));
+    let refused = |error| Input::Unstarted(Unstarted::Refused(error));
+    assert!(reading(vec![]));
+    assert!(reading(vec![Input::Checked]));
+    assert!(reading(vec![Input::Checked, created()]));
+    for inputs in [
+        vec![
+            Input::Checked,
+            created(),
+            event(listening(DiscoveryStatus::Off)),
+        ],
+        vec![Input::Action(Action::Stop)],
+        vec![Input::Unstarted(Unstarted::Invalid(InvalidInputs {
+            problems: Box::new([]),
+        }))],
+        vec![Input::Checked, refused(StartSendError::SessionBusy)],
+        vec![Input::Checked, created(), ended(ReportReason::Cancelled)],
+        vec![
+            Input::Checked,
+            created(),
+            ended(ReportReason::NothingToSend),
+        ],
+        vec![
+            Input::Checked,
+            created(),
+            ended(ReportReason::NotStarted(failure.clone())),
+            refused(StartSendError::NotStarted(failure)),
+        ],
+    ] {
+        assert!(!reading(inputs.clone()), "{inputs:?}");
+    }
+}
+
+#[test]
 fn invalid_books_are_each_told_then_end_the_run() {
     use calibre_files_core::{InputProblem, InvalidInputs, ProblemKind};
 

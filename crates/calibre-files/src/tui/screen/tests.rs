@@ -157,6 +157,26 @@ fn numbered(index: u32, of: usize, file: &str) -> Numbered {
 }
 
 #[test]
+fn until_it_listens_the_books_are_being_read() {
+    let shown = |state| {
+        text(
+            &View {
+                listening: None,
+                ..view(Reader::Unheard, Confirming::NotAsked, &[(DUNE, state)])
+            },
+            &[],
+            (80, 16),
+        )
+    };
+    let reading = shown(BookState::Waiting);
+    assert!(row_with(&reading, &["Reading the books…"]));
+    assert!(!row_with(&reading, &["Reader:"]));
+    let ended = shown(finished(Fate::NotSent, None));
+    assert!(row_with(&ended, &["Reader: none yet"]));
+    assert!(!row_with(&ended, &["Reading the books…"]));
+}
+
+#[test]
 fn waiting_shows_where_it_listens_and_every_book() {
     let view = view(
         Reader::Unheard,
