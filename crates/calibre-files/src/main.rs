@@ -14,16 +14,21 @@ use calibre_files::password::command::{self, CommandError, Done, Terminal};
 use calibre_files::send::{self, Asking};
 use calibre_files::tui::{self, screen::Palette};
 use calibre_files::ui::{self, Surroundings, Terminals, Ui};
+use calibre_files_frontend::shown_path;
 use clap::Parser;
 
 fn main() -> ExitCode {
-    match Cli::parse()
-        .chosen()
-        .unwrap_or_else(|refused| refused.exit())
-    {
-        Command::Send(args) => send(&args),
-        Command::Password { action } => password(&action),
-        Command::Config { action } => settings(&action),
+    use calibre_files::cli::shown_error;
+
+    match Cli::try_parse().and_then(Cli::chosen) {
+        Ok(Command::Send(args)) => send(&args),
+        Ok(Command::Password { action }) => password(&action),
+        Ok(Command::Config { action }) => settings(&action),
+        Err(refused) if refused.use_stderr() => {
+            drop(io::stderr().write_all(shown_error(&refused).as_bytes()));
+            Exit::Usage
+        }
+        Err(asked_for) => asked_for.exit(),
     }
     .into()
 }
@@ -102,7 +107,7 @@ fn settings_for_send() -> Option<ConfigV1> {
             }
             Ok(loaded) => {
                 loaded.unknown.iter().for_each(|key| {
-                    complain(&format!("{path}: {key}", path = path.display()));
+                    complain(&format!("{path}: {key}", path = shown_path(&path)));
                 });
                 Some(loaded.config)
             }
@@ -148,7 +153,7 @@ fn settings(action: &ConfigAction) -> Exit {
             }
             Ok(loaded) => {
                 loaded.unknown.iter().for_each(|key| {
-                    complain(&format!("{path}: {key}", path = path.display()));
+                    complain(&format!("{path}: {key}", path = shown_path(&path)));
                 });
                 show(&loaded.config, *format)
             }

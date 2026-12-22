@@ -14,8 +14,8 @@ use core::time::Duration;
 use std::io;
 use std::time::Instant;
 
-use calibre_files_core::{BookFile, Core, Event, EventKind, InputProblem};
-use calibre_files_frontend::{Frontend, Notice, Numbered, Output, Timer, View, file_name};
+use calibre_files_core::{Core, Event, EventKind};
+use calibre_files_frontend::{Frontend, Notice, Output, Timer, View};
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
@@ -121,11 +121,7 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
         for line in &self.closing.lines {
-            match line {
-                Line::Out(line) => self.sink.out(line),
-                Line::Err(line) => self.sink.err(line),
-                Line::Ask(question) => self.sink.ask(question),
-            }
+            line.write(self.sink);
         }
         self.print_held();
         closed.inspect_err(|error| self.sink.err(&terminal::stuck(error)))
@@ -176,7 +172,7 @@ fn told(output: &Output) -> Option<Notice> {
         | Output::Request(_)
         | Output::Start(_)
         | Output::Ended(_) => None,
-        Output::Notice(notice) => Some(cleaned(notice.clone())),
+        Output::Notice(notice) => Some(notice.clone()),
     }
 }
 
@@ -194,52 +190,6 @@ fn due(outputs: &[Output], drawn: Option<Instant>, now: Instant) -> bool {
             )
         });
     !only_progress || drawn.is_none_or(|drawn| now.saturating_duration_since(drawn) >= SPACING)
-}
-
-/// The names are cleaned before they are in a sentence, so that one ending in an unfinished escape
-/// sequence can't swallow the rest of it.
-fn cleaned(notice: Notice) -> Notice {
-    let named = |file: &BookFile| BookFile(clean(file_name(file)).into());
-    let numbered = |book: Numbered| Numbered {
-        file: book.file.as_ref().map(named),
-        ..book
-    };
-    match notice {
-        Notice::Sending { book, length } => Notice::Sending {
-            book: numbered(book),
-            length,
-        },
-        Notice::Progress { book, sent, length } => Notice::Progress {
-            book: numbered(book),
-            sent,
-            length,
-        },
-        Notice::Finished { book, outcome } => Notice::Finished {
-            book: numbered(book),
-            outcome,
-        },
-        Notice::PartialBook { file } => Notice::PartialBook { file: named(&file) },
-        Notice::Problem(InputProblem { book, kind }) => Notice::Problem(InputProblem {
-            book: BookFile(clean(&book.0).into()),
-            kind,
-        }),
-        Notice::Listening { .. }
-        | Notice::Discovery { .. }
-        | Notice::ReaderFound { .. }
-        | Notice::ReaderIgnored { .. }
-        | Notice::Connected { .. }
-        | Notice::AttemptEnded { .. }
-        | Notice::Stopping
-        | Notice::FirewallHint { .. }
-        | Notice::Ended(_)
-        | Notice::Tally { .. }
-        | Notice::StoppedRespondingAfterEvery
-        | Notice::NotStarted(_) => notice,
-    }
-}
-
-fn clean(text: &str) -> String {
-    calibre_files_protocol::sanitized(text).collect()
 }
 
 #[cfg(test)]

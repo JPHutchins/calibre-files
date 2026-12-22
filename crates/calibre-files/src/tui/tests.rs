@@ -24,6 +24,7 @@ use crate::send::run::Failed;
 
 const HOSTILE: &str = "/books/Dune\u{1b}[2J\u{9b}31m\u{202e}\u{7}.epub";
 const UNFINISHED: &str = "/books/Dune.epub\u{1b}]0;";
+const UNFINISHED_FOLDER: &str = "/books\u{1b}]0;/Dune.epub";
 
 #[derive(Default)]
 struct Recording(RefCell<Vec<String>>);
@@ -182,6 +183,10 @@ fn hostile_names_are_shown_and_printed_without_their_controls() {
                 book: BookFile(UNFINISHED.into()),
                 kind: ProblemKind::NotFound,
             })),
+            Output::Notice(Notice::Problem(InputProblem {
+                book: BookFile(UNFINISHED_FOLDER.into()),
+                kind: ProblemKind::NotAFile,
+            })),
         ],
         false,
     );
@@ -193,6 +198,7 @@ fn hostile_names_are_shown_and_printed_without_their_controls() {
             "stderr: The reader may still be waiting for the rest of Dune.epub: disconnect it in \
              KOReader. Sending it again replaces the partial file.",
             "stderr: /books/Dune.epub: not found",
+            "stderr: /books/Dune.epub: not a file",
         ]
     );
     assert!(screen.contains("1/1, Dune.epub is too large to send."));

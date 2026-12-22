@@ -8,5 +8,6 @@ pub mod exit;
 pub mod logging;
 pub mod password;
 pub mod send;
+pub mod text;
 pub mod tui;
 pub mod ui;

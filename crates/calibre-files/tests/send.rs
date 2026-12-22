@@ -176,6 +176,47 @@ fn an_unknown_config_key_is_a_warning_and_the_send_goes_ahead() {
 }
 
 #[test]
+fn a_file_taken_for_a_flag_is_a_usage_error_with_its_controls_escaped() {
+    let child = Child::run(&["send", "--\u{1b}[31mAnn.txt"], None);
+    assert_eq!(child.code, Some(2), "{child:?}");
+    assert!(child.stdout.is_empty(), "{child:?}");
+    assert_eq!(
+        child.stderr.first().map(String::as_str),
+        Some(r"error: unexpected argument '--\u{1b}[31mAnn.txt' found")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[rstest::rstest]
+#[case::send(&["send", "missing.txt", "--yes", "--no-discovery"])]
+#[case::config_show(&["config", "show"])]
+fn an_unknown_config_key_is_warned_about_with_a_clean_path(#[case] args: &[&str]) {
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("set\u{1b}]0;tings");
+    std::fs::create_dir_all(settings.join("calibre-files")).unwrap();
+    std::fs::write(
+        settings.join("calibre-files/config.toml"),
+        "version = 1\nconfrim = false\n",
+    )
+    .unwrap();
+    let child: Child = common::command(folder.path(), None)
+        .env("XDG_CONFIG_HOME", &settings)
+        .args(args)
+        .output()
+        .unwrap()
+        .into();
+    assert_eq!(
+        child.stderr.first(),
+        Some(&format!(
+            "calibre-files: {folder}/set/calibre-files/config.toml: unknown config key 'confrim' \
+             (a typo, or written by a newer calibre-files?)",
+            folder = folder.path().display()
+        )),
+        "{child:?}"
+    );
+}
+
+#[test]
 fn every_book_delivered_but_the_eject_unanswered_is_a_warning_and_exit_0() {
     let (child, received) = sent_to_reader(
         &["--yes"],

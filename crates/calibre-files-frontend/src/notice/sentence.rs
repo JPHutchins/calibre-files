@@ -6,10 +6,11 @@
 use core::fmt::{self, Formatter};
 
 use calibre_files_core::{
-    Address, AttemptFailure, BookFile, BookOutcome, DiscoveryStatus, Fate, HandshakeFailure,
-    InputProblem, ProblemKind, SessionError, StartFailure, StartSendError,
+    Address, AttemptFailure, BookOutcome, DiscoveryStatus, Fate, HandshakeFailure, InputProblem,
+    ProblemKind, SessionError, StartFailure, StartSendError,
 };
 
+use super::name::file_name;
 use super::{EndReason, Notice, Numbered};
 
 impl fmt::Display for Notice {
@@ -210,7 +211,11 @@ fn not_started(formatter: &mut Formatter<'_>, error: &StartSendError) -> fmt::Re
 }
 
 fn problem_with(formatter: &mut Formatter<'_>, problem: &InputProblem) -> fmt::Result {
-    let book = &problem.book.0;
+    use std::path::Path;
+
+    use super::name::shown_path;
+
+    let book = shown_path(Path::new(&*problem.book.0));
     match problem.kind {
         ProblemKind::NotFound => write!(formatter, "{book}: not found"),
         ProblemKind::NotAFile => write!(formatter, "{book}: not a file"),
@@ -258,7 +263,7 @@ impl fmt::Display for Numbered {
             formatter,
             "{short}, {name}",
             short = self.short(),
-            name = self.file.as_ref().map_or("", file_name)
+            name = self.file.as_ref().map_or_else(String::new, file_name)
         )
     }
 }
@@ -294,21 +299,6 @@ pub fn percent(sent: u64, length: u64) -> u64 {
         .checked_div(length)
         .unwrap_or(100)
         .min(100)
-}
-
-/// ```
-/// # use calibre_files_frontend::file_name;
-/// # use calibre_files_core::BookFile;
-/// assert_eq!(file_name(&BookFile("/books/Dune - Herbert.epub".into())), "Dune - Herbert.epub");
-/// ```
-#[must_use]
-pub fn file_name(book: &BookFile) -> &str {
-    use std::path::Path;
-
-    Path::new(&*book.0)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(&book.0)
 }
 
 /// ```

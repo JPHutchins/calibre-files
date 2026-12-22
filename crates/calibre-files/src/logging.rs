@@ -120,6 +120,8 @@ pub fn install(source: &FilterSource, destination: Destination<'_>) -> Result<()
 
 impl fmt::Display for LoggingError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use calibre_files_frontend::shown_path;
+
         match self {
             Self::Filter(FilterSource::Flag(filter)) => {
                 write!(formatter, "--log {filter:?} isn't a log filter")
@@ -137,7 +139,7 @@ impl fmt::Display for LoggingError {
             Self::File { path, kind } => write!(
                 formatter,
                 "--log-file {path}: can't be opened for appending ({kind})",
-                path = path.display()
+                path = shown_path(path)
             ),
         }
     }
@@ -165,5 +167,17 @@ mod tests {
             Err(error @ LoggingError::Filter(_)) => assert_eq!(error.to_string(), message),
             other => panic!("expected a filter error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_log_file_that_cant_be_opened_is_named_without_its_controls() {
+        let error = LoggingError::File {
+            path: "lo\u{1b}]0;gs/x\u{9b}31m.log".into(),
+            kind: std::io::ErrorKind::NotFound,
+        };
+        assert_eq!(
+            error.to_string(),
+            "--log-file lo/x.log: can't be opened for appending (entity not found)"
+        );
     }
 }

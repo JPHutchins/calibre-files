@@ -39,6 +39,25 @@ impl Cli {
     }
 }
 
+/// Not cleaned as names are: here an unfinished escape sequence could swallow the rest of the
+/// message.
+#[must_use]
+pub fn shown_error(refused: &clap::Error) -> String {
+    use crate::text::is_unsafe;
+
+    refused
+        .to_string()
+        .chars()
+        .map(|character| {
+            if character == '\n' || !is_unsafe(character) {
+                character.to_string()
+            } else {
+                character.escape_default().to_string()
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     #[command(about = "Wait for KOReader's \"Connect to calibre\", then send it these books")]
@@ -194,6 +213,36 @@ mod tests {
                 .unwrap_err();
         assert_eq!(error.kind(), kind);
         assert_eq!(error.exit_code(), 2);
+    }
+
+    #[rstest]
+    #[case::a_file_taken_for_a_flag(
+        &["calibre-files", "send", "--\u{1b}]0;Ann\u{202e}.txt"],
+        "error: unexpected argument '--\\u{1b}]0;Ann\\u{202e}.txt' found\n\n  \
+         tip: to pass '--\\u{1b}]0;Ann\\u{202e}.txt' as a value, use \
+         '-- --\\u{1b}]0;Ann\\u{202e}.txt'\n\n\
+         Usage: calibre-files send [OPTIONS] <FILE>...\n\n\
+         For more information, try '--help'.\n"
+    )]
+    #[case::a_value(
+        &["calibre-files", "send", "--port", "\u{9b}31m9\n0\r", "a.txt"],
+        "error: invalid value '\\u{9b}31m9\n0\\r' for '--port <PORT>': invalid digit found in string\n\n\
+         For more information, try '--help'.\n"
+    )]
+    #[case::the_programs_own_name(
+        &["cal\u{1b}]0;ibre-files", "password", "set", "x"],
+        "error: unexpected argument 'x' found\n\n\
+         Usage: cal\\u{1b}]0;ibre-files password set\n\n\
+         For more information, try '--help'.\n"
+    )]
+    fn a_usage_error_keeps_its_lines_and_escapes_its_controls(
+        #[case] args: &[&str],
+        #[case] shown: &str,
+    ) {
+        use super::shown_error;
+
+        let error = Cli::try_parse_from(args).unwrap_err();
+        assert_eq!(shown_error(&error), shown);
     }
 
     #[test]

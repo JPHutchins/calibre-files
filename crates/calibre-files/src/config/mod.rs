@@ -135,7 +135,9 @@ impl fmt::Display for UnknownKey {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.path.display();
+        use calibre_files_frontend::shown_path;
+
+        let path = shown_path(&self.path);
         match &self.problem {
             Problem::Unreadable(kind) => write!(formatter, "{path}: can't be read ({kind})"),
             Problem::Invalid(error) => write!(formatter, "{path}: {error}"),
@@ -271,6 +273,18 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "config.toml is config version 2, from a newer calibre-files; this one reads version 1"
+        );
+    }
+
+    #[test]
+    fn a_settings_folder_is_named_without_its_controls() {
+        let error = ConfigError {
+            path: Path::new("set\u{1b}]0;tings/\u{202e}config.toml").to_path_buf(),
+            problem: Problem::Unreadable(std::io::ErrorKind::PermissionDenied),
+        };
+        assert_eq!(
+            error.to_string(),
+            "set/config.toml: can't be read (permission denied)"
         );
     }
 
