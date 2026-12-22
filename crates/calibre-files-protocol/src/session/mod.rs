@@ -6,6 +6,7 @@ mod closing;
 mod handshake;
 mod machine;
 mod phase;
+mod transition;
 
 use serde::{Deserialize, Serialize};
 
