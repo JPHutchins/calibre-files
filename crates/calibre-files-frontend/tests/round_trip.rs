@@ -251,6 +251,7 @@ fn every_input_reads_back() {
             .into_iter()
             .map(Input::Event)
             .chain([
+                Input::Checked,
                 Input::Action(Action::Stop),
                 Input::Action(Action::Answer(Answer::No)),
                 Input::Due(Timer::FirewallHint),
@@ -285,6 +286,7 @@ fn every_output_reads_back() {
                 Output::Ended(Ending::Report(report())),
                 Output::Ended(Ending::Refused(StartSendError::SessionBusy)),
                 Output::Ended(Ending::Invalid(invalid())),
+                Output::Ended(Ending::Stopped { books: 1 }),
             ])
             .collect::<Vec<_>>(),
     );

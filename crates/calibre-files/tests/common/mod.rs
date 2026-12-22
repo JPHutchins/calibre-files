@@ -75,6 +75,16 @@ pub fn command(folder: &Path, config: Option<&str>) -> Command {
     command
 }
 
+/// Reading it takes hours, and it takes up no space.
+pub fn write_endless(path: &Path) {
+    const TERABYTE: u64 = 1 << 40;
+
+    std::fs::File::create(path)
+        .unwrap()
+        .set_len(TERABYTE)
+        .unwrap();
+}
+
 pub fn sent_to_reader(flags: &[&str], books: &[&str], script: &ReaderScript) -> (Child, Received) {
     sent(flags, books, None, script)
 }

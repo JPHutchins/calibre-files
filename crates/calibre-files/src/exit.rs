@@ -40,6 +40,7 @@ impl Exit {
     pub fn of_ending(ending: &Ending) -> Self {
         match ending {
             Ending::Report(report) => Self::of_report(report),
+            Ending::Stopped { .. } => Self::Stopped,
             Ending::Refused(StartSendError::NoBooks | StartSendError::TooManyBooks { .. })
             | Ending::Invalid(_) => Self::Usage,
             Ending::Refused(StartSendError::SessionBusy | StartSendError::NotStarted(_)) => {

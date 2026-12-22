@@ -180,6 +180,7 @@ class Summary(Model, frozen=True):
 	report: Report | UnsetType = UNSET
 	error: msgspec.Raw | UnsetType = UNSET
 	invalid: msgspec.Raw | UnsetType = UNSET
+	stopped: msgspec.Raw | UnsetType = UNSET
 
 
 class Line(Model, frozen=True):

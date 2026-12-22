@@ -27,6 +27,7 @@ pub struct Model {
 /// either order; the end is reported once both have arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Stage {
+    Checking,
     Running,
     UnstartedEnded,
     UnstartedRefused(StartSendError),
@@ -51,7 +52,7 @@ impl Model {
             },
             session: None,
             stops: 0,
-            stage: Stage::Running,
+            stage: Stage::Checking,
         }
     }
 
@@ -64,6 +65,13 @@ impl Model {
     pub fn step(self, input: Input) -> (Self, Vec<Output>) {
         match input {
             _ if self.stage == Stage::Over => (self, Vec::new()),
+            Input::Checked => (
+                Self {
+                    stage: Stage::Running,
+                    ..self
+                },
+                Vec::new(),
+            ),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
             Input::Action(Action::Answer(answer)) => match self.view.confirmation {
@@ -75,7 +83,7 @@ impl Model {
                 (self, hint.into_iter().collect())
             }
             Input::Unstarted(Unstarted::Refused(error @ StartSendError::NotStarted(_)))
-                if self.stage == Stage::Running =>
+                if matches!(self.stage, Stage::Checking | Stage::Running) =>
             {
                 (
                     Self {
@@ -355,10 +363,26 @@ impl Model {
     }
 
     fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
+        use calibre_files_core::{BookOutcome, Fate};
+
+        let ended = self.seen(|view| View {
+            books: view
+                .books
+                .into_iter()
+                .map(|book| match book.state {
+                    BookState::Finished { .. } => book,
+                    BookState::Waiting | BookState::Sending { .. } => Book {
+                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
+                        ..book
+                    },
+                })
+                .collect(),
+            ..view
+        });
         (
             Self {
                 stage: Stage::Over,
-                ..self
+                ..ended
             },
             outputs,
         )

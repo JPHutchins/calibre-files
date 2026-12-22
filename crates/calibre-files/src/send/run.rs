@@ -133,20 +133,17 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         frontend: &mut F,
     ) -> Result<Ending, F::Error> {
         let (inputs, received) = async_channel::unbounded::<Heard>();
-        match self
-            .core
-            .request(ValidateInputs {
-                books: books.clone(),
-            })
-            .await
-        {
-            Err(invalid) => {
-                drop(inputs.try_send(Heard::Input(Input::Unstarted(Unstarted::Invalid(invalid)))));
-            }
-            Ok(Validated) => self.start(books.clone(), options, observer, interrupts, &inputs),
+        if let Some(signals) = interrupts {
+            self.forward(
+                signals.map(|_| Heard::from(Press::Action(Action::Stop))),
+                &inputs,
+            );
         }
+        self.forward(self.asker.presses().map(Heard::from), &inputs);
+        self.check(books.clone(), &inputs);
         match core::pin::pin!(received.map(Ok))
-            .try_fold(Model::new(books), |model, heard| {
+            .try_fold(Model::new(books.clone()), |model, heard| {
+                let checked = matches!(heard, Heard::Input(Input::Checked));
                 let (model, outputs) = match heard {
                     Heard::Input(input) => model.step(input),
                     Heard::Redraw => (model, Vec::new()),
@@ -168,15 +165,40 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 match (ending, presented) {
                     (Some(ending), _) => Err(Halt::Ended(Box::new(ending))),
                     (None, Err(error)) => Err(Halt::Failed(error)),
-                    (None, Ok(())) => Ok(model),
+                    (None, Ok(())) => {
+                        if checked {
+                            self.start(books.clone(), options.clone(), observer, &inputs);
+                        }
+                        Ok(model)
+                    }
                 }
             })
             .await
         {
-            Err(Halt::Ended(ending)) => Ok(*ending),
+            Err(Halt::Ended(ending)) => {
+                if let Ending::Stopped { books } = *ending {
+                    tracing::info!(books, "stopped while the files were still checked");
+                }
+                Ok(*ending)
+            }
             Err(Halt::Failed(error)) => Err(error),
             Ok(_) => future::pending().await,
         }
+    }
+
+    /// Beside the stops, which can't wait for a file that never opens.
+    fn check(&self, books: Box<[BookFile]>, inputs: &Sender<Heard>) {
+        let core = self.core;
+        let checked = inputs.clone();
+        self.executor
+            .spawn(async move {
+                let input = match core.request(ValidateInputs { books }).await {
+                    Ok(Validated) => Input::Checked,
+                    Err(invalid) => Input::Unstarted(Unstarted::Invalid(invalid)),
+                };
+                drop(checked.send(Heard::Input(input)).await);
+            })
+            .detach();
     }
 
     /// A refusal to start arrives as an input too.
@@ -185,7 +207,6 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         books: Box<[BookFile]>,
         options: SendOptions,
         observer: &'executor Observer<Event>,
-        interrupts: Option<&'executor Signals>,
         inputs: &Sender<Heard>,
     ) {
         self.forward(
@@ -197,13 +218,6 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             }),
             inputs,
         );
-        if let Some(signals) = interrupts {
-            self.forward(
-                signals.map(|_| Heard::from(Press::Action(Action::Stop))),
-                inputs,
-            );
-        }
-        self.forward(self.asker.presses().map(Heard::from), inputs);
         let core = self.core;
         let refusals = inputs.clone();
         self.executor
@@ -270,6 +284,7 @@ mod tests {
     use std::net::TcpStream;
     use std::sync::mpsc;
 
+    use async_channel::{Receiver, Sender};
     use async_io::Async;
     use calibre_files_core::{
         Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, SendOptions,
@@ -280,7 +295,7 @@ mod tests {
 
     use core::time::Duration;
 
-    use futures_lite::{Stream, stream};
+    use futures_lite::{Stream, StreamExt, stream};
     use rstest::rstest;
 
     use super::{Failed, Plan, after, run_with};
@@ -298,7 +313,11 @@ mod tests {
         }
     }
 
-    struct Pressing(&'static [Press]);
+    /// Presses once the session listens.
+    struct Pressing {
+        presses: &'static [Press],
+        listens: Receiver<()>,
+    }
 
     impl Asker for Pressing {
         fn answer(&self) -> impl Future<Output = Answer> {
@@ -306,7 +325,8 @@ mod tests {
         }
 
         fn presses(&self) -> impl Stream<Item = Press> {
-            stream::iter(self.0.iter().copied())
+            stream::once_future(self.listens.recv())
+                .flat_map(|_| stream::iter(self.presses.iter().copied()))
         }
     }
 
@@ -522,6 +542,84 @@ mod tests {
         assert!(hinted(&after), "{after:?}");
     }
 
+    #[cfg(target_os = "linux")]
+    struct StopsAtOnce;
+
+    #[cfg(target_os = "linux")]
+    impl Asker for StopsAtOnce {
+        fn answer(&self) -> impl Future<Output = Answer> {
+            core::future::pending()
+        }
+
+        fn presses(&self) -> impl Stream<Item = Press> {
+            stream::once(Press::Action(Action::Stop))
+        }
+    }
+
+    /// The check waits its turn behind a read that takes hours. On a thread of its own, so that a
+    /// run that waits for the check fails instead.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stop_ends_the_run_while_its_files_are_still_checked() {
+        use calibre_files_core::StartSend;
+        use futures_lite::future;
+
+        const TERABYTE: u64 = 1 << 40;
+
+        let (sent, ended) = mpsc::channel();
+        let running = std::thread::spawn(move || {
+            let dir = tempfile::tempdir().unwrap();
+            let long = dir.path().join("Long - Ann.txt");
+            std::fs::File::create(&long)
+                .unwrap()
+                .set_len(TERABYTE)
+                .unwrap();
+            let books: Box<[BookFile]> = Box::new([BookFile(long.to_str().unwrap().into())]);
+            let options = SendOptions {
+                port: 0,
+                connect_timeout: Milliseconds(10_000),
+                admission: Admission::Open,
+                sources: SourcePolicy::default(),
+                discovery: Discovery::Off,
+            };
+            let core = Core::new();
+            let mut reading = core.request(StartSend {
+                books: books.clone(),
+                options: options.clone(),
+            });
+            assert!(async_io::block_on(future::poll_once(&mut reading)).is_none());
+            let (unused, _) = mpsc::channel();
+            let sink = Recording {
+                lines: RefCell::default(),
+                port: unused,
+            };
+            let returned = run_with(
+                &core,
+                books,
+                options,
+                &StopsAtOnce,
+                &mut Console::new(
+                    Settings {
+                        format: Format::Json,
+                        verbosity: Verbosity::Milestones,
+                        timestamps: false,
+                    },
+                    &sink,
+                ),
+                after(Timer::FirewallHint),
+            );
+            sent.send((returned.ok(), sink.lines.into_inner())).unwrap();
+        });
+        assert_eq!(
+            ended.recv_timeout(Duration::from_secs(20)),
+            Ok((
+                Some(Exit::Stopped),
+                vec!["{\"summary\":{\"exit\":4,\"stopped\":{\"books\":1}}}".to_owned()]
+            ))
+        );
+        running.join().unwrap();
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Stage {
         Setup,
@@ -543,11 +641,15 @@ mod tests {
         failing: &'static [Stage],
         asked: Vec<Stage>,
         redraws: usize,
+        listens: Sender<()>,
     }
 
     impl Faulty {
         fn at(&mut self, stage: Stage) -> Result<(), Stage> {
             self.asked.push(stage);
+            if stage == Stage::Listen {
+                self.listens.try_send(()).unwrap();
+            }
             if self.failing.contains(&stage) {
                 Err(stage)
             } else {
@@ -593,7 +695,7 @@ mod tests {
     }
 
     fn to_nobody(
-        person: &impl Asker,
+        presses: &'static [Press],
         failing: &'static [Stage],
     ) -> (Result<Exit, Failed<Stage>>, Faulty, Vec<EventKind>) {
         let dir = tempfile::tempdir().unwrap();
@@ -601,10 +703,12 @@ mod tests {
         std::fs::write(&book, b"A small book.\n").unwrap();
         let core = Core::new();
         let observer = core.observe();
+        let (listens, once_it_listens) = async_channel::bounded(1);
         let mut frontend = Faulty {
             failing,
             asked: Vec::new(),
             redraws: 0,
+            listens,
         };
         let returned = run_with(
             &core,
@@ -616,7 +720,10 @@ mod tests {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
             },
-            person,
+            &Pressing {
+                presses,
+                listens: once_it_listens,
+            },
             &mut frontend,
             after(Timer::FirewallHint),
         );
@@ -630,7 +737,7 @@ mod tests {
     fn failed(
         failing: &'static [Stage],
     ) -> (Result<Exit, Failed<Stage>>, Vec<Stage>, Vec<EventKind>) {
-        let (returned, frontend, events) = to_nobody(&Scripted(Answer::No), failing);
+        let (returned, frontend, events) = to_nobody(&[], failing);
         (returned, frontend.asked, events)
     }
 
@@ -684,18 +791,18 @@ mod tests {
     #[case::to_present_the_end(&[Stage::End])]
     #[case::to_do_either(&[Stage::End, Stage::Teardown])]
     fn failing_after_the_end_keeps_how_the_send_ended(#[case] failing: &'static [Stage]) {
-        let (returned, frontend, _) = to_nobody(&Pressing(&[Press::Action(Action::Stop)]), failing);
+        let (returned, frontend, _) = to_nobody(&[Press::Action(Action::Stop)], failing);
         assert_eq!(returned, Ok(Exit::Stopped));
         assert!(frontend.asked.ends_with(&[Stage::End, Stage::Teardown]));
     }
 
     #[test]
     fn a_redraw_presents_the_session_with_nothing_new() {
-        let redraws = |presses| to_nobody(&Pressing(presses), &[]).1.redraws;
-        assert_eq!(redraws(&[Press::Action(Action::Stop)]), 0);
+        let redraws = |presses| to_nobody(presses, &[]).1.redraws;
+        let unasked = redraws(&[Press::Action(Action::Stop)]);
         assert_eq!(
             redraws(&[Press::Redraw, Press::Redraw, Press::Action(Action::Stop)]),
-            2
+            unasked.saturating_add(2)
         );
     }
 }

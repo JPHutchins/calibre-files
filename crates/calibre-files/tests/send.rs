@@ -177,7 +177,7 @@ fn a_held_port_is_the_sessions_first_and_last_events_and_one_summary_with_exit_6
             [
                 mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionCreated { books: 1 }, .. }), summary: None, .. },
                 mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionEnded { report }, .. }), summary: None, .. },
-                mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None }), .. },
+                mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None, stopped: None }), .. },
             ] if matches!(report.reason, mirror::Reason::NotStarted(_))
         ),
         "{child:?}"

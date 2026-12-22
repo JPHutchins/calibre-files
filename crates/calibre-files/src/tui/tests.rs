@@ -324,7 +324,8 @@ fn a_cancelled_session_says_so_after_the_screen() {
             },
         },
     };
-    let (model, _) = Model::new(Box::new([])).step(Input::Action(Action::Stop));
+    let (model, _) = Model::new(Box::new([])).step(Input::Checked);
+    let (model, _) = model.step(Input::Action(Action::Stop));
     let (_, outputs) = model.step(Input::Event(ended));
     let (_, printed) = shown(&outputs, false);
     assert_eq!(printed, ["Cancelled.", "Delivered 0 of 0 book(s)."]);

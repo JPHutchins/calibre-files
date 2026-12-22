@@ -160,4 +160,5 @@ pub struct Summary {
     pub report: Option<Report>,
     pub error: Option<IgnoredAny>,
     pub invalid: Option<IgnoredAny>,
+    pub stopped: Option<IgnoredAny>,
 }
