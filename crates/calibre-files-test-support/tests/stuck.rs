@@ -295,3 +295,57 @@ fn a_session_dropped_while_the_file_it_sends_is_stuck_holds_up_nothing_after_it(
         assert_eq!(left(&traces), 1);
     });
 }
+
+#[rstest::rstest]
+#[case::reading_it(stops_partway, a_chunk_is_written)]
+fn a_second_stop_ends_a_send_whose_file_is_stuck_and_the_next_one_still_delivers(
+    #[case] replaced: fn(&Path) -> io::Result<Fifo>,
+    #[case] waits: fn(&Trace) -> bool,
+) {
+    use calibre_files_core::{BookOutcome, Cancel, Fate, SessionId, Stopped};
+
+    in_time(move || {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Stuck - Cid.txt");
+        let (core, traces) = tracing();
+        let observer = core.observe();
+        let stop = || {
+            core.request(Cancel {
+                session: SessionId(1),
+            })
+        };
+        let (report, (_stuck, (first_waits, answers))) = async_io::block_on(future::zip(
+            core.request(StartSend {
+                books: write_books(
+                    folder.path(),
+                    &[
+                        ("Stuck - Cid.txt", TEXT_BOOK),
+                        ("Last - Bea.txt", TEXT_BOOK),
+                    ],
+                ),
+                options: options(Admission::Open),
+            }),
+            sent_to_a_reader(&observer, &path, replaced, async {
+                until_traced(&traces, waits).await;
+                let mut first = stop();
+                once_stuck().await;
+                let first_waits = future::poll_once(&mut first).await.is_none();
+                (first_waits, future::zip(first, stop()).await)
+            }),
+        ));
+        assert!(first_waits, "the first stop waits for the book");
+        assert_eq!(answers, (Ok(Stopped::Aborted), Ok(Stopped::Aborted)));
+        let report = report.unwrap();
+        assert_eq!(report.reason, ReportReason::Aborted);
+        assert_eq!(
+            report
+                .books
+                .iter()
+                .map(|book| book.outcome.clone())
+                .collect::<Vec<_>>(),
+            [Fate::PossiblyPartial, Fate::NotSent].map(BookOutcome::Sent)
+        );
+        delivers(&core, folder.path());
+        assert_eq!(left(&traces), 1);
+    });
+}
