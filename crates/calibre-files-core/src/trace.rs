@@ -45,6 +45,7 @@ pub enum CoreTrace {
     AcceptBackedOff { kind: IoKind, counted: u8 },
     ListenerFailed { kind: IoKind, counted: u8 },
     HelperFailed { kind: IoKind },
+    HelperLeft,
     DiscoveredUnreported { from: Ipv4Addr },
     MetadataCut { field: MetadataField, chars: usize },
     AuthorsDropped { kept: usize, given: usize },
@@ -119,7 +120,8 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::AbortReceived
             | CoreTrace::AttemptsExhausted { .. }
             | CoreTrace::ListenerFailed { .. }
-            | CoreTrace::HelperFailed { .. } => Verbosity::Info,
+            | CoreTrace::HelperFailed { .. }
+            | CoreTrace::HelperLeft => Verbosity::Info,
         },
     }
 }

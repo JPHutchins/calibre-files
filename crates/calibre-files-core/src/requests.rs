@@ -23,6 +23,7 @@ use crate::api::{
     StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 use crate::control::Control;
+use crate::helper::Helper;
 use crate::hooks::Hooks;
 use crate::{Core, run};
 
@@ -185,6 +186,21 @@ impl Request for ExtendTimeout {
     }
 }
 
+/// Dropped before the check finished, it leaves the helper, which may be stuck on one of the files.
+struct Checking<'core, H: Hooks> {
+    core: &'core Core<H>,
+    helper: Rc<Helper>,
+    finished: Cell<bool>,
+}
+
+impl<H: Hooks> Drop for Checking<'_, H> {
+    fn drop(&mut self) {
+        if !self.finished.get() {
+            self.core.leave(&self.helper);
+        }
+    }
+}
+
 impl sealed::Sealed for ValidateInputs {}
 impl Request for ValidateInputs {
     type Response = Validated;
@@ -200,19 +216,29 @@ impl Request for ValidateInputs {
                 });
             });
             let problems: Box<[InputProblem]> = match helper {
-                Ok(helper) => stream::iter(self.books)
-                    .then(|book| async {
-                        let path = PathBuf::from(&*book.0);
-                        helper
-                            .run(move || problem(&path))
-                            .await
-                            .unwrap_or(Some(ProblemKind::Unreadable(IoKind::BrokenPipe)))
-                            .map(|kind| InputProblem { book, kind })
-                    })
-                    .filter_map(identity)
-                    .collect::<Vec<_>>()
-                    .await
-                    .into_boxed_slice(),
+                Ok(helper) => {
+                    let checking = Checking {
+                        core,
+                        helper,
+                        finished: Cell::new(false),
+                    };
+                    let problems = stream::iter(self.books)
+                        .then(|book| async {
+                            let path = PathBuf::from(&*book.0);
+                            checking
+                                .helper
+                                .run(move || problem(&path))
+                                .await
+                                .unwrap_or(Some(ProblemKind::Unreadable(IoKind::BrokenPipe)))
+                                .map(|kind| InputProblem { book, kind })
+                        })
+                        .filter_map(identity)
+                        .collect::<Vec<_>>()
+                        .await
+                        .into_boxed_slice();
+                    checking.finished.set(true);
+                    problems
+                }
                 Err(error) => self
                     .books
                     .into_iter()

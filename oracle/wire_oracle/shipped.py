@@ -44,6 +44,10 @@ class Answering(Model, frozen=True):
 	answering: AnsweringArgs = field(name="Answering")
 
 
+class SessionCreatedArgs(Model, frozen=True):
+	books: int
+
+
 class ListeningArgs(Model, frozen=True):
 	port: int
 	addresses: tuple[Address, ...]
@@ -154,6 +158,7 @@ class SessionEndedArgs(Model, frozen=True):
 class Kind(Model, frozen=True):
 	"""The core's externally tagged `EventKind`: exactly one field set."""
 
+	created: SessionCreatedArgs | UnsetType = field(name="SessionCreated", default=UNSET)
 	listening: ListeningArgs | UnsetType = field(name="Listening", default=UNSET)
 	confirmation_requested: ConfirmationArgs | UnsetType = field(name="ConfirmationRequested", default=UNSET)
 	progress: ProgressArgs | UnsetType = field(name="Progress", default=UNSET)
@@ -175,6 +180,7 @@ class Summary(Model, frozen=True):
 	report: Report | UnsetType = UNSET
 	error: msgspec.Raw | UnsetType = UNSET
 	invalid: msgspec.Raw | UnsetType = UNSET
+	stopped: msgspec.Raw | UnsetType = UNSET
 
 
 class Line(Model, frozen=True):
@@ -205,16 +211,20 @@ def environment(workdir: Path) -> frozendict[str, str]:
 	)
 
 
-async def first_line(stdout: asyncio.StreamReader) -> Line:
+async def next_line(stdout: asyncio.StreamReader) -> Line:
 	read = await stdout.readline()
 	if not read:
 		raise RuntimeError("calibre-files ended before it listened")
 	return msgspec.json.decode(read, type=Line)
 
 
+def is_created(line: Line) -> bool:
+	return not isinstance(line.event, UnsetType) and not isinstance(line.event.kind.created, UnsetType)
+
+
 def listening_of(line: Line) -> Listening:
 	if isinstance(line.event, UnsetType) or isinstance(line.event.kind.listening, UnsetType):
-		raise RuntimeError(f"the first line isn't Listening: {line}")
+		raise RuntimeError(f"the second line isn't Listening: {line}")
 	shown = line.event.kind.listening
 	return Listening(
 		port=shown.port,
@@ -290,8 +300,9 @@ async def shipped(variant: Variant, workdir: Path) -> tuple[Check, ...]:
 	)
 	assert process.stdout is not None
 	try:
-		first = await asyncio.wait_for(first_line(process.stdout), EXIT_TIMEOUT_S)
-		listening = listening_of(first)
+		created = await asyncio.wait_for(next_line(process.stdout), EXIT_TIMEOUT_S)
+		listens = await asyncio.wait_for(next_line(process.stdout), EXIT_TIMEOUT_S)
+		listening = listening_of(listens)
 		koreader = await run_koreader(
 			KoreaderConfig(variant, listening.port, discover=True), workdir / "koreader"
 		)
@@ -301,13 +312,14 @@ async def shipped(variant: Variant, workdir: Path) -> tuple[Check, ...]:
 			with suppress(ProcessLookupError):
 				process.kill()
 			await process.wait()
-	lines = (first, *(msgspec.json.decode(line, type=Line) for line in rest.splitlines()))
+	lines = (created, listens, *(msgspec.json.decode(line, type=Line) for line in rest.splitlines()))
 	summary = lines[-1].summary
 	if isinstance(summary, UnsetType) or isinstance(summary.report, UnsetType):
 		raise RuntimeError(f"no report in the summary: {lines[-1]}")
 	verdict = verdict_of(summary.report)
 	return (
 		*verdict_checks(RUN, verdict),
+		Check(name="session_created_first", expected=True, observed=is_created(created)),
 		*discovery_checks(RUN, listening),
 		*book_checks(RUN, verdict, koreader),
 		inbox_only(koreader),

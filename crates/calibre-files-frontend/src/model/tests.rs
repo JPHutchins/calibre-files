@@ -91,7 +91,7 @@ fn ended(report: &SessionReport) -> Input {
 
 fn run(inputs: impl IntoIterator<Item = Input>) -> (Model, Vec<Output>) {
     inputs.into_iter().fold(
-        (Model::new(books()), Vec::new()),
+        Model::new(books()).step(Input::Checked),
         |(model, outputs), input| {
             let (model, more) = model.step(input);
             (model, outputs.into_iter().chain(more).collect())
@@ -205,6 +205,40 @@ fn a_stop_before_the_session_is_known_is_asked_for_once_it_is() {
             cancel(CoreRequest::Abort),
             Output::Start(Timer::FirewallHint),
             cancel(CoreRequest::Abort),
+        ]
+    );
+}
+
+#[test]
+fn a_stop_while_the_files_are_checked_ends_the_run_with_nothing_sent() {
+    let (model, outputs) = Model::new(books()).step(Input::Action(Action::Stop));
+    assert_eq!(
+        outputs,
+        [
+            Output::Notice(Notice::Ended(EndReason::Cancelled)),
+            Output::Notice(Notice::Tally {
+                delivered: 0,
+                of: 2
+            }),
+            Output::Ended(Ending::Stopped { books: 2 }),
+        ]
+    );
+    assert!(model.view().books.iter().all(|book| book.state
+        == BookState::Finished {
+            outcome: BookOutcome::Sent(Fate::NotSent),
+            length: None,
+        }));
+    assert_eq!(model.step(Input::Checked).1, []);
+}
+
+#[test]
+fn a_stop_cancels_a_session_heard_of_before_the_files_were_said_to_be_checked() {
+    let (model, _) = Model::new(books()).step(event(connected()));
+    assert_eq!(
+        model.step(Input::Action(Action::Stop)).1,
+        [
+            Output::Notice(Notice::Stopping),
+            cancel(CoreRequest::Cancel)
         ]
     );
 }
@@ -526,6 +560,53 @@ fn the_reader_is_heard_then_connected_and_stays_connected() {
             identity: identity()
         }
     );
+}
+
+#[test]
+fn the_books_are_being_read_until_it_listens_or_the_run_ends() {
+    use calibre_files_core::InvalidInputs;
+
+    let reading = |inputs: Vec<Input>| {
+        inputs
+            .into_iter()
+            .fold(Model::new(books()), |model, input| model.step(input).0)
+            .view()
+            .reading()
+    };
+    let created = || event(EventKind::SessionCreated { books: 2 });
+    let not_sent = || BookOutcome::Sent(Fate::NotSent);
+    let failure = StartFailure::PortInUse { port: 9090 };
+    let ended = |reason| ended(&report(reason, [not_sent(), not_sent()]));
+    let refused = |error| Input::Unstarted(Unstarted::Refused(error));
+    assert!(reading(vec![]));
+    assert!(reading(vec![Input::Checked]));
+    assert!(reading(vec![Input::Checked, created()]));
+    for inputs in [
+        vec![
+            Input::Checked,
+            created(),
+            event(listening(DiscoveryStatus::Off)),
+        ],
+        vec![Input::Action(Action::Stop)],
+        vec![Input::Unstarted(Unstarted::Invalid(InvalidInputs {
+            problems: Box::new([]),
+        }))],
+        vec![Input::Checked, refused(StartSendError::SessionBusy)],
+        vec![Input::Checked, created(), ended(ReportReason::Cancelled)],
+        vec![
+            Input::Checked,
+            created(),
+            ended(ReportReason::NothingToSend),
+        ],
+        vec![
+            Input::Checked,
+            created(),
+            ended(ReportReason::NotStarted(failure.clone())),
+            refused(StartSendError::NotStarted(failure)),
+        ],
+    ] {
+        assert!(!reading(inputs.clone()), "{inputs:?}");
+    }
 }
 
 #[test]

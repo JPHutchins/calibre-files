@@ -113,7 +113,11 @@ fn run(settings: Settings, inputs: impl IntoIterator<Item = Input>) -> Vec<Line>
         .into_iter()
         .zip(0_u64..)
         .fold(
-            (Model::new(books), Renderer::new(settings), Vec::new()),
+            (
+                Model::new(books).step(Input::Checked).0,
+                Renderer::new(settings),
+                Vec::new(),
+            ),
             |(model, renderer, lines), (input, second)| {
                 let at = Moment {
                     instant: start

@@ -14,6 +14,8 @@ use crate::notice::Notice;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Input {
+    /// Every book passed `ValidateInputs`; until then no session starts.
+    Checked,
     Event(Event),
     Action(Action),
     Due(Timer),
@@ -85,6 +87,10 @@ pub enum Ending {
     Report(SessionReport),
     Refused(StartSendError),
     Invalid(InvalidInputs),
+    /// Before there was a session.
+    Stopped {
+        books: usize,
+    },
 }
 
 /// ```

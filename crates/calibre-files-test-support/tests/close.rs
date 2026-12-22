@@ -37,7 +37,7 @@ fn a_session_that_cannot_bind_ends_like_any_other_before_its_error_returns() {
         StartSendError,
     };
     use calibre_files_protocol::Fate;
-    use common::{TEXT_BOOK, write_books};
+    use common::{TEXT_BOOK, events, write_books};
 
     let held = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     let port = held.local_addr().unwrap().port();
@@ -62,23 +62,28 @@ fn a_session_that_cannot_bind_ends_like_any_other_before_its_error_returns() {
         session: SESSION,
         accept: true,
     });
-    let ((outcome, ended_first), (extended, confirmed)) = async_io::block_on(future::zip(
+    let ((outcome, seen), (extended, confirmed)) = async_io::block_on(future::zip(
         async {
             let outcome = started.await;
             (
                 outcome,
-                future::poll_once(observer.next())
+                future::poll_once(events(&observer))
                     .await
-                    .flatten()
-                    .map(|event| event.kind),
+                    .unwrap_or_default(),
             )
         },
         future::zip(extended, confirmed),
     ));
     let failure = StartFailure::PortInUse { port };
     assert_eq!(outcome, Err(StartSendError::NotStarted(failure.clone())));
-    let Some(EventKind::SessionEnded { report }) = ended_first else {
-        panic!("expected SessionEnded before the error returned, got {ended_first:?}");
+    let [
+        EventKind::SessionCreated { books: 1 },
+        EventKind::SessionEnded { report },
+    ] = seen.as_slice()
+    else {
+        panic!(
+            "expected the session's first and last events before the error returned, got {seen:?}"
+        );
     };
     assert_eq!(report.reason, ReportReason::NotStarted(failure));
     assert_eq!(

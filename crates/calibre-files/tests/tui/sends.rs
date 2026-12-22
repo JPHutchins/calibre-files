@@ -204,6 +204,28 @@ fn a_key_stops_the_wait(#[case] key: &str) {
     exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }
 
+/// The words are waited for one at a time, since the space between them isn't drawn.
+#[rstest]
+#[case::ctrl_c(CTRL_C)]
+#[case::q("q")]
+fn a_key_stops_the_reading(#[case] key: &str) {
+    let folder = tempfile::tempdir().unwrap();
+    common::write_endless(&folder.path().join("Long - Ann.txt"));
+    let mut command = common::command(folder.path(), None);
+    command
+        .args(["--ui", "tui", "--no-discovery", "--port"])
+        .args([&unused_port().to_string(), "Long - Ann.txt"]);
+    let terminal = Terminal::run(command);
+    for word in ["Reading", "the", "books…"] {
+        terminal.wait_for(word);
+    }
+    thread::sleep(Duration::from_millis(200));
+    terminal.press(key);
+    let ended = terminal.end();
+    exited(&ended, 4, "Delivered 0 of 1 book(s).");
+    assert!(!ended.written.contains("Listening"), "{ended:?}");
+}
+
 #[test]
 fn a_real_interrupt_stops_the_wait() {
     use rustix::process::{Pid, Signal, kill_process};
@@ -249,7 +271,7 @@ fn a_resized_window_is_drawn_again() {
         folder: _folder,
         ..
     } = send(100, &[], &[]);
-    terminal.wait_for("Notices");
+    terminal.wait_for("Listening");
     let titles = || terminal.written().matches("Notices").count();
     assert_eq!(titles(), 1);
     terminal.resize(12, 50);

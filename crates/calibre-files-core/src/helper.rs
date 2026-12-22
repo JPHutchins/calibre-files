@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core's one thread for blocking file I/O.
+//! A thread for blocking file I/O, shared by whatever in the core needs one.
 
+use core::cell::Cell;
 use std::io;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -14,7 +15,7 @@ type Job = Box<dyn FnOnce() + Send>;
 
 pub(crate) struct Helper {
     jobs: Option<mpsc::Sender<Job>>,
-    thread: Option<JoinHandle<()>>,
+    thread: Cell<Option<JoinHandle<()>>>,
 }
 
 impl Helper {
@@ -25,8 +26,14 @@ impl Helper {
             .spawn(move || queue.iter().for_each(|job| job()))
             .map(|thread| Self {
                 jobs: Some(jobs),
-                thread: Some(thread),
+                thread: Cell::new(Some(thread)),
             })
+    }
+
+    /// Lets the thread end by itself, once the job in hand and those queued behind it have: a read
+    /// can't be interrupted. `false` if it was left already.
+    pub(crate) fn leave(&self) -> bool {
+        self.thread.take().is_some()
     }
 
     /// `None` once the helper has stopped.
@@ -46,7 +53,8 @@ impl Helper {
     }
 }
 
-/// Closing the queue lets the thread finish its job in hand and return; the join waits for that.
+/// Closing the queue lets the thread finish its job in hand and return; the join waits for that,
+/// unless the thread was left.
 impl Drop for Helper {
     fn drop(&mut self) {
         drop(self.jobs.take());

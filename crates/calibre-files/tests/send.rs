@@ -85,6 +85,13 @@ fn json_lines_are_the_typed_events_then_one_summary() {
             .first()
             .and_then(|line| line.event.as_ref())
             .map(|event| &event.kind),
+        Some(mirror::Kind::SessionCreated { books: 1 })
+    ));
+    assert!(matches!(
+        events
+            .get(1)
+            .and_then(|line| line.event.as_ref())
+            .map(|event| &event.kind),
         Some(mirror::Kind::Listening { .. })
     ));
     assert!(matches!(
@@ -94,6 +101,60 @@ fn json_lines_are_the_typed_events_then_one_summary() {
     assert_eq!(
         summary.summary.as_ref().map(|summary| summary.exit),
         Some(0)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_interrupt_while_a_book_is_read_ends_the_send_before_it_listens() {
+    use std::io::{BufRead, BufReader};
+    use std::time::Instant;
+
+    use rustix::process::{Pid, Signal, kill_process};
+
+    let folder = tempfile::tempdir().unwrap();
+    common::write_endless(&folder.path().join("Long - Ann.txt"));
+    let mut child = common::command(folder.path(), None)
+        .args(["send", "--yes", "--no-discovery", "--format", "json"])
+        .args(["--port", &common::free_port().to_string()])
+        .arg("Long - Ann.txt")
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let stopped = Instant::now();
+    kill_process(
+        Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap(),
+        Signal::INT,
+    )
+    .unwrap();
+    let ended = core::iter::repeat_with(|| {
+        std::thread::sleep(Duration::from_millis(10));
+        child.try_wait().unwrap()
+    })
+    .take_while(|_| stopped.elapsed() < Duration::from_secs(20))
+    .find_map(core::convert::identity);
+    if ended.is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+        panic!("still reading");
+    }
+    assert_eq!(ended.and_then(|status| status.code()), Some(4));
+    let lines: Vec<mirror::Line> = core::iter::once(first)
+        .chain(lines.map(Result::unwrap))
+        .map(|line| serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line}")))
+        .collect();
+    assert!(
+        matches!(
+            lines.as_slice(),
+            [
+                mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionCreated { books: 1 }, .. }), .. },
+                mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionEnded { report }, .. }), .. },
+                mirror::Line { summary: Some(mirror::Summary { exit: 4, report: Some(_), .. }), .. },
+            ] if matches!(report.reason, mirror::Reason::Cancelled)
+        ),
+        "{lines:?}"
     );
 }
 
@@ -139,7 +200,7 @@ fn every_book_delivered_but_the_eject_unanswered_is_a_warning_and_exit_0() {
 }
 
 #[test]
-fn a_held_port_is_one_session_ended_line_and_one_summary_with_exit_6() {
+fn a_held_port_is_the_sessions_first_and_last_events_and_one_summary_with_exit_6() {
     let held = std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     let port = held.local_addr().unwrap().port().to_string();
     let folder = tempfile::tempdir().unwrap();
@@ -168,8 +229,9 @@ fn a_held_port_is_one_session_ended_line_and_one_summary_with_exit_6() {
         matches!(
             lines.as_slice(),
             [
+                mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionCreated { books: 1 }, .. }), summary: None, .. },
                 mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionEnded { report }, .. }), summary: None, .. },
-                mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None }), .. },
+                mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None, stopped: None }), .. },
             ] if matches!(report.reason, mirror::Reason::NotStarted(_))
         ),
         "{child:?}"

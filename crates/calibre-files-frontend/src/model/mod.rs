@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod end;
+mod stop;
 
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
-    BookFile, BookIndex, Cancel, ConfirmDevice, DeviceText, DiscoveryStatus, Event, EventKind,
-    SessionId, StartSendError,
+    BookFile, BookIndex, ConfirmDevice, DeviceText, DiscoveryStatus, Event, EventKind, SessionId,
+    StartSendError,
 };
 
 use crate::boundary::{Action, Answer, CoreRequest, Input, Output, Question, Timer, Unstarted};
@@ -26,6 +27,7 @@ pub struct Model {
 /// either order; the end is reported once both have arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Stage {
+    Checking,
     Running,
     UnstartedEnded,
     UnstartedRefused(StartSendError),
@@ -50,7 +52,7 @@ impl Model {
             },
             session: None,
             stops: 0,
-            stage: Stage::Running,
+            stage: Stage::Checking,
         }
     }
 
@@ -63,6 +65,13 @@ impl Model {
     pub fn step(self, input: Input) -> (Self, Vec<Output>) {
         match input {
             _ if self.stage == Stage::Over => (self, Vec::new()),
+            Input::Checked => (
+                Self {
+                    stage: Stage::Running,
+                    ..self
+                },
+                Vec::new(),
+            ),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
             Input::Action(Action::Answer(answer)) => match self.view.confirmation {
@@ -74,7 +83,7 @@ impl Model {
                 (self, hint.into_iter().collect())
             }
             Input::Unstarted(Unstarted::Refused(error @ StartSendError::NotStarted(_)))
-                if self.stage == Stage::Running =>
+                if matches!(self.stage, Stage::Checking | Stage::Running) =>
             {
                 (
                     Self {
@@ -87,18 +96,6 @@ impl Model {
             Input::Unstarted(Unstarted::Refused(error)) => self.over(end::refused(error)),
             Input::Unstarted(Unstarted::Invalid(inputs)) => self.over(end::invalid(inputs)),
         }
-    }
-
-    fn stopped(self) -> (Self, Vec<Output>) {
-        let first = (self.stops == 0).then_some(Output::Notice(Notice::Stopping));
-        let request = self.session.map(|session| stop(session, self.stops));
-        (
-            Self {
-                stops: self.stops.saturating_add(1),
-                ..self
-            },
-            first.into_iter().chain(request).collect(),
-        )
     }
 
     fn answered(self, answer: Answer) -> (Self, Vec<Output>) {
@@ -137,7 +134,7 @@ impl Model {
     fn observed(self, event: Event) -> (Self, Vec<Output>) {
         let queued: Vec<Output> = match self.session {
             None => (0..self.stops)
-                .map(|earlier| stop(event.session, earlier))
+                .map(|earlier| stop::request(event.session, earlier))
                 .collect(),
             Some(_) => Vec::new(),
         };
@@ -189,7 +186,9 @@ impl Model {
                 from: *from,
                 reason: reason.clone(),
             }],
-            EventKind::ConfirmationRequested { .. } | EventKind::SessionEnded { .. } => Vec::new(),
+            EventKind::SessionCreated { .. }
+            | EventKind::ConfirmationRequested { .. }
+            | EventKind::SessionEnded { .. } => Vec::new(),
             EventKind::BookStarted { index, length, .. } => vec![Notice::Sending {
                 book: self.numbered(*index),
                 length: *length,
@@ -277,7 +276,7 @@ impl Model {
                     .collect(),
                 ..view
             }),
-            EventKind::ConfirmationRequested { .. } => self,
+            EventKind::SessionCreated { .. } | EventKind::ConfirmationRequested { .. } => self,
         }
     }
 
@@ -298,7 +297,8 @@ impl Model {
                 )
             }
             EventKind::SessionEnded { report } => self.ended(report.clone()),
-            EventKind::DeviceDiscovered { .. }
+            EventKind::SessionCreated { .. }
+            | EventKind::DeviceDiscovered { .. }
             | EventKind::DeviceConnected { .. }
             | EventKind::AttemptEnded { .. }
             | EventKind::ConfirmationRequested { .. }
@@ -363,23 +363,30 @@ impl Model {
     }
 
     fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
+        use calibre_files_core::{BookOutcome, Fate};
+
+        let ended = self.seen(|view| View {
+            books: view
+                .books
+                .into_iter()
+                .map(|book| match book.state {
+                    BookState::Finished { .. } => book,
+                    BookState::Waiting | BookState::Sending { .. } => Book {
+                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
+                        ..book
+                    },
+                })
+                .collect(),
+            ..view
+        });
         (
             Self {
                 stage: Stage::Over,
-                ..self
+                ..ended
             },
             outputs,
         )
     }
-}
-
-fn stop(session: SessionId, earlier: u8) -> Output {
-    let cancel = Cancel { session };
-    Output::Request(if earlier == 0 {
-        CoreRequest::Cancel(cancel)
-    } else {
-        CoreRequest::Abort(cancel)
-    })
 }
 
 #[cfg(test)]

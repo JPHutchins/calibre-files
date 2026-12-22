@@ -35,8 +35,44 @@ fn asking_after_the_first_book(request: impl Fn(&Core<Chunked>) + 'static) -> Rc
 }
 
 #[test]
+fn the_session_is_announced_before_a_book_is_read() {
+    use core::cell::RefCell;
+
+    use calibre_files_core::{Event, EventKind, Observer};
+
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &BOOKS);
+    let observer: Rc<RefCell<Option<Observer<Event>>>> = Rc::default();
+    let announced = Rc::new(RefCell::new(None));
+    let (watching, heard) = (Rc::clone(&observer), Rc::clone(&announced));
+    let core = asking_after_the_first_book(move |core| {
+        heard.replace(
+            watching
+                .borrow()
+                .as_ref()
+                .and_then(|observer| future::block_on(future::poll_once(observer.next())))
+                .flatten(),
+        );
+        drop(core.request(Cancel { session: SESSION }));
+    });
+    observer.replace(Some(core.observe()));
+    let report = async_io::block_on(core.request(StartSend {
+        books,
+        options: options(Admission::Open),
+    }));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(
+        announced.take(),
+        Some(Event {
+            session: SESSION,
+            kind: EventKind::SessionCreated { books: 2 },
+        })
+    );
+}
+
+#[test]
 fn a_cancel_during_preparation_ends_the_session_before_it_listens() {
-    use calibre_files_core::EventKind;
+    use calibre_files_core::{BookOutcome, EventKind, Fate};
     use common::events;
 
     let dir = tempfile::tempdir().unwrap();
@@ -54,9 +90,14 @@ fn a_cancel_during_preparation_ends_the_session_before_it_listens() {
     ));
     let report = report.unwrap();
     assert_eq!(report.reason, ReportReason::Cancelled);
-    assert!(
-        report.books.iter().all(|book| book.lpath.is_some()),
-        "both books were prepared: {report:?}"
+    assert_eq!(
+        report
+            .books
+            .iter()
+            .map(|book| (book.lpath.is_some(), book.outcome.clone()))
+            .collect::<Vec<_>>(),
+        [true, false].map(|read| (read, BookOutcome::Sent(Fate::NotSent))),
+        "only the first was read"
     );
     assert!(
         !seen

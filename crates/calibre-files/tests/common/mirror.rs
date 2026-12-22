@@ -24,6 +24,9 @@ pub struct Event {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Kind {
+    SessionCreated {
+        books: usize,
+    },
     Listening {
         port: u16,
         addresses: Vec<Address>,
@@ -157,4 +160,5 @@ pub struct Summary {
     pub report: Option<Report>,
     pub error: Option<IgnoredAny>,
     pub invalid: Option<IgnoredAny>,
+    pub stopped: Option<IgnoredAny>,
 }

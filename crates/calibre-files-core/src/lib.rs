@@ -15,6 +15,7 @@ mod helper;
 mod hooks;
 mod observe;
 mod prepare;
+mod reading;
 mod requests;
 mod run;
 mod sources;
@@ -89,6 +90,16 @@ impl<H: Hooks> Core<H> {
     pub fn observe(&self) -> Observer<Event> {
         self.observers.subscribe()
     }
+
+    /// The next to need a helper gets one of its own.
+    pub(crate) fn leave(&self, helper: &Rc<helper::Helper>) {
+        if helper.leave() {
+            self.trace_core(trace::CoreTrace::HelperLeft);
+        }
+        if self.helper.borrow().ptr_eq(&Rc::downgrade(helper)) {
+            self.helper.replace(Weak::new());
+        }
+    }
 }
 
 impl<H> Core<H> {
@@ -96,7 +107,7 @@ impl<H> Core<H> {
         &self.hooks
     }
 
-    /// Shared by whatever needs it while it lives; the last to let it go joins it.
+    /// Shared by whatever needs it while it lives; the last to let it go joins it, unless it was left.
     pub(crate) fn helper(&self) -> std::io::Result<Rc<helper::Helper>> {
         let live = self.helper.borrow().upgrade();
         live.map_or_else(

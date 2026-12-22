@@ -16,6 +16,7 @@ pub enum Ending<'a> {
     Report(&'a SessionReport),
     Error(&'a StartSendError),
     Invalid(&'a InvalidInputs),
+    Stopped { books: usize },
 }
 
 impl<'a> From<&'a calibre_files_frontend::Ending> for Ending<'a> {
@@ -24,6 +25,7 @@ impl<'a> From<&'a calibre_files_frontend::Ending> for Ending<'a> {
             calibre_files_frontend::Ending::Report(report) => Self::Report(report),
             calibre_files_frontend::Ending::Refused(error) => Self::Error(error),
             calibre_files_frontend::Ending::Invalid(inputs) => Self::Invalid(inputs),
+            calibre_files_frontend::Ending::Stopped { books } => Self::Stopped { books: *books },
         }
     }
 }
@@ -80,7 +82,8 @@ fn line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
 #[must_use]
 pub fn weight(kind: &EventKind) -> Weight {
     match kind {
-        EventKind::Listening { .. }
+        EventKind::SessionCreated { .. }
+        | EventKind::Listening { .. }
         | EventKind::DeviceDiscovered { .. }
         | EventKind::DeviceConnected { .. }
         | EventKind::ConfirmationRequested { .. }

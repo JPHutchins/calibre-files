@@ -17,15 +17,16 @@ impl Model {
                 let outputs = refused(error.clone());
                 self.over(outputs)
             }
-            (ReportReason::NotStarted(_), Stage::Running | Stage::UnstartedEnded | Stage::Over) => {
-                (
-                    Self {
-                        stage: Stage::UnstartedEnded,
-                        ..self
-                    },
-                    Vec::new(),
-                )
-            }
+            (
+                ReportReason::NotStarted(_),
+                Stage::Checking | Stage::Running | Stage::UnstartedEnded | Stage::Over,
+            ) => (
+                Self {
+                    stage: Stage::UnstartedEnded,
+                    ..self
+                },
+                Vec::new(),
+            ),
             (
                 ReportReason::Completed
                 | ReportReason::NoDevice
@@ -37,7 +38,11 @@ impl Model {
                 | ReportReason::WriteTimedOut
                 | ReportReason::Listener(_)
                 | ReportReason::NothingToSend,
-                Stage::Running | Stage::UnstartedEnded | Stage::UnstartedRefused(_) | Stage::Over,
+                Stage::Checking
+                | Stage::Running
+                | Stage::UnstartedEnded
+                | Stage::UnstartedRefused(_)
+                | Stage::Over,
             ) => self.over(summary(report)),
         }
     }
@@ -102,6 +107,17 @@ pub(super) fn refused(error: StartSendError) -> Vec<Output> {
     vec![
         Output::Notice(Notice::NotStarted(error.clone())),
         Output::Ended(Ending::Refused(error)),
+    ]
+}
+
+pub(super) fn stopped(books: usize) -> Vec<Output> {
+    vec![
+        Output::Notice(Notice::Ended(EndReason::Cancelled)),
+        Output::Notice(Notice::Tally {
+            delivered: 0,
+            of: books,
+        }),
+        Output::Ended(Ending::Stopped { books }),
     ]
 }
 
