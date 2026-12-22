@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use core::num::NonZeroU16;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -37,6 +38,38 @@ impl Cli {
             .or_else(|| self.send.map(Command::Send))
             .ok_or_else(|| Self::command().error(ErrorKind::MissingSubcommand, "no books"))
     }
+}
+
+/// A send that names no books, which [`Cli`] refuses.
+///
+/// ```
+/// # use calibre_files::cli::without_books;
+/// let port = |arguments: &[&str]| without_books(arguments).map(|send| send.port.map(u16::from));
+/// assert_eq!(port(&["calibre-files"]), Some(None));
+/// assert_eq!(port(&["calibre-files", "send", "--port", "9191"]), Some(Some(9191)));
+/// assert_eq!(port(&["calibre-files", "a.epub"]), None);
+/// assert_eq!(port(&["calibre-files", "--port", "0"]), None);
+/// assert_eq!(port(&["calibre-files", "--help"]), None);
+/// assert_eq!(port(&["calibre-files", "password"]), None);
+/// ```
+pub fn without_books(
+    arguments: impl IntoIterator<Item: Into<OsString> + Clone>,
+) -> Option<SendArgs> {
+    use clap::{CommandFactory, FromArgMatches};
+
+    let unneeded = |command: clap::Command| command.mut_arg("files", |files| files.required(false));
+    let matches = unneeded(Cli::command())
+        .arg_required_else_help(false)
+        .mut_subcommand("send", unneeded)
+        .try_get_matches_from(arguments)
+        .ok()?;
+    match matches.subcommand() {
+        None => SendArgs::from_arg_matches(&matches),
+        Some(("send", send)) => SendArgs::from_arg_matches(send),
+        Some(_) => return None,
+    }
+    .ok()
+    .filter(|send| send.files.is_empty())
 }
 
 /// Not cleaned as names are: here an unfinished escape sequence could swallow the rest of the
@@ -80,7 +113,8 @@ pub enum Command {
     reason = "each is one of clap's on/off flags"
 )]
 pub struct SendArgs {
-    /// Book files, sent in this order; no directories or patterns.
+    /// Book files, sent in this order; no patterns. With none, or with one folder, the TUI lets you
+    /// choose them.
     #[arg(required = true, value_name = "FILE")]
     pub files: Vec<PathBuf>,
     /// Send without asking to confirm the reader.

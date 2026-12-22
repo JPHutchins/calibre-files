@@ -8,6 +8,7 @@
 mod common;
 mod lost;
 mod panics;
+mod picks;
 mod pty;
 mod sends;
 mod stays;
