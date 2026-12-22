@@ -75,8 +75,31 @@ pub fn summary(
     })
 }
 
+/// `serde_json` leaves the unsafe characters past U+001F as they are. In compact JSON they can only
+/// be inside a string, where an escape means the same.
 fn line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
-    serde_json::to_string(value)
+    use crate::text::is_unsafe;
+
+    serde_json::to_string(value).map(|json| {
+        json.chars()
+            .map(|character| {
+                if is_unsafe(character) {
+                    escaped(character)
+                } else {
+                    character.to_string()
+                }
+            })
+            .collect()
+    })
+}
+
+fn escaped(character: char) -> String {
+    character
+        .encode_utf16(&mut [0; 2])
+        .iter()
+        .map(|unit| format!("\\u{unit:04x}"))
+        .collect::<Vec<_>>()
+        .concat()
 }
 
 #[must_use]

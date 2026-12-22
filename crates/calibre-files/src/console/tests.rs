@@ -540,6 +540,41 @@ fn a_hostile_name_is_one_plain_line_and_never_hides_what_follows_it() {
 }
 
 #[test]
+fn json_escapes_every_unsafe_character_and_keeps_the_exact_name() {
+    use calibre_files_core::{InputProblem, InvalidInputs, ProblemKind};
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct SummaryLine {
+        summary: Summary,
+    }
+    #[derive(Deserialize)]
+    struct Summary {
+        invalid: InvalidInputs,
+    }
+
+    let problems = InvalidInputs {
+        problems: Box::new([InputProblem {
+            book: BookFile("/books/\\\u{1b}[31m\n\u{7f}\u{9b}\u{202e}\u{e0001}é.epub".into()),
+            kind: ProblemKind::NotFound,
+        }]),
+    };
+    let lines = run(
+        settings(Format::Json, Verbosity::Milestones),
+        [Input::Unstarted(Unstarted::Invalid(problems.clone()))],
+    );
+    let [Line::Out(line)] = lines.as_slice() else {
+        panic!("{lines:?}")
+    };
+    assert!(
+        line.contains(r"/books/\\\u001b[31m\n\u007f\u009b\u202e\udb40\udc01é.epub"),
+        "{line}"
+    );
+    let read: SummaryLine = serde_json::from_str(line).unwrap();
+    assert_eq!(read.summary.invalid, problems);
+}
+
+#[test]
 fn the_timestamp_is_rfc3339_utc() {
     let stamp = Moment::now().stamp;
     let shape: String = stamp
