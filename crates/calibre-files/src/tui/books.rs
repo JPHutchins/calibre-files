@@ -53,18 +53,25 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: P
 
 /// Keeps the book under way, or else the next one, in the middle of `rows` rows.
 fn first_shown(books: &[Book], rows: usize) -> usize {
-    books
-        .iter()
-        .position(|book| matches!(book.state, BookState::Sending { .. }))
-        .or_else(|| {
-            books
-                .iter()
-                .rposition(|book| matches!(book.state, BookState::Finished { .. }))
-                .map(|last| last.saturating_add(1))
-        })
-        .unwrap_or_default()
-        .saturating_sub(rows / 2)
-        .min(books.len().saturating_sub(rows))
+    centred(
+        books
+            .iter()
+            .position(|book| matches!(book.state, BookState::Sending { .. }))
+            .or_else(|| {
+                books
+                    .iter()
+                    .rposition(|book| matches!(book.state, BookState::Finished { .. }))
+                    .map(|last| last.saturating_add(1))
+            })
+            .unwrap_or_default(),
+        books.len(),
+        rows,
+    )
+}
+
+/// The first row to show, so that `kept` is as near the middle as the ends of the list allow.
+pub(super) fn centred(kept: usize, all: usize, rows: usize) -> usize {
+    kept.saturating_sub(rows / 2).min(all.saturating_sub(rows))
 }
 
 fn state(state: &BookState, roomy: bool, palette: Palette) -> Line<'static> {

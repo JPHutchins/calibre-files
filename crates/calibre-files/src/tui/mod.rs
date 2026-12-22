@@ -6,6 +6,7 @@ mod dialog;
 mod hangup;
 pub mod keys;
 mod notices;
+pub mod pick;
 pub mod screen;
 pub mod terminal;
 mod wrap;
@@ -15,7 +16,8 @@ use std::io;
 use std::time::Instant;
 
 use calibre_files_core::{Core, Event, EventKind};
-use calibre_files_frontend::{Frontend, Notice, Output, Timer, View};
+use calibre_files_frontend::{Frontend, Notice, Output, Place, Timer, View};
+use ratatui::Frame;
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
@@ -24,6 +26,7 @@ use crate::exit::Exit;
 use crate::send::Plan;
 use crate::send::run::{Failed, after, run_with};
 use keys::Keys;
+use pick::{Picked, pick};
 use screen::{Palette, Scene};
 use terminal::{Device, Held, Tty};
 
@@ -31,33 +34,41 @@ use terminal::{Device, Held, Tty};
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
 
-pub fn run(plan: Plan, palette: Palette, sink: &impl Sink) -> Exit {
+pub fn run(plan: Plan, start: Option<Place>, palette: Palette, sink: &impl Sink) -> Exit {
+    use crate::folders;
+
     let Plan { books, options, .. } = plan;
-    run_with(
-        &Core::new(),
-        books,
-        options,
-        &Keys,
-        &mut Tui::new(Tty::default(), palette, sink),
-        after(Timer::FirewallHint),
-    )
-    .unwrap_or_else(|failed| {
-        let (why, exit) = failure(&failed);
+    let keys = Keys::default();
+    let mut tui = Tui::new(Tty::default(), palette, sink);
+    let failed = |failed, so| {
+        let (why, exit) = failure(&failed, so);
         sink.err(&why);
         exit
-    })
+    };
+    match start.map_or(Ok(Picked::Books(books)), |start| {
+        pick(&mut tui, || keys.struck(), start, folders::read)
+    }) {
+        Ok(Picked::Books(books)) => run_with(
+            &Core::new(),
+            books,
+            options,
+            &keys,
+            &mut tui,
+            after(Timer::FirewallHint),
+        )
+        .unwrap_or_else(|error| failed(error, "the send was stopped")),
+        Ok(Picked::Nothing) => Exit::Stopped,
+        Err(error) => failed(error, "nothing was sent"),
+    }
 }
 
-fn failure(failed: &Failed<io::Error>) -> (String, Exit) {
+fn failure(failed: &Failed<io::Error>, so: &str) -> (String, Exit) {
     match failed {
         Failed::Starting(error) => (
             format!("the TUI couldn't start ({error}); --ui console needs no screen"),
             Exit::Usage,
         ),
-        Failed::Showing(error) => (
-            format!("the TUI failed ({error}), so the send was stopped"),
-            Exit::Aborted,
-        ),
+        Failed::Showing(error) => (format!("the TUI failed ({error}), so {so}"), Exit::Aborted),
     }
 }
 
@@ -68,6 +79,7 @@ pub struct Tui<'sink, D, S> {
     drawn: Option<Instant>,
     closing: Closing,
     held: Held,
+    open: bool,
     sink: &'sink S,
 }
 
@@ -81,8 +93,23 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
             drawn: None,
             closing: Closing::default(),
             held: Held::new(),
+            open: false,
             sink,
         }
+    }
+
+    /// # Errors
+    ///
+    /// When the terminal can't be written to.
+    pub fn show<T: Default>(
+        &mut self,
+        paint: impl FnOnce(&mut Frame<'_>, Palette) -> T,
+    ) -> io::Result<T> {
+        let palette = self.palette;
+        let mut painted = T::default();
+        self.device
+            .draw(|frame| painted = paint(frame, palette))
+            .map(|()| painted)
     }
 
     fn print_held(&self) {
@@ -97,9 +124,15 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
 
     const STAYS_OPEN: bool = true;
 
+    /// A screen shown before the send may have done it already.
     fn setup(&mut self) -> io::Result<()> {
-        terminal::hold_panics(&self.held);
-        terminal::open(&mut self.device).inspect_err(|_| self.print_held())
+        if !self.open {
+            self.held = Held::new();
+            terminal::hold_panics(&self.held);
+            terminal::open(&mut self.device).inspect_err(|_| self.print_held())?;
+            self.open = true;
+        }
+        Ok(())
     }
 
     fn present(&mut self, outputs: &[Output], view: &View) -> io::Result<()> {
@@ -107,11 +140,12 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
         self.closing.hear(&told);
         self.notices.extend(told);
         if due(outputs, self.drawn, Instant::now()) {
-            self.device.draw(&Scene {
+            let scene = Scene {
                 view,
                 notices: &self.notices,
                 palette: self.palette,
-            })?;
+            };
+            self.device.draw(|frame| screen::draw(frame, &scene))?;
             self.drawn = Some(Instant::now());
         }
         Ok(())
@@ -120,7 +154,8 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     /// What must outlast the screen is printed once it is closed.
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
-        for line in &self.closing.lines {
+        self.open = false;
+        for line in core::mem::take(&mut self.closing).lines {
             line.write(self.sink);
         }
         self.print_held();

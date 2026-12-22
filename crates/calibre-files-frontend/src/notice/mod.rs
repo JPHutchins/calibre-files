@@ -12,6 +12,7 @@ use calibre_files_core::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) use name::last_part;
 pub use name::{file_name, shown_path};
 pub use sentence::{percent, size, tenths};
 

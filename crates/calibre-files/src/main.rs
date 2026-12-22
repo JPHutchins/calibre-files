@@ -13,38 +13,39 @@ use calibre_files::password::OsStore;
 use calibre_files::password::command::{self, CommandError, Done, Terminal};
 use calibre_files::send::{self, Asking};
 use calibre_files::tui::{self, screen::Palette};
-use calibre_files::ui::{self, Surroundings, Terminals, Ui};
+use calibre_files::ui::{self, Surroundings, Terminals, Ui, Unusable};
 use calibre_files_frontend::shown_path;
 use clap::Parser;
 
 fn main() -> ExitCode {
-    use calibre_files::cli::shown_error;
-
     match Cli::try_parse().and_then(Cli::chosen) {
         Ok(Command::Send(args)) => send(&args),
         Ok(Command::Password { action }) => password(&action),
         Ok(Command::Config { action }) => settings(&action),
-        Err(refused) if refused.use_stderr() => {
-            drop(io::stderr().write_all(shown_error(&refused).as_bytes()));
-            Exit::Usage
-        }
+        Err(refused) if refused.use_stderr() => choose_or_refuse(&refused),
         Err(asked_for) => asked_for.exit(),
     }
     .into()
 }
 
+fn choose_or_refuse(refused: &clap::Error) -> Exit {
+    use calibre_files::cli::{shown_error, without_books};
+
+    without_books(std::env::args_os())
+        .filter(|args| choose_ui(args) == Ok(Ui::Tui))
+        .map_or_else(
+            || {
+                drop(io::stderr().write_all(shown_error(refused).as_bytes()));
+                Exit::Usage
+            },
+            |args| send(&args),
+        )
+}
+
 fn send(args: &SendArgs) -> Exit {
     use std::io::IsTerminal;
 
-    let ui = match ui::choose(
-        args.ui,
-        args.format,
-        &Surroundings {
-            terminals: Terminals::of_this_process(),
-            term: environment("TERM").as_deref(),
-            ci: environment("CI").as_deref(),
-        },
-    ) {
+    let ui = match choose_ui(args) {
         Ok(ui) => ui,
         Err(unusable) => {
             complain(&unusable.to_string());
@@ -79,13 +80,32 @@ fn send(args: &SendArgs) -> Exit {
         }
         Ok(plan) => match ui {
             Ui::Console => send::run::run(plan, &send::confirm::Stdin, &Std),
-            Ui::Tui => tui::run(
-                plan,
-                Palette::choose(std::env::var_os("NO_COLOR").as_deref()),
-                &Std,
-            ),
+            Ui::Tui => match send::start(&args.files) {
+                Err(refusal) => {
+                    complain(&refusal.to_string());
+                    Exit::Usage
+                }
+                Ok(start) => tui::run(
+                    plan,
+                    start,
+                    Palette::choose(std::env::var_os("NO_COLOR").as_deref()),
+                    &Std,
+                ),
+            },
         },
     }
+}
+
+fn choose_ui(args: &SendArgs) -> Result<Ui, Unusable> {
+    ui::choose(
+        args.ui,
+        args.format,
+        &Surroundings {
+            terminals: Terminals::of_this_process(),
+            term: environment("TERM").as_deref(),
+            ci: environment("CI").as_deref(),
+        },
+    )
 }
 
 fn environment(name: &str) -> Option<String> {

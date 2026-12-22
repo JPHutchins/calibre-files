@@ -10,6 +10,7 @@ use core::fmt;
 use std::path::PathBuf;
 
 use calibre_files_core::{Admission, BookFile, Discovery, Milliseconds, SendOptions, SourcePolicy};
+use calibre_files_frontend::Place;
 use calibre_files_protocol::Password;
 
 use crate::cli::{Format, SendArgs};
@@ -89,6 +90,21 @@ pub fn plan(
             timestamps: args.timestamps,
         },
     })
+}
+
+/// # Errors
+///
+/// When the folder's whole path isn't UTF-8.
+pub fn start(files: &[PathBuf]) -> Result<Option<Place>, Refusal> {
+    use crate::folders;
+
+    match files {
+        [] => Ok(Some(folders::start())),
+        [folder] if folder.is_dir() => folders::given(folder).map(Some).ok_or_else(|| {
+            Refusal::NotUtf8(std::path::absolute(folder).unwrap_or_else(|_| folder.clone()))
+        }),
+        _ => Ok(None),
+    }
 }
 
 /// A store that exists but fails is an error, never a silent send without the password.

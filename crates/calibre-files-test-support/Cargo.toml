@@ -14,6 +14,7 @@ publish = false
 async-executor = "1.14"
 async-io = "2.6"
 calibre-files-core = { path = "../calibre-files-core" }
+calibre-files-frontend = { path = "../calibre-files-frontend" }
 calibre-files-protocol.workspace = true
 futures-lite = "2.6"
 serde.workspace = true

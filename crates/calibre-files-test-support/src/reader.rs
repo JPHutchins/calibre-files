@@ -17,11 +17,6 @@ use crate::wire::{
     write_reply,
 };
 
-const KOREADER_EXTENSIONS: [&str; 21] = [
-    "epub", "fb2", "mobi", "azw", "xps", "doc", "docx", "djv", "djvu", "pdf", "cbz", "htm", "html",
-    "xhtml", "pdb", "prc", "rtf", "txt", "md", "chm", "zip",
-];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderScript {
     pub device_name: Box<str>,
@@ -100,6 +95,8 @@ enum Step {
 
 impl Default for ReaderScript {
     fn default() -> Self {
+        use calibre_files_frontend::KOREADER_EXTENSIONS;
+
         Self {
             device_name: "KOReader (Linux)".into(),
             version: "v2026.07.1".into(),

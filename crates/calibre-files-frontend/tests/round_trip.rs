@@ -518,3 +518,76 @@ fn the_view_reads_back() {
         },
     ]);
 }
+
+#[test]
+fn everything_about_picking_reads_back() {
+    use calibre_files_frontend::{
+        Date, Days, Entry, Listing, Modified, Month, PickAction, PickInput, PickOutput, PickStatus,
+        Picker, Picking, Place,
+    };
+
+    let novels = || Place::Folder("/books/Novels".into());
+    let date = |day| Date {
+        year: 2026,
+        month: Month::December,
+        day,
+    };
+    let book = |modified| Entry::Book {
+        file: file(),
+        bytes: 1000,
+        modified,
+    };
+    let read = |place, result| PickInput::Read { place, result };
+    let listed = read(
+        Place::Drives,
+        Ok(Listing {
+            left_out: 1,
+            entries: Box::new([
+                Entry::Folder("/books/Novels".into()),
+                book(None),
+                book(Some(Modified { at: -1, date: None })),
+                book(Some(Modified {
+                    at: 1,
+                    date: Some(date(1)),
+                })),
+            ]),
+            days: Some(Days {
+                today: date(2),
+                yesterday: date(1),
+            }),
+        }),
+    );
+    let failed = read(novels(), Err(IoKind::NotFound));
+    round_trips(&[listed.clone(), failed]);
+    round_trips(
+        &[
+            PickAction::Back(1),
+            PickAction::Forward(usize::MAX),
+            PickAction::Tick,
+            PickAction::Open,
+            PickAction::Up,
+            PickAction::Enter,
+            PickAction::Quit,
+        ]
+        .map(PickInput::Action),
+    );
+    round_trips(&[
+        PickOutput::Read(Place::Drives),
+        PickOutput::Chosen(Box::new([file()])),
+        PickOutput::Quit,
+    ]);
+    let shown = Picker::open(Place::Drives).0.step(listed).0;
+    let statuses = [
+        PickStatus::Ready,
+        PickStatus::Reading(novels()),
+        PickStatus::Unreadable {
+            place: novels(),
+            kind: IoKind::Other,
+        },
+    ];
+    round_trips(&statuses.map(|status| Picking {
+        status,
+        ticked: Box::new([file()]),
+        ..shown.view().clone()
+    }));
+}
