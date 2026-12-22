@@ -51,6 +51,15 @@ fn unused_port() -> u16 {
 
 /// `send <flags> <book>` as at a person's terminal, unless `environment` says otherwise.
 fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send {
+    send_in((24, 80), book_bytes, flags, environment)
+}
+
+fn send_in(
+    (rows, columns): (u16, u16),
+    book_bytes: usize,
+    flags: &[&str],
+    environment: &[(&str, &str)],
+) -> Send {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(
         folder.path().join("Dune - Herbert.txt"),
@@ -68,7 +77,7 @@ fn send(book_bytes: usize, flags: &[&str], environment: &[(&str, &str)]) -> Send
         .args(flags)
         .arg("Dune - Herbert.txt");
     Send {
-        terminal: Terminal::run(command),
+        terminal: Terminal::run_in(command, rows, columns),
         port,
         folder,
     }
@@ -384,4 +393,39 @@ fn the_console_runs_in_ci() {
     let ended = terminal.end();
     assert_eq!(ended.status.code(), Some(0), "{ended:?}");
     assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+/// As on a serial line, or in a pseudo-terminal that a script opened.
+#[rstest]
+#[case::neither(0, 0)]
+#[case::no_rows(0, 80)]
+#[case::no_columns(24, 0)]
+fn the_console_runs_in_a_terminal_without_a_size(#[case] rows: u16, #[case] columns: u16) {
+    let Send {
+        terminal,
+        port,
+        folder: _folder,
+    } = send_in((rows, columns), 100, &[], &[]);
+    let reader = reader(port, ReaderScript::default());
+    terminal.wait_for(ASKED);
+    terminal.press("y\n");
+    assert_eq!(reader.join().unwrap().books.len(), 1);
+    let ended = terminal.end();
+    assert_eq!(ended.status.code(), Some(0), "{ended:?}");
+    assert!(!ended.written.contains(ENTER), "{ended:?}");
+}
+
+/// Some openers set the size only once the program is running.
+#[test]
+fn the_tui_that_was_asked_for_is_drawn_once_the_terminal_has_a_size() {
+    let Send {
+        terminal,
+        folder: _folder,
+        ..
+    } = send_in((0, 0), 100, &["--ui", "tui"], &[]);
+    terminal.wait_for(ENTER);
+    terminal.resize(24, 80);
+    terminal.wait_for("Notices");
+    terminal.press("q");
+    exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }

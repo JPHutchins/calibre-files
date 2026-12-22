@@ -27,6 +27,8 @@ pub struct Surroundings<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Terminals {
     Both,
+    /// Both are, but of no known size, so nothing can be drawn until one is set.
+    Unsized,
     NotBoth,
 }
 
@@ -50,7 +52,7 @@ pub fn choose(
     match (asked, format, around.terminals) {
         (Some(Ui::Tui), Format::Json, _) => Err(Unusable::Json),
         (Some(Ui::Tui), Format::Human, Terminals::NotBoth) => Err(Unusable::NoTerminal),
-        (Some(Ui::Tui), Format::Human, Terminals::Both) => Ok(Ui::Tui),
+        (Some(Ui::Tui), Format::Human, Terminals::Both | Terminals::Unsized) => Ok(Ui::Tui),
         (None, Format::Human, Terminals::Both)
             if around.term != Some("dumb") && around.ci.is_none() =>
         {
@@ -63,7 +65,15 @@ pub fn choose(
 impl Terminals {
     #[must_use]
     pub fn of_this_process() -> Self {
-        if both() { Self::Both } else { Self::NotBoth }
+        use ratatui::crossterm::terminal::size;
+
+        if !both() {
+            Self::NotBoth
+        } else if size().is_ok_and(|(columns, rows)| columns > 0 && rows > 0) {
+            Self::Both
+        } else {
+            Self::Unsized
+        }
     }
 }
 
@@ -114,6 +124,10 @@ mod tests {
         terminals: Terminals::NotBoth,
         ..AT_A_TERMINAL
     };
+    const UNSIZED: Surroundings<'_> = Surroundings {
+        terminals: Terminals::Unsized,
+        ..AT_A_TERMINAL
+    };
     const DUMB: Surroundings<'_> = Surroundings {
         term: Some("dumb"),
         ..AT_A_TERMINAL
@@ -131,6 +145,7 @@ mod tests {
     #[case::at_a_terminal(None, Format::Human, AT_A_TERMINAL, Ok(Ui::Tui))]
     #[case::windows_sets_no_term(None, Format::Human, NO_TERM, Ok(Ui::Tui))]
     #[case::piped(None, Format::Human, PIPED, Ok(Ui::Console))]
+    #[case::without_a_size(None, Format::Human, UNSIZED, Ok(Ui::Console))]
     #[case::dumb(None, Format::Human, DUMB, Ok(Ui::Console))]
     #[case::ci(None, Format::Human, CI, Ok(Ui::Console))]
     #[case::json(None, Format::Json, AT_A_TERMINAL, Ok(Ui::Console))]
@@ -139,6 +154,7 @@ mod tests {
     #[case::tui_asked_when_dumb(Some(Ui::Tui), Format::Human, DUMB, Ok(Ui::Tui))]
     #[case::tui_asked_in_ci(Some(Ui::Tui), Format::Human, CI, Ok(Ui::Tui))]
     #[case::tui_asked_piped(Some(Ui::Tui), Format::Human, PIPED, Err(Unusable::NoTerminal))]
+    #[case::tui_asked_without_a_size(Some(Ui::Tui), Format::Human, UNSIZED, Ok(Ui::Tui))]
     #[case::tui_asked_json(Some(Ui::Tui), Format::Json, AT_A_TERMINAL, Err(Unusable::Json))]
     #[case::tui_asked_json_piped(Some(Ui::Tui), Format::Json, PIPED, Err(Unusable::Json))]
     fn the_tui_is_for_a_person_at_a_terminal(
