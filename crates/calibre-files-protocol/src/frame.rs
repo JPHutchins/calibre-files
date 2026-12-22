@@ -5,11 +5,11 @@ use core::iter;
 
 use serde::{Deserialize, Serialize};
 
-/// One control message's body, the JSON array that follows its decimal length prefix.
+/// The JSON array that follows its decimal length prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame(Box<[u8]>);
 
-/// A body length the decoder accepts: room for `[]`, and no more than 64 KiB.
+/// The least is room for `[]`.
 ///
 /// ```
 /// use calibre_files_protocol::FrameLength;
@@ -22,7 +22,7 @@ pub struct Frame(Box<[u8]>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct FrameLength(u32);
 
-/// The first way the peer's byte stream stopped being frames; decoding stops there for good.
+/// Decoding stops at the first one for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FrameError {
     /// ```
@@ -60,7 +60,6 @@ pub enum FrameError {
     TooLarge { length: u32 },
 }
 
-/// The incremental frame decoder: feed it the peer's bytes however they were split.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameDecoder(State);
 
@@ -80,7 +79,6 @@ struct Prefix {
     digits: u8,
 }
 
-/// What one [`FrameDecoder::feed`] produced: the decoder to feed next, and each frame or error in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fed {
     pub decoder: FrameDecoder,
@@ -123,7 +121,6 @@ impl Frame {
         self.0.len()
     }
 
-    /// The prefixed bytes as they go on the wire.
     #[must_use]
     pub fn wire(&self) -> Box<[u8]> {
         self.0
@@ -148,7 +145,7 @@ impl Default for State {
 const MAX_PREFIX_DIGITS: u8 = 6;
 
 impl FrameDecoder {
-    /// Decode every frame `input` completes; splitting the input differently never changes the result.
+    /// Splitting the input differently never changes the result.
     #[must_use]
     pub fn feed(self, input: &[u8]) -> Fed {
         match self.0 {
@@ -161,7 +158,7 @@ impl FrameDecoder {
         }
     }
 
-    /// Append to a body that an earlier feed started; the buffer is owned, so it grows in place.
+    /// The buffer is owned, so it grows in place.
     fn fill(length: FrameLength, mut received: Vec<u8>, input: &[u8]) -> Fed {
         let (taken, rest) = input.split_at(
             length
@@ -184,7 +181,7 @@ impl FrameDecoder {
         }
     }
 
-    /// Read prefixes and whole bodies straight from `input`; only a body it ends inside is copied.
+    /// Only a body that `input` ends inside is copied.
     fn scan(prefix: Prefix, input: &[u8], first: Option<Result<Frame, FrameError>>) -> Fed {
         let (frames, states): (Vec<_>, Vec<_>) = iter::successors(
             Some(Scanned {
@@ -246,7 +243,6 @@ impl FrameLength {
     }
 }
 
-/// What one prefix byte did: added a digit, or opened a body of this length.
 enum Read {
     Digit(Prefix),
     Open(FrameLength),
@@ -278,7 +274,6 @@ impl Prefix {
     }
 }
 
-/// Where a scan of one input is: still reading from `rest`, or finished in a decoder state.
 enum Cursor<'input> {
     Scanning { prefix: Prefix, rest: &'input [u8] },
     Done(State),

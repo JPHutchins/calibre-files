@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! An unknown field at any depth of any shipped reply is named by the lenient decode, which still
-//! yields the message, and rejected by the strict check tests use.
-
 #![allow(clippy::unwrap_used)]
 
 mod common;

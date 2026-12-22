@@ -7,9 +7,8 @@ use crate::messages::{Eject, FreeSpaceBarrier, Request};
 use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, OutgoingBook, ProtocolTrace};
 
 impl Session {
-    /// Skip every next book the reader doesn't accept, then send the first it does; after the
-    /// last book, or once a graceful cancel has let the current one finish, send the `FREE_SPACE`
-    /// barrier.
+    /// A graceful cancel lets the current book finish, then goes to the `FREE_SPACE` barrier as the
+    /// last book does.
     pub(super) fn next_book(self, now: Millis) -> Transition {
         let first = self.fates.len();
         let skips: Box<[usize]> = (first..self.plan.books.len())
@@ -86,7 +85,7 @@ impl Session {
             })
     }
 
-    /// Book bytes go out only on the reader's `OK` to their `SEND_BOOK`; an `ERROR` skips the book.
+    /// Book bytes go out only on the reader's `OK` to their `SEND_BOOK`.
     pub(super) fn send_ok(
         self,
         now: Millis,

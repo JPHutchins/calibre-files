@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The oracle's recorded fixtures, read strictly, and the strict side of decoding.
-
 #![allow(dead_code, clippy::unwrap_used)]
 
 pub mod calibre;
@@ -19,7 +17,6 @@ use serde_json::value::RawValue;
 pub const MASK: &str = "<masked>";
 pub const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../oracle/fixtures");
 
-/// What tests and CI require of every decoded message: no field this crate doesn't know.
 pub fn strict<T>(decoded: Decoded<T>) -> Result<T, IgnoredFields> {
     if decoded.ignored.is_empty() {
         Ok(decoded.message)
@@ -28,7 +25,6 @@ pub fn strict<T>(decoded: Decoded<T>) -> Result<T, IgnoredFields> {
     }
 }
 
-/// One frame carrying exactly `body`.
 pub fn frame(body: &[u8]) -> Frame {
     let wire = [body.len().to_string().as_bytes(), body].concat();
     let fed = FrameDecoder::default().feed(&wire);
@@ -36,12 +32,10 @@ pub fn frame(body: &[u8]) -> Frame {
     fed.frames.into_vec().remove(0).unwrap()
 }
 
-/// The fixture's JSON for one message, re-serialized compactly by `serde_json`.
 pub fn minified(raw: &RawValue) -> Vec<u8> {
     transcoded(raw, serde_json::ser::CompactFormatter)
 }
 
-/// The JSON as Python's `json.dumps` writes it by default, with `", "` and `": "` separators.
 pub fn python_default(raw: &RawValue) -> Vec<u8> {
     struct PythonDefault;
     impl serde_json::ser::Formatter for PythonDefault {
@@ -83,7 +77,6 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> T {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
-/// A recorded connection, as the oracle's proxy saw it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
@@ -127,7 +120,6 @@ pub enum Sender {
     Reader,
 }
 
-/// One recorded event, by its `kind`.
 pub enum Event {
     Chunk,
     Raw {
@@ -235,7 +227,6 @@ impl Session {
         self.events.iter().map(|raw| event(raw))
     }
 
-    /// Each recorded frame's payload, the length the recording gives it, and who sent it.
     pub fn frames(&self) -> impl Iterator<Item = RecordedFrame> + '_ {
         self.events.iter().filter_map(|raw| {
             let sender = match serde_json::from_str::<Head>(raw.get()).unwrap().kind {
@@ -282,7 +273,6 @@ fn event(raw: &RawValue) -> Event {
     }
 }
 
-/// A probe fixture: its checks, how the reader answered each connection, and the connections.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProbeFile {
@@ -375,7 +365,6 @@ pub struct Announcement {
     pub wireless_port: u16,
 }
 
-/// Every recorded connection in a fixture file, whichever of the three kinds it is.
 pub fn sessions(path: &Path) -> Box<[Session]> {
     match path
         .parent()

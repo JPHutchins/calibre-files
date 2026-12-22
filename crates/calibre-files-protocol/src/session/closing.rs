@@ -48,9 +48,8 @@ impl Session {
         })
     }
 
-    /// End with an eject whenever the link allows: at once if nothing is owed; before any book,
-    /// after the owed reply; mid-book, after the current book and the barrier. The first reason
-    /// to stop is the one the session ends with.
+    /// End with an eject whenever the link allows; mid-book, after the current book and the
+    /// barrier.
     pub(super) fn close(self, now: Millis, ending: Ending) -> Transition {
         let closing = Self {
             ending: match self.ending {
@@ -107,8 +106,6 @@ impl Session {
         }
     }
 
-    /// The reply owed when the close began, decoded as its request implies, then the eject; one
-    /// stale reply from the reader's previous connection is set aside first, as in the handshake.
     pub(super) fn owed_reply(
         self,
         now: Millis,

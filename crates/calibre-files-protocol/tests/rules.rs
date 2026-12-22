@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The session's rules, each against scripted reader replies.
-
 #![allow(clippy::unwrap_used)]
 
 mod common;
@@ -878,7 +876,6 @@ fn a_cancel_during_a_book_with_more_to_send_still_cancels() {
     );
 }
 
-/// After a graceful cancel: the books stop, the barrier and the eject close the link.
 fn closes_through_the_barrier(run: Run, now: u64) -> Run {
     let barrier = run.reply(now, FREE_SPACE);
     assert!(sent(barrier.last()).iter().any(is_eject));

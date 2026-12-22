@@ -12,8 +12,7 @@ use calibre_files_protocol::{FreeSpaceReply, decode_answer};
 use common::frame;
 use rstest::rstest;
 
-/// A `FREE_SPACE` answer the reply fuzz target found: an 80-digit integer between newlines, byte
-/// for byte.
+/// Found by the reply fuzz target, byte for byte.
 fn eighty_digit_free_space() -> Vec<u8> {
     [
         &b"[0,"[..],
@@ -29,7 +28,7 @@ fn eighty_digit_free_space() -> Vec<u8> {
     .concat()
 }
 
-/// Another the nightly fuzz job found: a negative 32-digit integer between tabs, byte for byte.
+/// Found by the nightly fuzz job, byte for byte.
 fn negative_thirty_two_digit_free_space() -> Vec<u8> {
     [&b"[0,\r[-"[..], &[b'3'; 31], b"1", &[b'\t'; 5], b"]\t]\r"].concat()
 }

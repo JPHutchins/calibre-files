@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
-/// What a `SEND_BOOK` says about its book, besides the lpath and size it already carries.
+/// Besides the lpath and size the `SEND_BOOK` already carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WireMetadata {
     pub uuid: BookUuid,
@@ -14,15 +14,12 @@ pub struct WireMetadata {
     pub series: Option<Series>,
 }
 
-/// The series a book belongs to, and its place in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Series {
     pub name: WireText,
     pub index: SeriesIndex,
 }
 
-/// A finite position in a series, from 0 to [`SeriesIndex::MAX`].
-///
 /// ```
 /// use calibre_files_protocol::SeriesIndex;
 ///
@@ -39,8 +36,6 @@ pub struct Series {
 #[serde(transparent)]
 pub struct SeriesIndex(f64);
 
-/// Text calibre-files sends: no control characters, at most [`WireText::MAX_CHARS`].
-///
 /// ```
 /// use calibre_files_protocol::{WireText, WireTextError};
 ///
@@ -62,8 +57,6 @@ pub enum WireTextError {
     ControlCharacter { offset: usize },
 }
 
-/// One to [`Authors::MAX`] author names.
-///
 /// ```
 /// use calibre_files_protocol::{Authors, WireText};
 ///
@@ -76,7 +69,7 @@ pub enum WireTextError {
 #[serde(transparent)]
 pub struct Authors(Box<[WireText]>);
 
-/// A book's uuid, sent in calibre's hyphenated lowercase form.
+/// In calibre's hyphenated lowercase form.
 ///
 /// ```
 /// use calibre_files_protocol::BookUuid;
@@ -87,7 +80,7 @@ pub struct Authors(Box<[WireText]>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BookUuid([u8; 16]);
 
-/// A UTC instant in calibre's `last_modified` form, years 0 to 9999.
+/// UTC, in calibre's `last_modified` form.
 ///
 /// ```
 /// use calibre_files_protocol::Timestamp;
@@ -105,7 +98,7 @@ pub struct BookUuid([u8; 16]);
 #[serde(transparent)]
 pub struct Timestamp(Box<str>);
 
-/// A book's size in bytes, no more than a Lua number holds exactly.
+/// In bytes, no more than a Lua number holds exactly.
 ///
 /// ```
 /// use calibre_files_protocol::BookLength;
@@ -121,7 +114,6 @@ pub struct Timestamp(Box<str>);
 #[serde(try_from = "u64", into = "u64")]
 pub struct BookLength(u64);
 
-/// A size [`BookLength`] can't hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BookTooLarge {
     pub bytes: u64,

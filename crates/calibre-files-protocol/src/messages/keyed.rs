@@ -8,9 +8,7 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// A JSON object whose keys are data, as immutable typed pairs in the order the peer sent them.
-///
-/// A key sent twice is a decode error.
+/// A JSON object whose keys are data, in the order the peer sent them.
 ///
 /// ```
 /// use calibre_files_protocol::KeyedSlice;
@@ -70,7 +68,6 @@ impl<'de, K: Deserialize<'de> + Ord, V: Deserialize<'de>> Visitor<'de> for Pairs
     }
 }
 
-/// A [`MapAccess`] as an iterator of its entries, stopping at the first error.
 struct Entries<'de, A, K, V>(A, PhantomData<(&'de (), K, V)>);
 
 impl<'de, A: MapAccess<'de>, K: Deserialize<'de>, V: Deserialize<'de>> Iterator

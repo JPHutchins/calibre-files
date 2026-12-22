@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! What real calibre sends, and the reader answers, that calibre-files never sends or reads:
-//! test-only types, so every recorded frame still decodes strictly.
+//! Test-only types, so every recorded frame still decodes strictly.
 
 use calibre_files_protocol::{
     DecodeError, Empty, Frame, KeyedSlice, Opcode, decode_answer, decode_unprompted, opcode_of,
@@ -12,7 +11,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::strict;
 
-/// A field calibre may leave out, send as `null`, or set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Field<T> {
     #[default]
@@ -53,7 +51,7 @@ impl<T: Serialize> Serialize for Field<T> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Unobserved {}
 
-/// Any message a server sent in a recording, real calibre's or the oracle's.
+/// Real calibre's, or the oracle's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AnyRequest {
     GetInitializationInfo(InitializationInfoArgs),
@@ -68,7 +66,6 @@ pub enum AnyRequest {
     DisplayMessage(DisplayMessageArgs),
 }
 
-/// Why a recorded server frame isn't an [`AnyRequest`].
 #[derive(Debug)]
 pub enum RequestError {
     Decode(DecodeError),
@@ -121,7 +118,6 @@ fn args<T: DeserializeOwned>(frame: &Frame, opcode: Opcode) -> Result<T, Request
         .map_err(RequestError::Unknown)
 }
 
-/// Decode a reply strictly, as the payload type its request implies.
 pub fn answer<T: DeserializeOwned>(
     frame: &Frame,
 ) -> Result<calibre_files_protocol::Answer<T>, RequestError> {
@@ -389,7 +385,7 @@ optional! {
 }
 
 optional! {
-    /// A book as the reader keeps it, and its reply to a `priKey` NOOP.
+    /// The reader's reply to a `priKey` NOOP.
     #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
     pub struct KeptMetadata {
         uuid: String,

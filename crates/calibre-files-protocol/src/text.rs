@@ -5,7 +5,7 @@ use core::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-/// A string exactly as the peer sent it; it reaches users and logs only as [`DeviceText`].
+/// Reaches users and logs only as [`DeviceText`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PeerText(Box<str>);
@@ -17,9 +17,7 @@ pub struct PeerText(Box<str>);
 /// control sequences (`ESC [` or C1 `CSI`, through the final byte), command strings (OSC, DCS,
 /// SOS, PM and APC, in `ESC` or C1 form, through `BEL` or `ST`) and other `ESC` sequences
 /// (intermediate bytes, then a final byte); a character that can't continue a sequence ends it
-/// and is shown. Then
-/// whitespace controls become spaces; every other control character and every format character
-/// (bidirectional isolates and overrides, zero-width characters) is dropped.
+/// and is shown.
 ///
 /// ```
 /// use calibre_files_protocol::{DeviceText, PeerText};
@@ -47,7 +45,7 @@ pub struct PeerText(Box<str>);
 #[serde(from = "PeerText")]
 pub struct DeviceText(Box<str>);
 
-/// Where the sanitizer is within a terminal escape sequence, with how far into its body.
+/// The counts are how far into the sequence's body it is.
 #[derive(Clone, Copy)]
 enum Escape {
     Text,
@@ -154,8 +152,7 @@ impl From<PeerText> for DeviceText {
     }
 }
 
-/// `raw` cleaned as [`DeviceText`] is, at any length: for other text from outside, such as a file
-/// name.
+/// For other text from outside, such as a file name, at any length.
 ///
 /// ```
 /// use calibre_files_protocol::{DeviceText, sanitized};

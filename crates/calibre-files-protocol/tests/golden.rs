@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Every frame in the oracle's recordings decodes strictly into a Rust type and re-encodes to the
-//! same JSON the oracle's own models produced.
-
 #![allow(clippy::unwrap_used)]
 
 mod common;
