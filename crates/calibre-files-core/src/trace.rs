@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The pure crates' traces and the executor's own, forwarded to `tracing` at one level each.
 //! The core never installs a subscriber.
 
 use core::net::Ipv4Addr;
@@ -23,7 +22,6 @@ pub enum Trace {
     Core(CoreTrace),
 }
 
-/// What the executor itself observed: sockets, timers and the books it prepared.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum CoreTrace {
     Listening { port: u16 },
@@ -53,7 +51,6 @@ pub enum CoreTrace {
     SeriesIndexOutOfBounds,
 }
 
-/// A request the session couldn't act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum RefusedRequest {
     Confirm,
@@ -74,14 +71,10 @@ pub enum MetadataField {
     Series,
 }
 
-/// The `tracing` level a trace is forwarded at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum Verbosity {
-    /// Frames and chunks.
     Trace,
-    /// State changes.
     Debug,
-    /// Milestones.
     Info,
 }
 
@@ -132,7 +125,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
 }
 
 impl<H: Hooks> Core<H> {
-    /// Every trace goes out here: to the hooks, then to `tracing`.
+    /// Every trace goes out here.
     pub(crate) fn trace(&self, trace: &Trace) {
         self.hooks().traced(trace);
         forward(trace);

@@ -13,22 +13,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::SourcePolicy;
 
-/// A book file by its path, which must be valid UTF-8 to cross the boundary.
+/// A path must be valid UTF-8 to cross the boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BookFile(pub Box<str>);
 
-/// A span of time at the boundary, in milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Milliseconds(pub u64);
 
-/// The core's name for one `StartSend`, carried by every event of that session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SessionId(pub u64);
 
-/// Check, before listening, that every book can be opened and named.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ValidateInputs {
@@ -57,7 +54,7 @@ pub enum ProblemKind {
     NoExtension,
 }
 
-/// Listen, wait for a reader, and send it `books` in order; resolves once the session has ended.
+/// Resolves once the session has ended.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartSend {
@@ -76,7 +73,7 @@ pub struct SendOptions {
     pub discovery: Discovery,
 }
 
-/// How a connecting reader is let in. A password replaces the user's confirmation.
+/// A password replaces the user's confirmation.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Admission {
@@ -85,8 +82,7 @@ pub enum Admission {
     Open,
 }
 
-/// Whether to answer the reader's discovery broadcast; without it, only a reader set to this
-/// computer's address connects.
+/// When it's off, only a reader set to this computer's address connects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Discovery {
     Answer,
@@ -104,7 +100,6 @@ pub enum StartSendError {
     NotStarted(StartFailure),
 }
 
-/// Why a session couldn't start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StartFailure {
     /// The OS couldn't supply randomness for the password challenge.
@@ -148,7 +143,6 @@ pub struct Cancel {
     pub session: SessionId,
 }
 
-/// How the session finally ended, which every pending `Cancel` resolves to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Stopped {
     Cancelled,

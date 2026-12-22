@@ -26,7 +26,6 @@ use crate::control::Control;
 use crate::hooks::Hooks;
 use crate::{Core, run};
 
-/// A request's response, once its effect is complete.
 pub type Pending<'core, R> =
     Pin<Box<dyn Future<Output = Result<<R as Request>::Response, <R as Request>::Error>> + 'core>>;
 
@@ -42,7 +41,6 @@ pub trait Request: sealed::Sealed + Sized {
     fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self>;
 }
 
-/// The running session, as requests reach it.
 pub(crate) struct Running {
     id: SessionId,
     control: Sender<Control>,
@@ -233,7 +231,6 @@ impl Request for ValidateInputs {
     }
 }
 
-/// What keeps a book from being sent at all, found without reading it.
 fn problem(path: &Path) -> Option<ProblemKind> {
     let unreadable = |error: io::Error| match error.kind() {
         io::ErrorKind::NotFound => ProblemKind::NotFound,

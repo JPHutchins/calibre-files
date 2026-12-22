@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The executor: real sockets, files and timers behind typed requests and an event stream. The
-//! host owns the executor and the terminal; the core only returns futures for it to drive.
+//! The host owns the executor and the terminal; the core only returns futures for it to drive.
 
 mod abort;
 mod addresses;
@@ -48,7 +47,6 @@ pub use trace::{
 
 use crate::observe::Observers;
 
-/// The core, on the host's executor thread: requests go in, events come out.
 pub struct Core<H = NoHooks> {
     hooks: H,
     running: RefCell<Option<requests::Running>>,
@@ -71,7 +69,6 @@ impl Default for Core<NoHooks> {
 }
 
 impl<H: Hooks> Core<H> {
-    /// A core whose book reads `hooks` sizes and hears about.
     pub fn with_hooks(hooks: H) -> Self {
         Self {
             hooks,
@@ -82,8 +79,8 @@ impl<H: Hooks> Core<H> {
         }
     }
 
-    /// Make a request. Whatever it asks of a running session is queued before this returns; the
-    /// response comes once its effect is complete.
+    /// Whatever it asks of a running session is queued before this returns; the response comes once
+    /// its effect is complete.
     pub fn request<R: Request>(&self, request: R) -> Pending<'_, R> {
         request.submit(self)
     }
@@ -99,8 +96,7 @@ impl<H> Core<H> {
         &self.hooks
     }
 
-    /// The core's one helper thread, shared by whatever needs it while it lives; the last to let
-    /// it go joins it.
+    /// Shared by whatever needs it while it lives; the last to let it go joins it.
     pub(crate) fn helper(&self) -> std::io::Result<Rc<helper::Helper>> {
         let live = self.helper.borrow().upgrade();
         live.map_or_else(

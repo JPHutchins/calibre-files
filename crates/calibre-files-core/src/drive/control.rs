@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A request that reaches the running session.
-
 use calibre_files_protocol::{Input, Millis};
 
 use crate::api::{Deadline, ExtendError};
@@ -90,7 +88,6 @@ pub(super) async fn on_control<H: Hooks>(
     }
 }
 
-/// The session after an extension, and the deadline it now has.
 async fn extended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,

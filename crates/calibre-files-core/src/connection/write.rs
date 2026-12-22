@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Writing to the reader: book chunks read on the helper, a deadline on writes that make no
-//! progress, and the link's health after a write fails.
-
 use std::io;
 use std::net::TcpStream;
 
@@ -13,13 +10,11 @@ use super::Streaming;
 use crate::helper::Helper;
 use crate::hooks::Hooks;
 
-/// Whether writes to the reader still go through; once not, the next wake reads that as the link
-/// closing.
+/// Once a write fails, the next wake reads that as the link closing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Health {
     Sound,
     Broken,
-    /// The reader took nothing for the write deadline.
     TimedOut,
 }
 
@@ -33,7 +28,7 @@ impl Health {
     }
 }
 
-/// The write deadline passed, as opposed to the OS giving up on the link itself.
+/// As opposed to the OS giving up on the link itself.
 #[derive(Debug)]
 struct DeadlinePassed;
 
@@ -45,7 +40,7 @@ impl core::fmt::Display for DeadlinePassed {
 
 impl std::error::Error for DeadlinePassed {}
 
-/// An Abort cut a write short; the session ends, so what reached the wire doesn't matter.
+/// The session ends, so what reached the wire doesn't matter.
 #[derive(Debug)]
 pub(crate) struct AbortRaised;
 
@@ -57,14 +52,12 @@ impl core::fmt::Display for AbortRaised {
 
 impl std::error::Error for AbortRaised {}
 
-/// Whether `error` carries one of the core's own markers.
 pub(crate) fn is<M: std::error::Error + 'static>(error: &io::Error) -> bool {
     error
         .get_ref()
         .is_some_and(<dyn std::error::Error + Send + Sync>::is::<M>)
 }
 
-/// Read one chunk of the book on the helper and write all of it to the reader.
 pub(crate) async fn chunk<H: Hooks>(
     streaming: &mut Streaming,
     link: &Async<TcpStream>,
@@ -110,8 +103,7 @@ pub(crate) async fn chunk<H: Hooks>(
     Ok(bytes.len())
 }
 
-/// Write all of `bytes`, or fail once `deadline` passes with no byte written: a reader that stops
-/// reading must not hold the session forever, but a slow one may take its time.
+/// A reader that stops reading must not hold the session forever, but a slow one may take its time.
 pub(crate) async fn written(
     link: &Async<TcpStream>,
     bytes: &[u8],
@@ -159,7 +151,6 @@ pub(crate) async fn written(
     .await
 }
 
-/// The link's health after a failed write, traced.
 pub(crate) fn failed_write<H: Hooks>(core: &crate::Core<H>, error: &io::Error) -> Health {
     use crate::run::io_kind;
     use crate::trace::CoreTrace;

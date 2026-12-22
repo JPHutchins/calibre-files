@@ -25,7 +25,7 @@ pub enum EventKind {
         addresses: Box<[Address]>,
         discovery: DiscoveryStatus,
     },
-    /// A reader's discovery broadcast arrived, the first time from this source.
+    /// Only the first from this source.
     DeviceDiscovered {
         from: Ipv4Addr,
         answered: bool,
@@ -61,7 +61,6 @@ pub enum EventKind {
     },
 }
 
-/// Why a connection ended before its reader identified itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttemptFailure {
     /// The reader's only frame was its own parting `NOOP`: a reconnect on its way out.

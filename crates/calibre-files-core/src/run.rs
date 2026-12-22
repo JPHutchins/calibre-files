@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! One `StartSend`, from preparing its books to the report: the listener and the discovery
-//! socket live exactly as long as this future.
+//! The listener and the discovery socket live exactly as long as this future.
 
 use core::net::Ipv4Addr;
 use std::io;
@@ -126,8 +125,6 @@ pub(crate) async fn session<H: Hooks>(
     ))
 }
 
-/// The session is over: every pending Cancel hears how it ended, every request still queued is
-/// refused, and observers get the report.
 fn closed<H: Hooks>(
     core: &Core<H>,
     control: &Receiver<Control>,
@@ -141,7 +138,6 @@ fn closed<H: Hooks>(
     core.ended(report)
 }
 
-/// Every book read, hashed and named on the helper, one after another, with their traces out.
 async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile]) -> Vec<Prepared> {
     use futures_lite::{StreamExt, stream};
 
@@ -162,8 +158,7 @@ async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile])
     prepared
 }
 
-/// A session that couldn't start ends like any other: what was asked early is refused, a
-/// pending Cancel hears why, and observers get the report, before the error goes back.
+/// A session that couldn't start ends like any other, before the error goes back.
 fn not_started<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
@@ -187,7 +182,6 @@ fn not_started<H: Hooks>(
     StartSendError::NotStarted(failure)
 }
 
-/// The connect deadline with every early extension added, each answered with the whole of it.
 fn extended(asked: Millis, extensions: Vec<Extension>) -> Millis {
     use crate::api::DeadlineKind;
 
@@ -208,7 +202,6 @@ fn extended(asked: Millis, extensions: Vec<Extension>) -> Millis {
     timeout
 }
 
-/// Extensions asked early, for a session that won't listen.
 fn refuse_extensions<H: Hooks>(core: &Core<H>, extensions: Vec<Extension>) {
     use crate::trace::RefusedRequest;
 
@@ -220,8 +213,7 @@ fn refuse_extensions<H: Hooks>(core: &Core<H>, extensions: Vec<Extension>) {
     }
 }
 
-/// What was asked while the books were being prepared: Cancels, and extensions of the connect
-/// deadline. A confirmation is refused, since no reader can be awaiting one yet.
+/// A confirmation is refused, since no reader can be awaiting one yet.
 #[derive(Default)]
 struct Early {
     cancels: Vec<Sender<Stopped>>,
@@ -267,8 +259,6 @@ fn early<H: Hooks>(core: &Core<H>, control: &Receiver<Control>) -> Early {
     })
 }
 
-/// Bind the session's TCP port and, when asked, the first free discovery port, then tell the
-/// observers where the session listens.
 fn listen<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
@@ -319,7 +309,6 @@ fn listen<H: Hooks>(
     })
 }
 
-/// The session's sockets, bound.
 struct Listening {
     listener: Async<TcpListener>,
     port: u16,
@@ -347,9 +336,8 @@ fn admission(admission: &Admission) -> Result<(Authentication, Confirmation), St
     })
 }
 
-/// The session's TCP listener on every IPv4 interface, with std's defaults: on Unix that is
-/// `SO_REUSEADDR`, so the port rebinds through `TIME_WAIT`; on Windows no option, so another
-/// user's process can't take the port over.
+/// std's defaults: on Unix that is `SO_REUSEADDR`, so the port rebinds through `TIME_WAIT`; on
+/// Windows no option, so another user's process can't take the port over.
 fn bind(port: u16) -> Result<Async<TcpListener>, StartFailure> {
     TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(Async::new)
@@ -377,8 +365,6 @@ fn stopped(reason: &ReportReason) -> Stopped {
     }
 }
 
-/// Every book in the user's order: its own outcome when it couldn't be prepared, else the
-/// session's, else not sent.
 fn report(
     id: SessionId,
     prepared: &[Prepared],
@@ -422,7 +408,6 @@ fn report(
     }
 }
 
-/// Every book not sent, for a session that ended before preparing any.
 fn unprepared(id: SessionId, books: &[BookFile], reason: ReportReason) -> SessionReport {
     SessionReport {
         session: id,
@@ -440,7 +425,6 @@ fn unprepared(id: SessionId, books: &[BookFile], reason: ReportReason) -> Sessio
     }
 }
 
-/// The report's reason for a session the protocol ended.
 pub(crate) fn reason(end: &EndReason) -> ReportReason {
     match end {
         EndReason::Completed => ReportReason::Completed,

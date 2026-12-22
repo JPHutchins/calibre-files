@@ -5,8 +5,6 @@ use core::net::Ipv4Addr;
 
 use serde::{Deserialize, Serialize};
 
-/// Where a peer's address puts it, as far as the source filter cares.
-///
 /// ```
 /// use core::net::Ipv4Addr;
 /// use calibre_files_core::{Source, classify};
@@ -35,8 +33,7 @@ pub fn classify(address: Ipv4Addr) -> Source {
     }
 }
 
-/// Which peers may be answered and accepted: by default every local source, plus any listed
-/// network. Turning `local` off only ever restricts.
+/// Turning `local` off only ever restricts.
 ///
 /// ```
 /// use core::net::Ipv4Addr;
@@ -52,8 +49,6 @@ pub struct SourcePolicy {
     pub also: Box<[Ipv4Net]>,
 }
 
-/// An IPv4 network: the addresses that share `address`'s first `prefix` bits.
-///
 /// ```
 /// use core::net::Ipv4Addr;
 /// use calibre_files_core::{Ipv4Net, Prefix};
@@ -69,8 +64,6 @@ pub struct Ipv4Net {
     pub prefix: Prefix,
 }
 
-/// A prefix length, 0 to 32.
-///
 /// ```
 /// use calibre_files_core::Prefix;
 ///
@@ -131,7 +124,6 @@ impl From<Prefix> for u8 {
     }
 }
 
-/// A prefix length past 32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefixTooLong(pub u8);
 

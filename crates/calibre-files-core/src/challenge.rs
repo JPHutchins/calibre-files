@@ -3,7 +3,7 @@
 
 use calibre_files_protocol::Challenge;
 
-/// 256 bits from the OS's random source, as 64 hex digits; never logged.
+/// Never logged.
 pub(crate) fn challenge() -> Option<Challenge> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).ok()?;
