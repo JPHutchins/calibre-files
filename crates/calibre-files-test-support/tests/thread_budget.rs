@@ -12,6 +12,7 @@ fn main() {
     linux::two_books_stay_within_the_thread_budget();
     linux::validating_during_a_session_shares_its_helper();
     linux::two_validations_share_one_helper();
+    linux::a_stop_soon_ends_the_helper_of_a_long_read();
     println!("thread budget: ok");
 }
 
@@ -180,6 +181,42 @@ mod linux {
         );
         println!("thread budget: {sample_count} samples during two validations");
         assert_within_budget(&samples.borrow(), &main);
+    }
+
+    pub fn a_stop_soon_ends_the_helper_of_a_long_read() {
+        use calibre_files_core::{Cancel, SessionId};
+
+        const TERABYTE: u64 = 1 << 40;
+
+        let main = main_thread();
+        let dir = tempfile::tempdir().unwrap();
+        let long = dir.path().join("Long - Ann.txt");
+        std::fs::File::create(&long)
+            .unwrap()
+            .set_len(TERABYTE)
+            .unwrap();
+        let core = Core::new();
+        let (report, reading) = async_io::block_on(future::zip(
+            core.request(StartSend {
+                books: Box::new([BookFile(long.to_str().unwrap().into())]),
+                options: options(Admission::Open),
+            }),
+            async {
+                async_io::Timer::after(core::time::Duration::from_millis(200)).await;
+                let reading = threads();
+                drop(core.request(Cancel {
+                    session: SessionId(1),
+                }));
+                reading
+            },
+        ));
+        assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+        assert!(
+            reading.iter().any(|task| task.name == HELPER_THREAD),
+            "{reading:?}"
+        );
+        let after = settled(&main);
+        assert!(is_settled(&after, &main), "still reading: {after:?}");
     }
 
     /// How many finished while `listening`.

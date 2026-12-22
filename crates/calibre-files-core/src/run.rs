@@ -21,7 +21,7 @@ use crate::control::Control;
 use crate::drive::{self, Ended};
 use crate::hooks::Hooks;
 use crate::prepare::Prepared;
-use crate::reading::{Early, Extension, early, extended, prepared, refuse_extensions};
+use crate::reading::{Extension, Reading, SoFar, extended, read, refuse_extensions};
 use crate::trace::CoreTrace;
 
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
@@ -48,40 +48,44 @@ pub(crate) async fn session<H: Hooks>(
         not_started(core, id, &books, prepared, &control, extensions, failure)
     };
     let (authentication, confirmation) =
-        admission(&options.admission).map_err(|failure| unstarted(None, Vec::new(), failure))?;
+        admission(&options.admission).map_err(|failure| unstarted(&[], Vec::new(), failure))?;
     let helper = core
         .helper()
-        .map_err(|error| unstarted(None, Vec::new(), helper_failed(core, &error)))?;
-    let prepared = prepared(core, &helper, &books).await;
+        .map_err(|error| unstarted(&[], Vec::new(), helper_failed(core, &error)))?;
+    let SoFar {
+        prepared,
+        extensions,
+    } = match read(core, &helper, &books, &control).await {
+        Reading::Finished(all) => all,
+        Reading::Stopped { so_far, cancel } => {
+            core.leave(&helper);
+            refuse_extensions(core, so_far.extensions);
+            let ended = Ended {
+                cancels: Box::new([cancel]),
+                ..Ended::stopped_before_listening(ReportReason::Cancelled)
+            };
+            return Ok(closed(
+                core,
+                &control,
+                report(id, &books, &so_far.prepared, &[], ended.clone()),
+                &ended,
+            ));
+        }
+    };
     let ready: Vec<(usize, OutgoingBook)> = prepared
         .iter()
         .enumerate()
         .filter_map(|(index, book)| book.book.as_ref().ok().map(|ready| (index, ready.clone())))
         .collect();
-    let Early {
-        cancels: early,
-        extensions,
-    } = early(core, &control);
-    let plan_books = match Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) {
-        Some(plan_books) if early.is_empty() => plan_books,
-        unsent => {
-            refuse_extensions(core, extensions);
-            let reason = if early.is_empty() && unsent.is_none() {
-                ReportReason::NothingToSend
-            } else {
-                ReportReason::Cancelled
-            };
-            let ended = Ended {
-                cancels: early.into_boxed_slice(),
-                ..Ended::stopped_before_listening(reason)
-            };
-            return Ok(closed(
-                core,
-                &control,
-                report(id, &prepared, &[], ended.clone()),
-                &ended,
-            ));
-        }
+    let Some(plan_books) = Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) else {
+        refuse_extensions(core, extensions);
+        let ended = Ended::stopped_before_listening(ReportReason::NothingToSend);
+        return Ok(closed(
+            core,
+            &control,
+            report(id, &books, &prepared, &[], ended.clone()),
+            &ended,
+        ));
     };
     let Listening {
         listener,
@@ -89,7 +93,7 @@ pub(crate) async fn session<H: Hooks>(
         discovery,
     } = match listen(core, id, &options) {
         Ok(listening) => listening,
-        Err(failure) => return Err(unstarted(Some(&prepared), extensions, failure)),
+        Err(failure) => return Err(unstarted(&prepared, extensions, failure)),
     };
     let connect_timeout = extended(Millis::from(options.connect_timeout), extensions);
     let plan_to_user: Box<[usize]> = ready.iter().map(|(index, _)| *index).collect();
@@ -122,7 +126,7 @@ pub(crate) async fn session<H: Hooks>(
     Ok(closed(
         core,
         &control,
-        report(id, &prepared, &ready, ended.clone()),
+        report(id, &books, &prepared, &ready, ended.clone()),
         &ended,
     ))
 }
@@ -145,7 +149,7 @@ fn not_started<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     books: &[BookFile],
-    prepared: Option<&[Prepared]>,
+    prepared: &[Prepared],
     control: &Receiver<Control>,
     extensions: Vec<Extension>,
     failure: StartFailure,
@@ -155,10 +159,7 @@ fn not_started<H: Hooks>(
     closed(
         core,
         control,
-        match prepared {
-            Some(prepared) => report(id, prepared, &[], ended.clone()),
-            None => unprepared(id, books, ended.reason.clone()),
-        },
+        report(id, books, prepared, &[], ended.clone()),
         &ended,
     );
     StartSendError::NotStarted(failure)
@@ -279,8 +280,10 @@ fn stopped(reason: &ReportReason) -> Stopped {
     }
 }
 
+/// Books past the end of `prepared` were never read, or not to their end.
 fn report(
     id: SessionId,
+    books: &[BookFile],
     prepared: &[Prepared],
     ready: &[(usize, OutgoingBook)],
     ended: Ended,
@@ -292,15 +295,24 @@ fn report(
     SessionReport {
         session: id,
         reason: ended.reason,
-        books: prepared
+        books: books
             .iter()
+            .zip(
+                prepared
+                    .iter()
+                    .map(|book| Some(&book.book))
+                    .chain(core::iter::repeat(None)),
+            )
             .enumerate()
-            .map(|(index, book)| BookReport {
-                book: book.file.clone(),
-                lpath: book.book.as_ref().ok().map(|ready| ready.lpath.clone()),
-                outcome: match &book.book {
-                    Err(outcome) => outcome.clone(),
-                    Ok(_) => BookOutcome::Sent(
+            .map(|(index, (file, read))| BookReport {
+                book: file.clone(),
+                lpath: read
+                    .and_then(|book| book.as_ref().ok())
+                    .map(|ready| ready.lpath.clone()),
+                outcome: match read {
+                    None => BookOutcome::Sent(Fate::NotSent),
+                    Some(Err(outcome)) => outcome.clone(),
+                    Some(Ok(_)) => BookOutcome::Sent(
                         ready
                             .iter()
                             .position(|(user, _)| *user == index)
@@ -319,23 +331,6 @@ fn report(
             .device
             .map(|(from, identity)| ConnectedDevice { from, identity }),
         attempts: ended.attempts,
-    }
-}
-
-fn unprepared(id: SessionId, books: &[BookFile], reason: ReportReason) -> SessionReport {
-    SessionReport {
-        session: id,
-        reason,
-        books: books
-            .iter()
-            .map(|book| BookReport {
-                book: book.clone(),
-                lpath: None,
-                outcome: BookOutcome::Sent(Fate::NotSent),
-            })
-            .collect(),
-        device: None,
-        attempts: 0,
     }
 }
 

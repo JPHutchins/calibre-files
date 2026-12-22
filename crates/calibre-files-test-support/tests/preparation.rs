@@ -72,7 +72,7 @@ fn the_session_is_announced_before_a_book_is_read() {
 
 #[test]
 fn a_cancel_during_preparation_ends_the_session_before_it_listens() {
-    use calibre_files_core::EventKind;
+    use calibre_files_core::{BookOutcome, EventKind, Fate};
     use common::events;
 
     let dir = tempfile::tempdir().unwrap();
@@ -90,9 +90,14 @@ fn a_cancel_during_preparation_ends_the_session_before_it_listens() {
     ));
     let report = report.unwrap();
     assert_eq!(report.reason, ReportReason::Cancelled);
-    assert!(
-        report.books.iter().all(|book| book.lpath.is_some()),
-        "both books were prepared: {report:?}"
+    assert_eq!(
+        report
+            .books
+            .iter()
+            .map(|book| (book.lpath.is_some(), book.outcome.clone()))
+            .collect::<Vec<_>>(),
+        [true, false].map(|read| (read, BookOutcome::Sent(Fate::NotSent))),
+        "only the first was read"
     );
     assert!(
         !seen

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::fs::{File, Metadata};
-use std::io::BufReader;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use calibre_files_book::{ExtractError, extract};
@@ -23,11 +25,22 @@ pub(crate) struct Prepared {
     pub(crate) traces: Box<[Trace]>,
 }
 
+/// Whoever wants the books read. Dropping it ends the read of a book before its next chunk.
+#[derive(Default)]
+pub(crate) struct Reader(Arc<AtomicBool>);
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// On the helper, so the executor never blocks.
-pub(crate) async fn prepare(helper: &Helper, file: BookFile) -> Prepared {
+pub(crate) async fn prepare(helper: &Helper, file: BookFile, reader: &Reader) -> Prepared {
     let fallback = file.clone();
+    let unwanted = Arc::clone(&reader.0);
     helper
-        .run(move || prepare_now(file))
+        .run(move || prepare_now(file, unwanted))
         .await
         .unwrap_or_else(|| Prepared {
             file: fallback,
@@ -36,8 +49,8 @@ pub(crate) async fn prepare(helper: &Helper, file: BookFile) -> Prepared {
         })
 }
 
-fn prepare_now(file: BookFile) -> Prepared {
-    let (book, traces) = match read(Path::new(&*file.0)) {
+fn prepare_now(file: BookFile, unwanted: Arc<AtomicBool>) -> Prepared {
+    let (book, traces) = match read(Path::new(&*file.0), unwanted) {
         Ok((book, traces)) => (Ok(book), traces),
         Err(outcome) => (Err(outcome), Vec::new()),
     };
@@ -48,17 +61,24 @@ fn prepare_now(file: BookFile) -> Prepared {
     }
 }
 
-fn read(path: &Path) -> Result<(OutgoingBook, Vec<Trace>), BookOutcome> {
+fn read(path: &Path, unwanted: Arc<AtomicBool>) -> Result<(OutgoingBook, Vec<Trace>), BookOutcome> {
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
     let extension = Extension::from_file_name(file_name).ok_or(BookOutcome::NoExtension)?;
-    let unreadable = |error: std::io::Error| BookOutcome::Unreadable(IoKind::from(error.kind()));
+    let unreadable = |error: io::Error| BookOutcome::Unreadable(IoKind::from(error.kind()));
     let opened = File::open(path).map_err(unreadable)?;
     let metadata = opened.metadata().map_err(unreadable)?;
     let length = BookLength::new(metadata.len()).ok_or(BookOutcome::TooLarge)?;
-    let extracted = extract(BufReader::new(opened), file_name).map_err(|error| match error {
+    let extracted = extract(
+        BufReader::new(WhileWanted {
+            inner: opened,
+            unwanted,
+        }),
+        file_name,
+    )
+    .map_err(|error| match error {
         ExtractError::Unreadable(kind) => BookOutcome::Unreadable(kind.into()),
     })?;
     let named = name(&extracted.metadata, &extension).map_err(|_| BookOutcome::Unnameable)?;
@@ -86,6 +106,28 @@ fn read(path: &Path) -> Result<(OutgoingBook, Vec<Trace>), BookOutcome> {
             .chain(cuts.into_iter().map(Trace::Core))
             .collect(),
     ))
+}
+
+struct WhileWanted<R> {
+    inner: R,
+    unwanted: Arc<AtomicBool>,
+}
+
+impl<R: Read> Read for WhileWanted<R> {
+    /// Not `Interrupted`, which would only be tried again.
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.unwanted.load(Ordering::Relaxed) {
+            Err(io::ErrorKind::Other.into())
+        } else {
+            self.inner.read(buffer)
+        }
+    }
+}
+
+impl<R: Seek> Seek for WhileWanted<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(position)
+    }
 }
 
 fn modified(metadata: &Metadata) -> Option<Timestamp> {
@@ -192,11 +234,15 @@ fn fitted(text: &str, field: MetadataField) -> Option<(WireText, Option<CoreTrac
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    use std::io::{self, BufReader, Read, Seek, SeekFrom};
+    use std::sync::Arc;
+
     use calibre_files_naming::{Library, LibrarySeries};
     use calibre_files_protocol::{BookUuid, SeriesIndex, Timestamp, WireText};
     use rstest::rstest;
 
-    use super::wire_metadata;
+    use super::{WhileWanted, wire_metadata};
     use crate::trace::{CoreTrace, MetadataField};
 
     fn library(title: &str, authors: usize, series: Option<f64>) -> Library {
@@ -222,6 +268,48 @@ mod tests {
             Timestamp::from_unix_seconds(0).unwrap(),
         )
         .unwrap()
+    }
+
+    const WANTED_READS: usize = 3;
+
+    /// Ends far past the reads that are wanted, so that a test of it ends too.
+    struct Long {
+        reads: usize,
+        unwanted: Arc<AtomicBool>,
+    }
+
+    impl Read for Long {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.reads = self.reads.saturating_add(1);
+            self.unwanted
+                .store(self.reads >= WANTED_READS, Ordering::Relaxed);
+            Ok(if self.reads > 1_000 { 0 } else { buffer.len() })
+        }
+    }
+
+    impl Seek for Long {
+        fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn a_book_nobody_wants_any_more_is_read_no_further() {
+        use calibre_files_book::{ExtractError, extract};
+
+        let unwanted = Arc::<AtomicBool>::default();
+        let mut book = BufReader::new(WhileWanted {
+            inner: Long {
+                reads: 0,
+                unwanted: Arc::clone(&unwanted),
+            },
+            unwanted,
+        });
+        assert_eq!(
+            extract(&mut book, "Long - Ann.txt"),
+            Err(ExtractError::Unreadable(io::ErrorKind::Other))
+        );
+        assert_eq!(book.get_ref().inner.reads, WANTED_READS);
     }
 
     #[rstest]

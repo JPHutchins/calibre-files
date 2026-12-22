@@ -12,56 +12,87 @@ use crate::hooks::Hooks;
 use crate::prepare::Prepared;
 use crate::trace::CoreTrace;
 
-pub(crate) async fn prepared<H: Hooks>(
+pub(crate) enum Reading {
+    Finished(SoFar),
+    Stopped {
+        so_far: SoFar,
+        cancel: Sender<Stopped>,
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct SoFar {
+    /// The first books, in order.
+    pub(crate) prepared: Vec<Prepared>,
+    pub(crate) extensions: Vec<Extension>,
+}
+
+pub(crate) type Extension = (Millis, Sender<Result<Deadline, ExtendError>>);
+
+enum Heard {
+    Asked(Control),
+    Read(Prepared),
+    AllRead,
+}
+
+/// Requests are heard ahead of the books, and a stop doesn't wait for the book in hand.
+pub(crate) async fn read<H: Hooks>(
     core: &Core<H>,
     helper: &Helper,
     books: &[BookFile],
-) -> Vec<Prepared> {
+    control: &Receiver<Control>,
+) -> Reading {
     use futures_lite::{StreamExt, stream};
 
-    use crate::prepare::prepare;
+    use crate::prepare::{Reader, prepare};
 
-    let prepared: Vec<Prepared> = stream::iter(books.iter().cloned())
+    let reader = Reader::default();
+    let read = stream::iter(books.iter().cloned())
         .then(|book| async {
-            let prepared = prepare(helper, book).await;
+            let prepared = prepare(helper, book, &reader).await;
             core.hooks().prepared();
-            prepared
+            Heard::Read(prepared)
         })
-        .collect()
-        .await;
-    prepared
-        .iter()
-        .flat_map(|book| book.traces.iter())
-        .for_each(|trace| core.trace(trace));
-    prepared
+        .chain(stream::once(Heard::AllRead));
+    core::pin::pin!(control.clone().map(Heard::Asked).or(read).map(Ok))
+        .try_fold(SoFar::default(), |so_far, heard| so_far.hear(core, heard))
+        .await
+        .map_or_else(core::convert::identity, Reading::Finished)
 }
 
-pub(crate) fn early<H: Hooks>(core: &Core<H>, control: &Receiver<Control>) -> Early {
-    use crate::api::ConfirmError;
-    use crate::trace::RefusedRequest;
+impl SoFar {
+    /// A confirmation is refused, since no reader can be awaiting one yet.
+    fn hear<H: Hooks>(mut self, core: &Core<H>, heard: Heard) -> Result<Self, Reading> {
+        use crate::api::ConfirmError;
+        use crate::trace::RefusedRequest;
 
-    core::iter::from_fn(|| control.try_recv().ok()).fold(Early::default(), |early, asked| {
-        match asked {
-            Control::Cancel { reply } => {
+        match heard {
+            Heard::Asked(Control::Cancel { reply }) => {
                 core.trace_core(CoreTrace::CancelReceived);
-                Early {
-                    cancels: early.cancels.into_iter().chain([reply]).collect(),
-                    ..early
-                }
+                Err(Reading::Stopped {
+                    so_far: self,
+                    cancel: reply,
+                })
             }
-            Control::Extend { by, reply } => Early {
-                extensions: early.extensions.into_iter().chain([(by, reply)]).collect(),
-                ..early
-            },
-            Control::Confirm { reply, .. } => {
+            Heard::Asked(Control::Extend { by, reply }) => {
+                self.extensions.push((by, reply));
+                Ok(self)
+            }
+            Heard::Asked(Control::Confirm { reply, .. }) => {
                 core.trace_core(CoreTrace::RequestRefused {
                     request: RefusedRequest::Confirm,
                 });
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
-                early
+                Ok(self)
             }
+            Heard::Read(book) => {
+                book.traces.iter().for_each(|trace| core.trace(trace));
+                self.prepared.push(book);
+                Ok(self)
+            }
+            Heard::AllRead => Err(Reading::Finished(self)),
         }
-    })
+    }
 }
 
 pub(crate) fn extended(asked: Millis, extensions: Vec<Extension>) -> Millis {
@@ -94,12 +125,3 @@ pub(crate) fn refuse_extensions<H: Hooks>(core: &Core<H>, extensions: Vec<Extens
         respond(&reply, Err(ExtendError::NothingToExtend));
     }
 }
-
-/// A confirmation is refused, since no reader can be awaiting one yet.
-#[derive(Default)]
-pub(crate) struct Early {
-    pub(crate) cancels: Vec<Sender<Stopped>>,
-    pub(crate) extensions: Vec<Extension>,
-}
-
-pub(crate) type Extension = (Millis, Sender<Result<Deadline, ExtendError>>);

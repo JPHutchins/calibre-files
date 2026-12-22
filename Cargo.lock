@@ -368,6 +368,7 @@ dependencies = [
  "calibre-files-protocol",
  "futures-lite",
  "rstest",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",
