@@ -862,7 +862,7 @@ mod tests {
         );
     }
 
-    /// Dropping the session may wait for a read, and nothing may keep the terminal from its owner.
+    /// Dropping the session may join a thread; nothing may keep the terminal from its owner.
     #[test]
     fn teardown_comes_before_the_session_is_dropped() {
         use calibre_files_core::{Cancel, SessionId};

@@ -5,11 +5,15 @@
 
 use calibre_files_core::Milliseconds;
 
+#[cfg(target_os = "linux")]
+mod fifo;
 mod hook;
 mod reader;
 mod scenario;
 mod wire;
 
+#[cfg(target_os = "linux")]
+pub use fifo::Fifo;
 pub use hook::{Chunked, Reads};
 pub use reader::{
     Ending, Heard, ReaderError, ReaderScript, Received, ReceivedBook, Trickle, discover, session,

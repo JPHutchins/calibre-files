@@ -16,7 +16,7 @@ use calibre_files_protocol::{
 
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
-use crate::helper::Helper;
+use crate::helper::{Held, Lease};
 use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 
@@ -65,7 +65,7 @@ impl Heard {
 struct Streaming {
     book: BookIndex,
     /// On the executor between reads; on the helper during one. `Err` when it didn't open.
-    file: Result<Option<File>, io::ErrorKind>,
+    file: Result<Option<Held<File>>, io::ErrorKind>,
     sent: u64,
     length: BookLength,
 }
@@ -103,7 +103,7 @@ impl Connection {
 
     pub(crate) fn streaming<'a, H: Hooks>(
         &'a mut self,
-        helper: &'a Helper,
+        helper: &'a Lease<'_, H>,
         hooks: &'a H,
     ) -> Option<impl Future<Output = Activity> + 'a> {
         use write::chunk;
@@ -317,7 +317,7 @@ pub(crate) async fn apply<H: Hooks>(
     };
     let connection = match applied.stream {
         Some((book, length)) => Connection {
-            streaming: Some(start_streaming(fixed, book, length).await),
+            streaming: start_streaming(fixed, book, length).await,
             ..applied.connection
         },
         None => applied.connection,
@@ -335,25 +335,21 @@ pub(crate) async fn apply<H: Hooks>(
     }
 }
 
+/// `None` when an abort comes before the file is open.
 async fn start_streaming<H: Hooks>(
     fixed: &Fixed<'_, H>,
     book: BookIndex,
     length: BookLength,
-) -> Streaming {
-    use std::path::PathBuf;
+) -> Option<Streaming> {
+    use futures_lite::FutureExt;
 
     let planned = usize::try_from(book.0).ok();
-    let file = match planned.and_then(|planned| fixed.files.get(planned)) {
-        Some(book) => {
-            let path = PathBuf::from(&*book.0);
-            fixed
-                .helper
-                .run(move || File::open(path).map(Some).map_err(|error| error.kind()))
-                .await
-                .unwrap_or(Err(io::ErrorKind::BrokenPipe))
-        }
-        None => Err(io::ErrorKind::NotFound),
-    };
+    let file = async { Some(opened(fixed, planned).await) }
+        .or(async {
+            fixed.abort.raised().await;
+            None
+        })
+        .await;
     if let Some(lpath) = planned.and_then(|planned| fixed.lpaths.get(planned)) {
         fixed.emit(EventKind::BookStarted {
             index: fixed.user_index(book),
@@ -361,11 +357,32 @@ async fn start_streaming<H: Hooks>(
             length,
         });
     }
-    Streaming {
+    file.map(|file| Streaming {
         book,
         file,
         sent: 0,
         length,
+    })
+}
+
+async fn opened<H: Hooks>(
+    fixed: &Fixed<'_, H>,
+    planned: Option<usize>,
+) -> Result<Option<Held<File>>, io::ErrorKind> {
+    use std::path::PathBuf;
+
+    match planned.and_then(|planned| fixed.files.get(planned)) {
+        Some(book) => {
+            let path = PathBuf::from(&*book.0);
+            fixed
+                .helper
+                .open(move || File::open(path))
+                .await
+                .unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into()))
+                .map(Some)
+                .map_err(|error| error.kind())
+        }
+        None => Err(io::ErrorKind::NotFound),
     }
 }
 
