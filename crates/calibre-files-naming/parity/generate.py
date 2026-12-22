@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Write calibre's own lpath for every corpus book, one JSON fixture per book.
+"""Runs in calibre's interpreter: ``calibre-debug -e generate.py <fixtures-dir>``, with LANG=C.UTF-8 and a
+scratch CALIBRE_CONFIG_DIRECTORY.
 
-Runs in calibre's interpreter: ``calibre-debug -e generate.py <fixtures-dir>``, with LANG=C.UTF-8
-and a scratch CALIBRE_CONFIG_DIRECTORY. Each book is added to a fresh library with ``calibredb
-add``, as a user would add a loose file, and the wireless driver then names it with the flat
-template, a 37-byte extension path length and an empty application id.
+Each book is added to a fresh library with ``calibredb add``, as a user would add a loose file, and the
+wireless driver then names it with the flat template, a 37-byte extension path length and an empty
+application id.
 """
 
 import json

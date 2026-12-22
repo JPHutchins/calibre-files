@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Recordings reproduce in any environment: these run real calibre and KOReader, so only in the oracle shell."""
+"""These run real calibre and KOReader, so only in the oracle shell."""
 
 import asyncio
 import tempfile

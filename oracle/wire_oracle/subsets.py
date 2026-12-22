@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Book metadata with one of KOReader's kept fields left out."""
-
 from enum import StrEnum
 
 from msgspec import UNSET
@@ -26,8 +24,7 @@ class KeptField(StrEnum):
 
 
 def without(metadata: BookMetadata, field: KeptField) -> BookMetadata:
-	"""A dropped field is absent from the wire, not null.
-
+	"""
 	>>> import msgspec
 	>>> msgspec.json.encode(without(BookMetadata(title="t", size=1), KeptField.TITLE))
 	b'{"size":1}'

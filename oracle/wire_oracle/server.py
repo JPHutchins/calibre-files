@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""A minimal calibre-protocol server, scripted one connection at a time, for probing KOReader."""
-
 import asyncio
 import hashlib
 from contextlib import asynccontextmanager
@@ -36,7 +34,6 @@ async def send_raw(peer: Peer, data: bytes) -> None:
 
 
 async def receive(peer: Peer, answer: Answer, timeout_s: float = REPLY_TIMEOUT_S) -> Answered | None:
-	"""KOReader's next frame decoded as `answer`, or None once it closes or stays silent past `timeout_s`."""
 	try:
 		return await asyncio.wait_for(next_frame(peer.reader, answer), timeout_s)
 	except TimeoutError, ConnectionError, asyncio.IncompleteReadError:
@@ -48,14 +45,13 @@ async def next_frame(reader: asyncio.StreamReader, answer: Answer) -> Answered:
 
 
 async def read_frame(reader: asyncio.StreamReader) -> Split:
-	"""Read `<length>[` then the rest of the array; the reader buffers whatever follows."""
+	"""The reader buffers whatever follows."""
 	prefix = await reader.readuntil(b"[")
 	length = int(prefix[:-1])
 	return Split(length, b"[" + await reader.readexactly(length - 1), b"")
 
 
 async def call(peer: Peer, request: Request) -> Answered | None:
-	"""Send `request`; await the reply it implies, if KOReader owes one."""
 	await send(peer, request)
 	match answer_to(request):
 		case None:
@@ -65,8 +61,7 @@ async def call(peer: Peer, request: Request) -> Answered | None:
 
 
 def password_hash(password: str, challenge: str) -> str:
-	"""SHA-1 of password then challenge, in lowercase hex.
-
+	"""
 	>>> password_hash("secret", "12345")
 	'40ec7247ab11ff90928ea4b3d3763b8310db1213'
 	"""
@@ -78,10 +73,7 @@ type Script[T] = Callable[[Peer], Awaitable[T]]
 
 @asynccontextmanager
 async def scripted_server[T](scripts: Sequence[Script[T]]) -> AsyncIterator[tuple[int, list[T]]]:
-	"""Serve `scripts[i]` to the i-th connection; each script's outcome is appended to the list.
-
-	Connections beyond the scripts are closed at once: KOReader may reconnect unprompted.
-	"""
+	"""Connections beyond the scripts are closed at once: KOReader may reconnect unprompted."""
 	outcomes: list[T] = []
 	tasks: list[asyncio.Task[None]] = []
 

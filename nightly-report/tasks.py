@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The nightly report tool's checks."""
-
 from camas import Claude, Config, Task
 
 fix = Task("uv run ruff check --fix --exit-zero {paths}", paths=".", mutates=True) + Task(

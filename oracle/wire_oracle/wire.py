@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Decoding a connection into typed events: each reply is decoded as the type its request implies."""
-
 import hashlib
 from enum import Enum, auto
 from typing import NamedTuple
@@ -66,7 +64,6 @@ class Answer(Enum):
 
 
 def answer_to(request: Request) -> Answer | None:
-	"""The reply KOReader owes `request`, or None for the requests it never answers."""
 	match request:
 		case GetInitializationInfo():
 			return Answer.INITIALIZATION_INFO
@@ -143,10 +140,7 @@ class RawExpected(NamedTuple):
 
 
 class Wire(NamedTuple):
-	"""Decoder state for one connection.
-
-	Book bytes follow a `SEND_BOOK` at once, or after the client's `OK`; an `ERROR` cancels them.
-	"""
+	"""Book bytes follow a `SEND_BOOK` at once, or after the client's `OK`; an `ERROR` cancels them."""
 
 	to_client: bytes = b""
 	to_server: bytes = b""
@@ -165,8 +159,7 @@ class Wire(NamedTuple):
 
 
 def feed(wire: Wire, direction: Direction, data: bytes, t_ms: float) -> tuple[Wire, tuple[AnyEvent, ...]]:
-	r"""Fold one received chunk into the decoder.
-
+	r"""
 	>>> from wire_oracle.frames import frame
 	>>> from wire_oracle.messages.requests import SendBookArgs
 	>>> s2c, c2s = Direction.SERVER_TO_CLIENT, Direction.CLIENT_TO_SERVER

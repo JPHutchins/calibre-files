@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Recorded sessions: the typed golden-fixture format, for replay by tests of a calibre-protocol server."""
-
 from enum import StrEnum
 from itertools import takewhile, zip_longest
 from pathlib import Path
@@ -39,14 +37,14 @@ class Event(Model, frozen=True, tag_field="kind"):
 
 
 class Chunk(Event, frozen=True, tag="chunk"):
-	"""One `recv` as the proxy saw it, so TCP read boundaries survive."""
+	"""One `recv`, so TCP read boundaries survive."""
 
 	direction: Direction
 	size: int
 
 
 class Raw(Event, frozen=True, tag="raw"):
-	"""Book bytes, server to client: only their length and digest are kept."""
+	"""Book bytes, server to client."""
 
 	length: int
 	sha256: str
@@ -57,7 +55,7 @@ class Close(Event, frozen=True, tag="close"):
 
 
 class Requested(Event, frozen=True, tag="request"):
-	"""A server frame; `length` is its declared length prefix."""
+	"""`length` is the declared length prefix."""
 
 	length: int
 	message: Request
@@ -148,9 +146,9 @@ def dump(session: Session) -> bytes:
 
 
 def normal_form(session: Session) -> tuple[AnyEvent, ...]:
-	"""What must reproduce across runs: the masked events up to the first close, minus timing, chunking and digests.
+	"""What must reproduce across runs.
 
-	KOReader's parting NOOP is left out too: whether it beats the server's close to the proxy is a race.
+	KOReader's parting NOOP is left out: whether it beats the server's close to the proxy is a race.
 
 	>>> s = Session(name="x", server="oracle", koreader_version="v", koreader_variant=Variant.STABLE, events=(
 	... 	Chunk(t_ms=1.0, direction=Direction.SERVER_TO_CLIENT, size=9),
@@ -175,7 +173,7 @@ def untimed(event: AnyEvent) -> AnyEvent:
 
 
 def first_difference(fresh: Session, committed: Session) -> str | None:
-	"""Where two sessions' normal forms part, as JSON, so a DIFFERS can be read without re-running.
+	"""As JSON, so a DIFFERS can be read without re-running.
 
 	>>> s = Session(name="x", server="oracle", koreader_version="v", koreader_variant=Variant.STABLE, events=())
 	>>> first_difference(s, s) is None

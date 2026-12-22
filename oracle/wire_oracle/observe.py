@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The probe harness: a scripted server behind the recording proxy, against headless KOReader."""
-
 import asyncio
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -24,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class Check(Model, frozen=True):
-	"""One assertion: what reading the source predicts, against what the run showed."""
+	"""`expected` is what reading the source predicts."""
 
 	name: str
 	expected: bool
@@ -98,7 +96,7 @@ async def observe(
 
 
 async def discovered(config: KoreaderConfig, workdir: Path, reply: bytes) -> tuple[KoreaderRun, Hello | None]:
-	"""KOReader run without an address, so it broadcasts `hello`; None when it never did."""
+	"""Without an address, KOReader broadcasts `hello`."""
 	async with broadcast_listener() as listener:
 		answering = asyncio.create_task(answer_hello(listener, reply))
 		try:
@@ -137,7 +135,6 @@ def dump_probe(result: ProbeResult) -> bytes:
 
 
 def difference(fresh: ProbeResult, committed: ProbeResult) -> str | None:
-	"""The first way a fresh run departs from the committed fixture, or None when it reproduces."""
 	if fresh.checks != committed.checks:
 		return f"the checks\nfresh:     {fresh.checks}\ncommitted: {committed.checks}"
 	if fresh.outcomes != committed.outcomes:

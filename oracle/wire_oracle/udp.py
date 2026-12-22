@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""KOReader's UDP discovery: its `hello` broadcast, and a server's announcement in reply."""
-
 import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -32,7 +30,6 @@ async def endpoint(host: str, port: int) -> tuple[asyncio.DatagramTransport, Dat
 
 @asynccontextmanager
 async def broadcast_listener() -> AsyncIterator[Datagrams]:
-	"""The first port KOReader broadcasts `hello` to."""
 	transport, listener = await endpoint("0.0.0.0", BROADCAST_PORTS[0])
 	try:
 		yield listener
@@ -41,7 +38,7 @@ async def broadcast_listener() -> AsyncIterator[Datagrams]:
 
 
 def announce(name: str, content_server_port: str, wireless_port: int) -> bytes:
-	"""The reply KOReader's `find_calibre_server` parses; it keeps only the last port.
+	"""KOReader's `find_calibre_server` keeps only the last port.
 
 	>>> announce("calibre-files", "0", 9090)
 	b'calibre wireless device client (on calibre-files);0,9090'
@@ -50,7 +47,7 @@ def announce(name: str, content_server_port: str, wireless_port: int) -> bytes:
 
 
 def bare(name: str, content_server_port: str, wireless_port: int) -> bytes:
-	"""The announcement without calibre's fixed client string, which KOReader's pattern requires.
+	"""KOReader's pattern requires the client string this leaves out.
 
 	>>> bare("calibre-files", "0", 9090)
 	b'calibre-files;0,9090'
@@ -59,7 +56,7 @@ def bare(name: str, content_server_port: str, wireless_port: int) -> bytes:
 
 
 async def answer_hello(listener: Datagrams, reply: bytes) -> Hello:
-	"""Answer KOReader's first `hello` from loopback: KOReader connects to the reply's source address."""
+	"""Answered from loopback: KOReader connects to the reply's source address."""
 	hello, source = await listener.queue.get()
 	transport, _ = await endpoint("127.0.0.1", 0)
 	try:

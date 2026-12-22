@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Golden sessions: real calibre, through the recording proxy, to headless KOReader."""
-
 import asyncio
 import os
 import socket
@@ -66,11 +64,11 @@ class DriveResult(Model, frozen=True):
 
 
 class Calibre(NamedTuple):
-	"""calibre's own wireless driver, run headless by `drive.py`."""
+	"""Run headless by `drive.py`."""
 
 
 class CalibreFiles(NamedTuple):
-	"""calibre-files' own server: its core, driven with fixed answers by a test binary."""
+	"""Driven with fixed answers by a test binary."""
 
 
 type ServerUnderTest = Calibre | CalibreFiles
@@ -83,7 +81,7 @@ class Recorded(NamedTuple):
 
 
 def calibre_env(workdir: Path) -> frozendict[str, str]:
-	"""Calibre's environment, with every per-user directory in `workdir` so nothing of the user's is read."""
+	"""Every per-user directory is in `workdir`, so nothing of the user's is read."""
 	return frozendict(
 		os.environ,
 		CALIBRE_CONFIG_DIRECTORY=str(workdir / "calibre-config"),
@@ -103,11 +101,6 @@ def free_port() -> int:
 
 
 async def check_call(*argv: str, env: frozendict[str, str]) -> None:
-	"""Run a calibre tool to completion.
-
-	Raises:
-		RuntimeError: it failed; the message carries its output.
-	"""
 	process = await asyncio.create_subprocess_exec(
 		*argv, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
 	)
@@ -138,7 +131,7 @@ class Drive(NamedTuple):
 
 @asynccontextmanager
 async def running_drive(spec: SessionSpec, workdir: Path) -> AsyncIterator[Drive]:
-	"""Start calibre's driver; if the body fails, kill it rather than leave it polling for a client."""
+	"""If the body fails, calibre is killed rather than left polling for a client."""
 	drive = await start_drive(spec, workdir)
 	try:
 		yield drive
@@ -150,9 +143,8 @@ async def running_drive(spec: SessionSpec, workdir: Path) -> AsyncIterator[Drive
 
 
 async def start_drive(spec: SessionSpec, workdir: Path) -> Drive:
-	"""Start calibre's driver on a fresh library and port, and return once it listens.
-
-	`banner` is its output up to then; `finished` resolves to its result once a session ends.
+	"""`banner` is the output until calibre listens; `finished` resolves to its result once a session
+	ends.
 	"""
 	port = free_port()
 	(workdir / "drive.json").write_bytes(
@@ -187,11 +179,6 @@ async def start_drive(spec: SessionSpec, workdir: Path) -> Drive:
 async def drive_result(
 	process: asyncio.subprocess.Process, stdout: asyncio.StreamReader, workdir: Path
 ) -> DriveResult:
-	"""Wait for `drive.py` to finish its session.
-
-	Raises:
-		RuntimeError: `drive.py` failed; its log is kept in `workdir`.
-	"""
 	await copy(stdout, workdir / "drive.log")
 	if await process.wait() != 0:
 		raise RuntimeError(f"drive.py exited {process.returncode}; see {workdir / 'drive.log'}")
@@ -200,7 +187,6 @@ async def drive_result(
 
 @asynccontextmanager
 async def serving(server: ServerUnderTest, spec: SessionSpec, workdir: Path) -> AsyncIterator[Drive]:
-	"""The server under test, listening for one session."""
 	match server:
 		case Calibre():
 			async with running_drive(spec, workdir) as drive:
@@ -218,7 +204,6 @@ async def serving(server: ServerUnderTest, spec: SessionSpec, workdir: Path) -> 
 
 
 def ours_scenario(spec: SessionSpec, paths: tuple[Path, ...]) -> Scenario:
-	"""The session as calibre-files sends it: no confirmation, the password if there is one."""
 	return Scenario(
 		send=StartSend(
 			books=tuple(str(path) for path in paths),
@@ -236,7 +221,7 @@ def ours_scenario(spec: SessionSpec, paths: tuple[Path, ...]) -> Scenario:
 
 
 async def delivered(verdict: asyncio.Task[Verdict], paths: tuple[Path, ...]) -> DriveResult:
-	"""Where calibre-files put each book it delivered, as calibre's driver reports it."""
+	"""In the shape calibre's driver reports."""
 	return DriveResult(
 		locations=tuple(
 			Location(lpath=book.lpath, size=path.stat().st_size)
@@ -255,7 +240,6 @@ def server_name(server: ServerUnderTest) -> str:
 
 
 async def record(server: ServerUnderTest, spec: SessionSpec, variant: Variant, workdir: Path) -> Recorded:
-	"""Start the server, wait until it listens, then let KOReader connect through the proxy."""
 	async with serving(server, spec, workdir) as drive:
 		async with recording_proxy(drive.port) as proxy:
 			run = await run_koreader(
@@ -287,11 +271,6 @@ async def copy(stream: asyncio.StreamReader, path: Path) -> None:
 async def lines_until(
 	stream: asyncio.StreamReader, needle: bytes, seen: tuple[bytes, ...]
 ) -> tuple[bytes, ...]:
-	"""The stream's lines up to and including the first one containing `needle`.
-
-	Raises:
-		RuntimeError: the stream ended first.
-	"""
 	line = await stream.readline()
 	if not line:
 		raise RuntimeError("drive.py exited before it listened")
@@ -299,7 +278,6 @@ async def lines_until(
 
 
 def checks(recorded: Recorded) -> tuple[Check, ...]:
-	"""Every book calibre placed is in the inbox and in `.metadata.calibre`, and KOReader quit cleanly."""
 	return (
 		*(
 			Check(
@@ -331,7 +309,7 @@ class Judged(NamedTuple):
 
 
 async def execute(name: str, variant: Variant) -> Judged:
-	"""Record in a temporary directory, judging the reader's files before the directory goes."""
+	"""The reader's files are judged before the temporary directory goes."""
 	with tempfile.TemporaryDirectory(prefix="oracle-session-") as workdir:
 		recorded = await record(Calibre(), SESSIONS[name], variant, Path(workdir))
 		return Judged(recorded.session, checks(recorded))

@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""The records calibre nests inside messages: a book's metadata and its library's field metadata."""
-
 from msgspec import UNSET, Struct, UnsetType, field
 
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Committed fixtures are public: none may name the recording machine, and each decodes as its model."""
+"""Committed fixtures are public, so none may name the recording machine."""
 
 from typing import Final
 lazy from pathlib import Path

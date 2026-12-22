@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""calibre-files' own server: the test binary that drives its core with fixed answers."""
-
 import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
@@ -130,13 +128,12 @@ class Running(NamedTuple):
 
 
 def binary() -> Path:
-	"""The test binary, from the shell that carries calibre-files' test-support package."""
+	"""From the shell that carries calibre-files' test-support package."""
 	return Path(os.environ["ORACLE_CALIBRE_FILES"]) / "bin" / "oracle-server"
 
 
 @asynccontextmanager
 async def serving(scenario: Scenario, workdir: Path) -> AsyncIterator[Running]:
-	"""Start the server on `scenario` and return once it listens; kill it if the body fails."""
 	(workdir / "scenario.json").write_bytes(msgspec.json.encode(scenario))
 	with (workdir / "oracle-server.log").open("wb") as log:
 		process = await asyncio.create_subprocess_exec(
@@ -158,11 +155,6 @@ async def serving(scenario: Scenario, workdir: Path) -> AsyncIterator[Running]:
 
 
 async def verdict(process: asyncio.subprocess.Process, stdout: asyncio.StreamReader) -> Verdict:
-	"""The session's verdict, once the server has ended it.
-
-	Raises:
-		RuntimeError: the server exited without one, or failed.
-	"""
 	found = msgspec.json.decode((await line(stdout, VERDICT)).removeprefix(VERDICT), type=Verdict)
 	if await process.wait() != 0:
 		raise RuntimeError(f"oracle-server exited {process.returncode}")
@@ -170,11 +162,6 @@ async def verdict(process: asyncio.subprocess.Process, stdout: asyncio.StreamRea
 
 
 async def line(stream: asyncio.StreamReader, prefix: bytes) -> bytes:
-	"""The first line starting with `prefix`, without its newline.
-
-	Raises:
-		RuntimeError: the stream ended first.
-	"""
 	read = await stream.readline()
 	if not read:
 		raise RuntimeError(f"oracle-server ended before a {prefix!r} line")

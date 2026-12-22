@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Deterministic EPUB 3 test books, our own work, so no third-party book ever enters a fixture."""
+"""Our own work, so no third-party book ever enters a fixture."""
 
 import hashlib
 import io

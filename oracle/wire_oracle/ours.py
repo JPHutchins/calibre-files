@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""calibre-files' own server against headless KOReader: what KOReader kept, and what the core reported."""
-
 import asyncio
 import hashlib
 import socket
@@ -48,8 +46,6 @@ ABORTED_READER_S: Final = 20.0
 
 
 class Run(NamedTuple):
-	"""One scenario: what the server is told, how KOReader is set up, and what both must show."""
-
 	books: tuple[BookSpec, ...]
 	reason: Reason
 	fates: tuple[Fate, ...]
@@ -68,7 +64,7 @@ class Run(NamedTuple):
 
 
 def runs() -> frozendict[str, Run]:
-	"""Every run by name; the long holds are kept apart so they can run beside the rest."""
+	"""The long holds are kept apart so they can run beside the rest."""
 	return frozendict(
 		(
 			(
@@ -139,7 +135,7 @@ def runs() -> frozendict[str, Run]:
 
 
 def held_runs() -> frozendict[str, Run]:
-	"""Runs that hold the link idle for minutes with discovery off, so they share no port."""
+	"""Discovery is off, so these share no port."""
 	return frozendict(
 		(
 			(
@@ -194,14 +190,12 @@ def sha256(book: BookSpec) -> str:
 
 
 def kept(run: KoreaderRun, lpath: str | None) -> str | None:
-	"""The SHA-256 of what KOReader stored at `lpath` in its inbox, if anything."""
 	if lpath is None or not (path := run.inbox / lpath).is_file():
 		return None
 	return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def book_checks(run: Run, verdict: Verdict, koreader: KoreaderRun) -> tuple[Check, ...]:
-	"""A delivered book is in the inbox, whole and listed; any other is not there whole."""
 	return tuple(
 		check
 		for book, reported in zip(run.books, verdict.books, strict=True)
@@ -246,7 +240,6 @@ def verdict_checks(run: Run, verdict: Verdict) -> tuple[Check, ...]:
 
 
 def inbox_only(koreader: KoreaderRun) -> Check:
-	"""Nothing landed beside the inbox: every lpath stayed inside it."""
 	return Check(
 		name="nothing_outside_the_inbox",
 		expected=True,
@@ -328,7 +321,7 @@ def discovery_checks(run: Run, listening: Listening) -> tuple[Check, ...]:
 
 
 def bound_udp(port: int) -> socket.socket:
-	"""A UDP socket holding `port`, as a running calibre would."""
+	"""As a running calibre holds it."""
 	held = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 	held.bind(("0.0.0.0", port))
 	return held

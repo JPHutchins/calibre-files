@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Copy the cross-built calibre-files.exe from WSL to a folder that stays put on Windows.
-
-Windows Firewall allows a program by its full path, and a nix store path changes with every build.
+"""The copy goes to a folder that stays put: Windows Firewall allows a program by its full path, and a nix
+store path changes with every build.
 """
 
 import os
@@ -58,7 +57,7 @@ def carry_out(chosen: Plan) -> int:
 
 
 def checked(chosen: Plan) -> int:
-	"""What `carry_out` would refuse, refused now, so nothing is built for a copy that can't happen."""
+	"""Refused now, so nothing is built for a copy that can't happen."""
 	match chosen:
 		case Copy():
 			return 0

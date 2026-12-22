@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""A recording TCP proxy between KOReader and a calibre-protocol server."""
-
 import asyncio
 import time
 from contextlib import asynccontextmanager, suppress
@@ -73,7 +71,6 @@ async def recording_proxy(upstream_port: int) -> AsyncIterator[Proxy]:
 async def fold(
 	received: asyncio.Queue[Received], wire: Wire, events: tuple[AnyEvent, ...], open_directions: int
 ) -> tuple[AnyEvent, ...]:
-	"""Decode chunks in arrival order until both directions have closed."""
 	if open_directions == 0:
 		return events
 	match await received.get():

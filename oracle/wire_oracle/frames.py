@@ -40,8 +40,7 @@ class Split(NamedTuple):
 
 
 def frame(message: msgspec.Struct) -> bytes:
-	"""Length-prefix one message.
-
+	"""
 	>>> class Noop(msgspec.Struct, array_like=True, tag=12):
 	... 	args: tuple[()]
 	>>> frame(Noop(()))
@@ -55,8 +54,7 @@ def prefixed(body: bytes) -> bytes:
 
 
 def split(buffer: bytes) -> Split | None:
-	"""The first complete frame in `buffer`, or None while it is still incomplete.
-
+	"""
 	>>> split(b'24[12, {"ejecting": true}]9[0, {}]')
 	Split(length=24, body=b'[12, {"ejecting": true}]', rest=b'9[0, {}]')
 	>>> split(b'24[12, {"ejec') is None

@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 JP Hutchins
-"""Dump calibre's transliteration, ISO 639 and decimal-digit tables for calibre-files-naming.
+"""Runs in calibre's own interpreter (``calibre-debug -e calibre-tables.py <out-dir>``) from the nix build
+of the pinned calibre; nothing it writes is committed.
 
-Runs in calibre's own interpreter (``calibre-debug -e calibre-tables.py <out-dir>``) from the nix build
-of the pinned calibre; nothing it writes is committed. Every text field is UTF-8 hex, so the
-Rust side parses lines with no escaping rules.
+Every text field is UTF-8 hex, so the Rust side parses lines with no escaping rules.
 """
 
 import sys
