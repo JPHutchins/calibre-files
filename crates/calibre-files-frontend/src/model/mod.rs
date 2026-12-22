@@ -361,32 +361,6 @@ impl Model {
             ..self
         }
     }
-
-    fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
-        use calibre_files_core::{BookOutcome, Fate};
-
-        let ended = self.seen(|view| View {
-            books: view
-                .books
-                .into_iter()
-                .map(|book| match book.state {
-                    BookState::Finished { .. } => book,
-                    BookState::Waiting | BookState::Sending { .. } => Book {
-                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
-                        ..book
-                    },
-                })
-                .collect(),
-            ..view
-        });
-        (
-            Self {
-                stage: Stage::Over,
-                ..ended
-            },
-            outputs,
-        )
-    }
 }
 
 #[cfg(test)]

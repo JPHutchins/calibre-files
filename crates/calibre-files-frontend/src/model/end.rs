@@ -8,7 +8,7 @@ use calibre_files_core::{
 use super::{Model, Stage};
 use crate::boundary::{Ending, Output};
 use crate::notice::{EndReason, Notice};
-use crate::view::{Delivered, delivered};
+use crate::view::{Book, BookState, Delivered, View, delivered};
 
 impl Model {
     pub(super) fn ended(self, report: SessionReport) -> (Self, Vec<Output>) {
@@ -45,6 +45,30 @@ impl Model {
                 | Stage::Over,
             ) => self.over(summary(report)),
         }
+    }
+
+    pub(super) fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
+        let ended = self.seen(|view| View {
+            books: view
+                .books
+                .into_iter()
+                .map(|book| match book.state {
+                    BookState::Finished { .. } => book,
+                    BookState::Waiting | BookState::Sending { .. } => Book {
+                        state: book.state.finished(BookOutcome::Sent(Fate::NotSent)),
+                        ..book
+                    },
+                })
+                .collect(),
+            ..view
+        });
+        (
+            Self {
+                stage: Stage::Over,
+                ..ended
+            },
+            outputs,
+        )
     }
 }
 
