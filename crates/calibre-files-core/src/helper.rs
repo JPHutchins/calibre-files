@@ -5,13 +5,61 @@
 
 use core::cell::Cell;
 use std::io;
-use std::sync::mpsc;
+use std::rc::Rc;
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
+
+use crate::Core;
+use crate::hooks::Hooks;
 
 /// Within the 15 bytes Linux keeps of a thread's name.
 pub const HELPER_THREAD: &str = "calibre-book-io";
 
 type Job = Box<dyn FnOnce() + Send>;
+
+/// One user's hold on the helper that all of them share.
+pub(crate) struct Lease<'core, H: Hooks> {
+    core: &'core Core<H>,
+    helper: Rc<Helper>,
+    /// Each of this user's jobs holds a clone until its result is received, or dropped unheard.
+    unfinished: Arc<()>,
+}
+
+impl<'core, H: Hooks> Lease<'core, H> {
+    pub(crate) fn new(core: &'core Core<H>, helper: Rc<Helper>) -> Self {
+        Self {
+            core,
+            helper,
+            unfinished: Arc::new(()),
+        }
+    }
+
+    /// `None` once the helper has stopped.
+    pub(crate) async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        let unfinished = Arc::clone(&self.unfinished);
+        self.helper
+            .run(move || (work(), unfinished))
+            .await
+            .map(|(result, _)| result)
+    }
+
+    /// Whoever comes next must not wait behind another user's job, which may be stuck.
+    pub(crate) fn retire(self) {
+        self.core.forget(&self.helper);
+    }
+}
+
+/// A job still unfinished may be stuck on its file, so the helper is left instead of joined.
+impl<H: Hooks> Drop for Lease<'_, H> {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.unfinished) > 1 {
+            self.core.leave(&self.helper);
+        }
+    }
+}
 
 pub(crate) struct Helper {
     jobs: Option<mpsc::Sender<Job>>,
@@ -36,11 +84,7 @@ impl Helper {
         self.thread.take().is_some()
     }
 
-    /// `None` once the helper has stopped.
-    pub(crate) async fn run<T: Send + 'static>(
-        &self,
-        work: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<T> {
+    async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (result, done) = async_channel::bounded(1);
         let sent = self
             .jobs
@@ -66,6 +110,8 @@ impl Drop for Helper {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use futures_lite::future::block_on;
 
     use super::{HELPER_THREAD, Helper};
@@ -97,5 +143,77 @@ mod tests {
         );
         drop(helper);
         assert!(finished.load(Ordering::SeqCst));
+    }
+
+    /// As closing a file may, on a drive that no longer answers.
+    struct DropsSlowly {
+        dropping: mpsc::Sender<()>,
+        let_go: mpsc::Receiver<()>,
+    }
+
+    impl Drop for DropsSlowly {
+        fn drop(&mut self) {
+            self.dropping.send(()).unwrap();
+            self.let_go.recv().ok();
+        }
+    }
+
+    #[test]
+    fn a_job_is_unfinished_while_its_unheard_result_is_dropped() {
+        use std::rc::Rc;
+        use std::sync::Arc;
+
+        use futures_lite::future::poll_once;
+
+        use super::Lease;
+        use crate::Core;
+
+        let core = Core::new();
+        let lease = Lease::new(&core, Rc::new(Helper::start().unwrap()));
+        let (dropping, once_dropping) = mpsc::channel();
+        let (_release, let_go) = mpsc::channel();
+        let (start, started) = mpsc::channel();
+        assert!(
+            block_on(poll_once(lease.run(move || {
+                started.recv().ok();
+                DropsSlowly { dropping, let_go }
+            })))
+            .is_none()
+        );
+        start.send(()).unwrap();
+        once_dropping.recv().unwrap();
+        assert_eq!(Arc::strong_count(&lease.unfinished), 2);
+    }
+
+    #[test]
+    fn a_session_stopped_before_its_first_job_shares_no_stuck_helper_with_the_next() {
+        use std::rc::Rc;
+
+        use futures_lite::future::poll_once;
+
+        use crate::{
+            Admission, BookFile, Cancel, Core, Discovery, Milliseconds, ReportReason, SendOptions,
+            SessionId, SourcePolicy, StartSend,
+        };
+
+        let core = Core::new();
+        let stuck = core.helper().unwrap();
+        let (_release, released) = mpsc::channel::<()>();
+        assert!(block_on(poll_once(stuck.run(move || released.recv()))).is_none());
+        let session = core.request(StartSend {
+            books: Box::new([BookFile("Never Read - Ann.txt".into())]),
+            options: SendOptions {
+                port: 0,
+                connect_timeout: Milliseconds(10_000),
+                admission: Admission::Open,
+                sources: SourcePolicy::default(),
+                discovery: Discovery::Off,
+            },
+        });
+        drop(core.request(Cancel {
+            session: SessionId(1),
+        }));
+        assert_eq!(block_on(session).unwrap().reason, ReportReason::Cancelled);
+        assert!(!Rc::ptr_eq(&stuck.helper, &core.helper().unwrap().helper));
     }
 }

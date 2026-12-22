@@ -18,7 +18,7 @@ use crate::api::{BookFile, ReportReason, SessionId, Stopped};
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
-use crate::helper::Helper;
+use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
@@ -34,7 +34,7 @@ use discover::{discovered, receive};
 /// At most this many connections may fail their handshake before the session gives up.
 pub(crate) const MAX_ATTEMPTS: u8 = 10;
 
-pub(crate) struct Fixed<'a, H> {
+pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) core: &'a Core<H>,
     pub(crate) id: SessionId,
     pub(crate) listener: Async<TcpListener>,
@@ -50,7 +50,7 @@ pub(crate) struct Fixed<'a, H> {
     pub(crate) confirmation: Confirmation,
     pub(crate) control: &'a Receiver<Control>,
     pub(crate) abort: &'a Abort,
-    pub(crate) helper: &'a Helper,
+    pub(crate) helper: &'a Lease<'a, H>,
     pub(crate) start: Instant,
 }
 
@@ -224,7 +224,7 @@ async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     }
 }
 
-impl<H> Fixed<'_, H> {
+impl<H: Hooks> Fixed<'_, H> {
     pub(crate) fn now(&self) -> Millis {
         Millis(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
     }

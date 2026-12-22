@@ -91,24 +91,9 @@ impl<H: Hooks> Core<H> {
         self.observers.subscribe()
     }
 
-    /// The next to need a helper gets one of its own.
-    pub(crate) fn leave(&self, helper: &Rc<helper::Helper>) {
-        if helper.leave() {
-            self.trace_core(trace::CoreTrace::HelperLeft);
-        }
-        if self.helper.borrow().ptr_eq(&Rc::downgrade(helper)) {
-            self.helper.replace(Weak::new());
-        }
-    }
-}
-
-impl<H> Core<H> {
-    pub(crate) fn hooks(&self) -> &H {
-        &self.hooks
-    }
-
-    /// Shared by whatever needs it while it lives; the last to let it go joins it, unless it was left.
-    pub(crate) fn helper(&self) -> std::io::Result<Rc<helper::Helper>> {
+    /// Shared by whatever needs one, until it is left or retired; the last to let it go joins it,
+    /// unless it was left.
+    pub(crate) fn helper(&self) -> std::io::Result<helper::Lease<'_, H>> {
         let live = self.helper.borrow().upgrade();
         live.map_or_else(
             || {
@@ -118,6 +103,27 @@ impl<H> Core<H> {
             },
             Ok,
         )
+        .map(|helper| helper::Lease::new(self, helper))
+    }
+
+    pub(crate) fn leave(&self, helper: &Rc<helper::Helper>) {
+        if helper.leave() {
+            self.trace_core(trace::CoreTrace::HelperLeft);
+        }
+        self.forget(helper);
+    }
+
+    /// The next to need a helper gets one of its own.
+    pub(crate) fn forget(&self, helper: &Rc<helper::Helper>) {
+        if self.helper.borrow().ptr_eq(&Rc::downgrade(helper)) {
+            self.helper.replace(Weak::new());
+        }
+    }
+}
+
+impl<H> Core<H> {
+    pub(crate) fn hooks(&self) -> &H {
+        &self.hooks
     }
 
     pub(crate) fn emit(&self, session: SessionId, kind: EventKind) {

@@ -7,7 +7,7 @@ use calibre_files_protocol::Millis;
 use crate::Core;
 use crate::api::{BookFile, Deadline, ExtendError, Stopped};
 use crate::control::{Control, respond};
-use crate::helper::Helper;
+use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::prepare::Prepared;
 use crate::trace::CoreTrace;
@@ -38,7 +38,7 @@ enum Heard {
 /// Requests are heard ahead of the books, and a stop doesn't wait for the book in hand.
 pub(crate) async fn read<H: Hooks>(
     core: &Core<H>,
-    helper: &Helper,
+    helper: &Lease<'_, H>,
     books: &[BookFile],
     control: &Receiver<Control>,
 ) -> Reading {

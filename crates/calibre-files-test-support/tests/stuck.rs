@@ -6,10 +6,16 @@
 
 mod common;
 
+use core::cell::RefCell;
+use core::future::Future;
 use core::time::Duration;
+use std::io;
 use std::path::Path;
+use std::rc::Rc;
 
-use calibre_files_core::{Admission, Core, Hooks, ReportReason, StartSend, ValidateInputs};
+use calibre_files_core::{
+    Admission, Core, Event, Hooks, Observer, ReportReason, StartSend, Trace, ValidateInputs,
+};
 use calibre_files_test_support::{Chunked, Fifo, ReaderScript};
 use common::{TEXT_BOOK, options, send_to_reader, write_books};
 use futures_lite::future;
@@ -34,18 +40,22 @@ async fn once_stuck() {
     async_io::Timer::after(Duration::from_millis(200)).await;
 }
 
-fn tracing() -> (Core<Chunked>, impl Fn() -> usize) {
-    use calibre_files_core::{CoreTrace, Trace};
+type Traces = Rc<RefCell<Vec<Trace>>>;
 
+fn tracing() -> (Core<Chunked>, Traces) {
     let chunked = Chunked::new(calibre_files_core::CHUNK_BYTES);
     let traces = chunked.traces();
-    (Core::with_hooks(chunked), move || {
-        traces
-            .borrow()
-            .iter()
-            .filter(|trace| matches!(trace, Trace::Core(CoreTrace::HelperLeft)))
-            .count()
-    })
+    (Core::with_hooks(chunked), traces)
+}
+
+fn left(traces: &Traces) -> usize {
+    use calibre_files_core::CoreTrace;
+
+    traces
+        .borrow()
+        .iter()
+        .filter(|trace| matches!(trace, Trace::Core(CoreTrace::HelperLeft)))
+        .count()
 }
 
 fn delivers<H: Hooks>(core: &Core<H>, folder: &Path) {
@@ -75,7 +85,7 @@ fn a_stop_ends_a_stuck_session_and_the_next_one_still_delivers() {
                 ("Last - Bea.txt", TEXT_BOOK),
             ],
         );
-        let (core, left) = tracing();
+        let (core, traces) = tracing();
         let mut checking = core.request(ValidateInputs {
             books: ready.clone(),
         });
@@ -107,7 +117,7 @@ fn a_stop_ends_a_stuck_session_and_the_next_one_still_delivers() {
         delivers(&core, folder.path());
         drop(checking);
         assert_eq!(
-            left(),
+            left(&traces),
             1,
             "the check held the same one, and the session that delivered joined its own"
         );
@@ -156,7 +166,7 @@ fn a_check_dropped_while_the_helper_is_stuck_is_let_go_of() {
     in_time(|| {
         let folder = tempfile::tempdir().unwrap();
         let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
-        let (core, left) = tracing();
+        let (core, traces) = tracing();
         let mut session = core.request(StartSend {
             books: Box::new([stuck.book()]),
             options: options(Admission::Open),
@@ -172,7 +182,7 @@ fn a_check_dropped_while_the_helper_is_stuck_is_let_go_of() {
         drop(session);
         drop(checking);
         delivers(&core, folder.path());
-        assert_eq!(left(), 1);
+        assert_eq!(left(&traces), 1);
     });
 }
 
@@ -182,7 +192,7 @@ fn a_stuck_check_dropped_before_its_session_holds_up_nothing_after_it() {
         let folder = tempfile::tempdir().unwrap();
         let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
         let ready = write_books(folder.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
-        let (core, left) = tracing();
+        let (core, traces) = tracing();
         let mut session = core.request(StartSend {
             books: Box::new([stuck.book()]),
             options: options(Admission::Open),
@@ -199,6 +209,89 @@ fn a_stuck_check_dropped_before_its_session_holds_up_nothing_after_it() {
         assert!(async_io::block_on(core.request(ValidateInputs { books: ready })).is_ok());
         drop(session);
         delivers(&core, folder.path());
-        assert_eq!(left(), 1);
+        assert_eq!(left(&traces), 1);
+    });
+}
+
+async fn sent_to_a_reader<T>(
+    observer: &Observer<Event>,
+    path: &Path,
+    replaced: fn(&Path) -> io::Result<Fifo>,
+    then: impl Future<Output = T>,
+) -> (Fifo, T) {
+    use calibre_files_test_support::session;
+    use common::{connect, listening};
+
+    let port = listening(observer).await;
+    std::fs::remove_file(path).unwrap();
+    let stuck = replaced(path).unwrap();
+    let reader = async {
+        drop(session(connect(port).await, &ReaderScript::default()).await);
+        future::pending().await
+    };
+    (stuck, future::or(reader, then).await)
+}
+
+fn stops_partway(path: &Path) -> io::Result<Fifo> {
+    Fifo::stops_after(path, b"Plain")
+}
+
+async fn until_traced(traces: &Traces, wanted: fn(&Trace) -> bool) {
+    use futures_lite::{StreamExt, stream};
+
+    core::pin::pin!(
+        stream::repeat_with(|| traces.borrow().iter().any(wanted)).then(|traced| async move {
+            async_io::Timer::after(Duration::from_millis(1)).await;
+            traced
+        })
+    )
+    .find(|traced| *traced)
+    .await;
+}
+
+fn a_chunk_is_written(trace: &Trace) -> bool {
+    use calibre_files_core::CoreTrace;
+
+    matches!(trace, Trace::Core(CoreTrace::ChunkWritten { .. }))
+}
+
+fn a_book_is_streamed(trace: &Trace) -> bool {
+    use calibre_files_protocol::{Phase, ProtocolTrace};
+
+    matches!(
+        trace,
+        Trace::Protocol(ProtocolTrace::PhaseChanged {
+            to: Phase::Streaming,
+            ..
+        })
+    )
+}
+
+#[rstest::rstest]
+#[case::reading_it(stops_partway, a_chunk_is_written)]
+#[case::opening_it(Fifo::never_opens, a_book_is_streamed)]
+fn a_session_dropped_while_the_file_it_sends_is_stuck_holds_up_nothing_after_it(
+    #[case] replaced: fn(&Path) -> io::Result<Fifo>,
+    #[case] waits: fn(&Trace) -> bool,
+) {
+    in_time(move || {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Stuck - Cid.txt");
+        let (core, traces) = tracing();
+        let observer = core.observe();
+        let mut session = core.request(StartSend {
+            books: write_books(folder.path(), &[("Stuck - Cid.txt", TEXT_BOOK)]),
+            options: options(Admission::Open),
+        });
+        let _stuck = async_io::block_on(future::or(
+            async { panic!("the session ended: {:?}", (&mut session).await) },
+            sent_to_a_reader(&observer, &path, replaced, async {
+                until_traced(&traces, waits).await;
+                once_stuck().await;
+            }),
+        ));
+        drop(session);
+        delivers(&core, folder.path());
+        assert_eq!(left(&traces), 1);
     });
 }

@@ -16,7 +16,8 @@ use calibre_files_protocol::{
 };
 
 use crate::api::{BookFile, BookOutcome, IoKind};
-use crate::helper::Helper;
+use crate::helper::Lease;
+use crate::hooks::Hooks;
 use crate::trace::{CoreTrace, MetadataField, Trace};
 
 pub(crate) struct Prepared {
@@ -36,7 +37,11 @@ impl Drop for Reader {
 }
 
 /// On the helper, so the executor never blocks.
-pub(crate) async fn prepare(helper: &Helper, file: BookFile, reader: &Reader) -> Prepared {
+pub(crate) async fn prepare<H: Hooks>(
+    helper: &Lease<'_, H>,
+    file: BookFile,
+    reader: &Reader,
+) -> Prepared {
     let fallback = file.clone();
     let unwanted = Arc::clone(&reader.0);
     helper

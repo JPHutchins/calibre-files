@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use async_io::Async;
 
 use super::Streaming;
-use crate::helper::Helper;
+use crate::helper::Lease;
 use crate::hooks::Hooks;
 
 /// Once a write fails, the next wake reads that as the link closing.
@@ -61,7 +61,7 @@ pub(crate) fn is<M: std::error::Error + 'static>(error: &io::Error) -> bool {
 pub(crate) async fn chunk<H: Hooks>(
     streaming: &mut Streaming,
     link: &Async<TcpStream>,
-    helper: &Helper,
+    helper: &Lease<'_, H>,
     hooks: &H,
 ) -> io::Result<usize> {
     use std::io::Read;

@@ -16,7 +16,7 @@ use calibre_files_protocol::{
 
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
-use crate::helper::Helper;
+use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 
@@ -103,7 +103,7 @@ impl Connection {
 
     pub(crate) fn streaming<'a, H: Hooks>(
         &'a mut self,
-        helper: &'a Helper,
+        helper: &'a Lease<'_, H>,
         hooks: &'a H,
     ) -> Option<impl Future<Output = Activity> + 'a> {
         use write::chunk;

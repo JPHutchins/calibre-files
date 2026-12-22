@@ -58,7 +58,7 @@ pub(crate) async fn session<H: Hooks>(
     } = match read(core, &helper, &books, &control).await {
         Reading::Finished(all) => all,
         Reading::Stopped { so_far, cancel } => {
-            core.leave(&helper);
+            helper.retire();
             refuse_extensions(core, so_far.extensions);
             let ended = Ended {
                 cancels: Box::new([cancel]),
