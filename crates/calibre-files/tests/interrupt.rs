@@ -62,7 +62,8 @@ fn an_interrupt_ends_the_run_while_its_files_are_still_checked() {
     use calibre_files::exit::Exit;
     use calibre_files::send::run::run_with;
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, Milliseconds, SendOptions, SourcePolicy, StartSend,
+        Admission, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+        StartSend,
     };
 
     let (sent, ended) = mpsc::channel();
@@ -77,6 +78,7 @@ fn an_interrupt_ends_the_run_while_its_files_are_still_checked() {
             admission: Admission::Open,
             sources: SourcePolicy::default(),
             discovery: Discovery::Off,
+            replace: Replace::Always,
         };
         let core = Core::new();
         let mut reading = core.request(StartSend {

@@ -256,7 +256,7 @@ mod tests {
         use std::net::TcpListener;
 
         use calibre_files_core::{
-            Admission, Discovery, SendOptions, SourcePolicy, StartFailure, StartSend,
+            Admission, Discovery, Replace, SendOptions, SourcePolicy, StartFailure, StartSend,
             StartSendError,
         };
         use futures_lite::FutureExt;
@@ -277,6 +277,7 @@ mod tests {
                     admission: Admission::Open,
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
+                    replace: Replace::Always,
                 },
             },
             answer: None,

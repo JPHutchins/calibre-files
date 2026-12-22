@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use calibre_files_protocol::{Input, Millis};
+use calibre_files_protocol::{Input, Millis, ReplacementAnswer, ReplacementQuestion};
 
-use crate::api::{Deadline, ExtendError};
+use crate::api::{AnswerError, Deadline, ExtendError};
 use crate::connection;
 use crate::control::{Control, respond};
 use crate::hooks::Hooks;
@@ -72,8 +72,22 @@ pub(super) async fn on_control<H: Hooks>(
             respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
             Next::Continue(state)
         }
+        Control::AnswerReplacement {
+            question,
+            accept,
+            reply,
+        } => {
+            let (next, answered) = answered(fixed, state, question, accept).await;
+            if answered.is_err() {
+                fixed.core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::AnswerReplacement,
+                });
+            }
+            respond(&reply, answered);
+            next
+        }
         Control::Extend { by, reply } => {
-            let next = extended(fixed, state, by, identified, confirming.is_some()).await;
+            let next = extended(fixed, state, by, identified).await;
             match &next {
                 (_, Ok(deadline)) => respond(&reply, Ok(*deadline)),
                 (_, Err(error)) => {
@@ -88,16 +102,43 @@ pub(super) async fn on_control<H: Hooks>(
     }
 }
 
+async fn answered<H: Hooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
+    question: ReplacementQuestion,
+    accept: bool,
+) -> (Next, Result<ReplacementAnswer, AnswerError>) {
+    use calibre_files_protocol::Decision;
+
+    let open = state
+        .connection
+        .as_ref()
+        .and_then(|connection| connection.asking);
+    if open.is_none_or(|(asked, _)| asked != question) {
+        return (Next::Continue(state), Err(AnswerError::NotAsked));
+    }
+    let decision = if accept {
+        Decision::Accept
+    } else {
+        Decision::Decline
+    };
+    let input = Input::AnswerReplacement { question, decision };
+    (
+        connection::feed(fixed, state, input).await,
+        Ok(decision.into()),
+    )
+}
+
 async fn extended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
     by: Millis,
     identified: bool,
-    confirming: bool,
 ) -> (Next, Result<Deadline, ExtendError>) {
     use crate::api::DeadlineKind;
     use crate::connection::Connection;
 
+    let asked_until = |state: &Loop| state.connection.as_ref().and_then(Connection::asked_until);
     if !identified {
         let deadline = Millis(state.connect_deadline.0.saturating_add(by.0));
         (
@@ -110,24 +151,17 @@ async fn extended<H: Hooks>(
                 remaining: fixed.remaining(deadline),
             }),
         )
-    } else if confirming {
+    } else if asked_until(&state).is_some() {
         let next = connection::feed(fixed, state, Input::ExtendConfirmation { by }).await;
-        let deadline = if let Next::Continue(Loop {
-            connection:
-                Some(Connection {
-                    confirming: Some(until),
-                    ..
-                }),
-            ..
-        }) = &next
-        {
-            Ok(Deadline {
-                which: DeadlineKind::Confirmation,
-                remaining: fixed.remaining(*until),
-            })
-        } else {
-            Err(ExtendError::NothingToExtend)
-        };
+        let deadline = match &next {
+            Next::Continue(state) => asked_until(state),
+            Next::Done(_) => None,
+        }
+        .map(|(which, until)| Deadline {
+            which,
+            remaining: fixed.remaining(until),
+        })
+        .ok_or(ExtendError::NothingToExtend);
         (next, deadline)
     } else {
         (Next::Continue(state), Err(ExtendError::NothingToExtend))

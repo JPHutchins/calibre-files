@@ -7,7 +7,8 @@ use core::net::Ipv4Addr;
 use std::io;
 
 use calibre_files_protocol::{
-    DeclineReason, DeviceIdentity, Fate, Lpath, Millis, Password, SessionError,
+    DeclineReason, DeviceIdentity, Fate, Lpath, Millis, Password, Replacement, ReplacementQuestion,
+    SessionError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,7 @@ pub struct SendOptions {
     pub admission: Admission,
     pub sources: SourcePolicy,
     pub discovery: Discovery,
+    pub replace: Replace,
 }
 
 /// A password replaces the user's confirmation.
@@ -80,6 +82,18 @@ pub enum Admission {
     Confirm { timeout: Milliseconds },
     Password(#[serde(deserialize_with = "password")] Password),
     Open,
+}
+
+/// Whether a book on the reader's own list, under the same name with other contents, is replaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Replace {
+    /// Without asking the reader which books it has.
+    Always,
+    /// Without an answer in time, as for `Never`.
+    Ask { timeout: Milliseconds },
+    /// Such a book is left out, and so is every book when the reader's list can't be read.
+    Never,
 }
 
 /// When it's off, only a reader set to this computer's address connects.
@@ -136,6 +150,25 @@ pub enum ConfirmError {
     NotAwaitingConfirmation,
 }
 
+/// Answered as [`ReplacementAnswer::Accepted`] or [`ReplacementAnswer::Declined`].
+///
+/// [`ReplacementAnswer::Accepted`]: calibre_files_protocol::ReplacementAnswer::Accepted
+/// [`ReplacementAnswer::Declined`]: calibre_files_protocol::ReplacementAnswer::Declined
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerReplacement {
+    pub session: SessionId,
+    pub question: ReplacementQuestion,
+    pub accept: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum AnswerError {
+    UnknownSession,
+    /// Or not any more.
+    NotAsked,
+}
+
 /// The first stops gracefully; a second while the first is pending stops at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -173,6 +206,7 @@ pub struct Deadline {
 pub enum DeadlineKind {
     Connect,
     Confirmation,
+    Replacement,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -259,6 +293,18 @@ impl From<io::ErrorKind> for IoKind {
             io::ErrorKind::UnexpectedEof => Self::UnexpectedEof,
             io::ErrorKind::TimedOut => Self::TimedOut,
             _ => Self::Other,
+        }
+    }
+}
+
+impl From<Replace> for Replacement {
+    fn from(replace: Replace) -> Self {
+        match replace {
+            Replace::Always => Self::Always,
+            Replace::Ask { timeout } => Self::Ask {
+                timeout: timeout.into(),
+            },
+            Replace::Never => Self::Never,
         }
     }
 }

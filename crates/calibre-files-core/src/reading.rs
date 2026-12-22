@@ -61,9 +61,9 @@ pub(crate) async fn read<H: Hooks>(
 }
 
 impl SoFar {
-    /// A confirmation is refused, since no reader can be awaiting one yet.
+    /// An answer is refused, since nothing can have been asked yet.
     fn hear<H: Hooks>(mut self, core: &Core<H>, heard: Heard) -> Result<Self, Reading> {
-        use crate::api::ConfirmError;
+        use crate::api::{AnswerError, ConfirmError};
         use crate::trace::RefusedRequest;
 
         match heard {
@@ -83,6 +83,13 @@ impl SoFar {
                     request: RefusedRequest::Confirm,
                 });
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
+                Ok(self)
+            }
+            Heard::Asked(Control::AnswerReplacement { reply, .. }) => {
+                core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::AnswerReplacement,
+                });
+                respond(&reply, Err(AnswerError::NotAsked));
                 Ok(self)
             }
             Heard::Read(book) => {

@@ -215,6 +215,7 @@ def ours_scenario(spec: SessionSpec, paths: tuple[Path, ...]) -> Scenario:
 				else Admission(password=spec.password),
 				sources=Sources(local=True),
 				discovery="Off",
+				replace="Always",
 			),
 		)
 	)

@@ -25,15 +25,15 @@ use core::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 pub use api::{
-    Admission, BookFile, BookOutcome, BookReport, Cancel, ConfirmDevice, ConfirmError,
-    Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery, ExtendError, ExtendTimeout,
-    InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind, ReportReason, SendOptions,
-    SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped, UnknownSession,
-    ValidateInputs, Validated,
+    Admission, AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel,
+    ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery,
+    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind,
+    Replace, ReportReason, SendOptions, SessionId, SessionReport, StartFailure, StartSend,
+    StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 pub use calibre_files_protocol::{
     BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,
-    LeftOut, ListFault, SessionError, sanitized,
+    LeftOut, ListFault, ReplacementAnswer, ReplacementQuestion, SessionError, sanitized,
 };
 pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
 pub use helper::HELPER_THREAD;

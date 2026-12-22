@@ -12,15 +12,15 @@ use std::rc::Rc;
 
 use async_channel::Sender;
 use calibre_files_naming::Extension;
-use calibre_files_protocol::Books;
+use calibre_files_protocol::{Books, ReplacementAnswer};
 use futures_lite::{StreamExt, future, stream};
 use serde::Serialize;
 
 use crate::abort::Abort;
 use crate::api::{
-    Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline, ExtendError, ExtendTimeout,
-    InputProblem, InvalidInputs, IoKind, ProblemKind, SessionId, SessionReport, StartSend,
-    StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
+    AnswerError, AnswerReplacement, Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline,
+    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, ProblemKind, SessionId,
+    SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 use crate::control::Control;
 use crate::hooks::Hooks;
@@ -124,6 +124,28 @@ impl Request for ConfirmDevice {
                         .unwrap_or(Err(ConfirmError::NotAwaitingConfirmation))
                 }),
             },
+        }
+    }
+}
+
+impl sealed::Sealed for AnswerReplacement {}
+impl Request for AnswerReplacement {
+    type Response = ReplacementAnswer;
+    type Error = AnswerError;
+
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+        let (reply, response) = async_channel::bounded(1);
+        match running(core, self.session).map(|control| {
+            control.try_send(Control::AnswerReplacement {
+                question: self.question,
+                accept: self.accept,
+                reply,
+            })
+        }) {
+            Some(Ok(())) => {
+                Box::pin(async move { response.recv().await.unwrap_or(Err(AnswerError::NotAsked)) })
+            }
+            None | Some(Err(_)) => refused::<Self>(AnswerError::UnknownSession),
         }
     }
 }

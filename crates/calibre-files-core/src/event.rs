@@ -6,7 +6,10 @@
 use core::net::Ipv4Addr;
 
 use calibre_files_book::Text;
-use calibre_files_protocol::{BookIndex, BookLength, DeviceIdentity, HandshakeFailure, Lpath};
+use calibre_files_protocol::{
+    BookIndex, BookLength, DeviceIdentity, HandshakeFailure, Lpath, ReplacementAnswer,
+    ReplacementQuestion,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{BookOutcome, Milliseconds, SessionId, SessionReport};
@@ -45,6 +48,19 @@ pub enum EventKind {
     },
     ConfirmationRequested {
         remaining: Milliseconds,
+    },
+    /// By the reader's own list. A book in neither isn't on it, has a format the reader doesn't
+    /// accept, or couldn't be read or named.
+    BooksCompared {
+        same: Box<[BookIndex]>,
+        different: Box<[BookIndex]>,
+    },
+    ReplacementRequested {
+        question: ReplacementQuestion,
+        remaining: Milliseconds,
+    },
+    ReplacementSettled {
+        answer: ReplacementAnswer,
     },
     BookStarted {
         index: BookIndex,

@@ -49,6 +49,7 @@ pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) plan_to_user: Box<[usize]>,
     pub(crate) authentication: Authentication,
     pub(crate) confirmation: Confirmation,
+    pub(crate) replacement: Replacement,
     pub(crate) control: &'a Receiver<Control>,
     pub(crate) abort: &'a Abort,
     pub(crate) helper: &'a Lease<'a, H>,
@@ -236,7 +237,7 @@ impl<H: Hooks> Fixed<'_, H> {
             .unwrap_or(self.start)
     }
 
-    fn remaining(&self, until: Millis) -> crate::api::Milliseconds {
+    pub(crate) fn remaining(&self, until: Millis) -> crate::api::Milliseconds {
         crate::api::Milliseconds(until.0.saturating_sub(self.now().0))
     }
 
@@ -245,7 +246,7 @@ impl<H: Hooks> Fixed<'_, H> {
             books: self.books.clone(),
             authentication: self.authentication.clone(),
             confirmation: self.confirmation,
-            replacement: Replacement::Always,
+            replacement: self.replacement,
         }
     }
 
@@ -268,6 +269,7 @@ impl Loop {
     fn with_cancel(self, reply: Sender<Stopped>) -> Self {
         Self {
             cancels: self.cancels.iter().cloned().chain([reply]).collect(),
+            connection: self.connection.map(Connection::settled),
             ..self
         }
     }

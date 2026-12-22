@@ -55,6 +55,7 @@ pub enum CoreTrace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum RefusedRequest {
     Confirm,
+    AnswerReplacement,
     Extend,
 }
 

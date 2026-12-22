@@ -15,7 +15,7 @@ use calibre_files_protocol::Fate;
 use calibre_files_test_support::{
     Chunked, Ending, ReaderError, ReaderScript, Received, Trickle, session,
 };
-use common::{connect, listening, options, until, write_books};
+use common::{connect, listening, options, outcomes, until, write_books};
 
 /// Far more than the loopback socket buffers hold, so a reader that stops reading blocks writes.
 const HUGE: usize = 32 * 1024 * 1024;
@@ -86,14 +86,6 @@ fn huge_book(
     )
 }
 
-fn fates(report: &SessionReport) -> Vec<BookOutcome> {
-    report
-        .books
-        .iter()
-        .map(|book| book.outcome.clone())
-        .collect()
-}
-
 #[test]
 fn a_pause_within_the_deadline_still_delivers_the_book() {
     let (report, _, received, sha256) = huge_book(
@@ -106,7 +98,7 @@ fn a_pause_within_the_deadline_still_delivers_the_book() {
         Duration::ZERO,
     );
     assert_eq!(report.reason, ReportReason::Completed);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::Delivered)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(Fate::Delivered)]);
     let received = received.unwrap();
     assert_eq!(received.ending, Ending::Ejected);
     assert_eq!(received.books[0].sha256, sha256);
@@ -124,7 +116,10 @@ fn a_stall_past_the_deadline_fails_the_session_long_before_the_reader_closes() {
         Duration::ZERO,
     );
     assert_eq!(report.reason, ReportReason::WriteTimedOut);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::PossiblyPartial)]);
+    assert_eq!(
+        outcomes(&report),
+        [BookOutcome::Sent(Fate::PossiblyPartial)]
+    );
     assert!(took < Duration::from_secs(5), "the core took {took:?}");
     assert_eq!(received.unwrap().ending, Ending::Closed);
 }
@@ -141,7 +136,10 @@ fn an_abort_during_a_stalled_write_ends_the_session_at_once() {
         Duration::from_secs(2),
     );
     assert_eq!(report.reason, ReportReason::Aborted);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::PossiblyPartial)]);
+    assert_eq!(
+        outcomes(&report),
+        [BookOutcome::Sent(Fate::PossiblyPartial)]
+    );
     assert!(took < Duration::from_secs(2), "the abort took {took:?}");
 }
 
@@ -158,7 +156,7 @@ fn a_graceful_cancel_during_a_paused_write_lets_the_book_finish() {
         Duration::from_secs(1),
     );
     assert_eq!(report.reason, ReportReason::Completed);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::Delivered)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(Fate::Delivered)]);
     let received = received.unwrap();
     assert_eq!(received.ending, Ending::Ejected);
     assert_eq!(received.books[0].sha256, sha256);
@@ -196,7 +194,7 @@ fn a_reader_that_trickles_is_judged_by_each_gap_not_the_whole_book(
         Duration::ZERO,
     );
     assert_eq!(report.reason, reason);
-    assert_eq!(fates(&report), [BookOutcome::Sent(fate)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(fate)]);
     if reason == ReportReason::Completed {
         assert!(
             took > Duration::from_secs(3),

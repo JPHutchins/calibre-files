@@ -55,7 +55,7 @@ impl Applied {
             }
             Output::AwaitingConfirmation { until } => {
                 fixed.emit(EventKind::ConfirmationRequested {
-                    remaining: crate::api::Milliseconds(until.0.saturating_sub(fixed.now().0)),
+                    remaining: fixed.remaining(*until),
                 });
                 Self {
                     connection: Connection {
@@ -65,9 +65,36 @@ impl Applied {
                     ..self
                 }
             }
-            Output::OnReader(_)
-            | Output::AwaitingReplacement { .. }
-            | Output::ReplacementSettled(_) => self,
+            Output::OnReader(on_reader) => {
+                let by_user = |books: &[BookIndex]| {
+                    books.iter().map(|&book| fixed.user_index(book)).collect()
+                };
+                fixed.emit(EventKind::BooksCompared {
+                    same: by_user(&on_reader.same),
+                    different: by_user(&on_reader.different),
+                });
+                self
+            }
+            Output::AwaitingReplacement { question, until } => {
+                fixed.emit(EventKind::ReplacementRequested {
+                    question: *question,
+                    remaining: fixed.remaining(*until),
+                });
+                Self {
+                    connection: Connection {
+                        asking: Some((*question, *until)),
+                        ..self.connection
+                    },
+                    ..self
+                }
+            }
+            Output::ReplacementSettled(answer) => {
+                fixed.emit(EventKind::ReplacementSettled { answer: *answer });
+                Self {
+                    connection: self.connection.settled(),
+                    ..self
+                }
+            }
             Output::Outcome(outcome) => {
                 fixed.emit(EventKind::BookFinished {
                     index: fixed.user_index(outcome.book),

@@ -45,6 +45,7 @@ class Options(Model, frozen=True):
 	admission: Literal["Open"] | Admission
 	sources: Sources
 	discovery: Literal["Answer", "Off"]
+	replace: Literal["Always"]
 
 
 class StartSend(Model, frozen=True):

@@ -290,8 +290,8 @@ mod tests {
         use futures_lite::future::poll_once;
 
         use crate::{
-            Admission, BookFile, Cancel, Core, Discovery, Milliseconds, ReportReason, SendOptions,
-            SessionId, SourcePolicy, StartSend,
+            Admission, BookFile, Cancel, Core, Discovery, Milliseconds, Replace, ReportReason,
+            SendOptions, SessionId, SourcePolicy, StartSend,
         };
 
         let core = Core::new();
@@ -306,6 +306,7 @@ mod tests {
                 admission: Admission::Open,
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
+                replace: Replace::Always,
             },
         });
         drop(core.request(Cancel {

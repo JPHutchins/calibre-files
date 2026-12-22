@@ -11,9 +11,11 @@ use std::net::TcpStream;
 
 use async_io::Async;
 use calibre_files_protocol::{
-    BookIndex, BookLength, Input, Millis, Output, ProtocolTrace, Session, SessionEnd,
+    BookIndex, BookLength, Input, Millis, Output, ProtocolTrace, ReplacementQuestion, Session,
+    SessionEnd,
 };
 
+use crate::api::DeadlineKind;
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
 use crate::helper::{Held, Lease};
@@ -38,6 +40,8 @@ pub(crate) struct Connection {
     streaming: Option<Streaming>,
     pub(crate) identified: bool,
     pub(crate) confirming: Option<Millis>,
+    /// About the reader's list; answered, overtaken or timed out, it is `None` again.
+    pub(crate) asking: Option<(ReplacementQuestion, Millis)>,
     /// The reader opened with the reply it owed an earlier connection: this continues it.
     stale: bool,
     heard: Heard,
@@ -85,6 +89,22 @@ impl Connection {
             ..self
         }
     }
+
+    pub(crate) fn settled(self) -> Self {
+        Self {
+            asking: None,
+            ..self
+        }
+    }
+
+    /// The deadline that an extension moves.
+    pub(crate) fn asked_until(&self) -> Option<(DeadlineKind, Millis)> {
+        self.asking
+            .map(|(_, until)| (DeadlineKind::Replacement, until))
+            .or(self
+                .confirming
+                .map(|until| (DeadlineKind::Confirmation, until)))
+    }
 }
 
 impl Connection {
@@ -97,6 +117,7 @@ impl Connection {
             streaming: None,
             identified: false,
             confirming: None,
+            asking: None,
             stale: false,
             heard: Heard::Nothing,
             health: Health::Sound,
