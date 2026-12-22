@@ -35,7 +35,7 @@ pub struct Library {
     pub series: Option<LibrarySeries>,
 }
 
-/// A series as calibre stores it; the index is whatever float the book gave, unbounded.
+/// `index` is whatever float the book gave, unbounded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LibrarySeries {
@@ -43,8 +43,6 @@ pub struct LibrarySeries {
     pub index: f64,
 }
 
-/// What `calibredb add` stores for `metadata`: the OPF's fields where present, the filename
-/// pattern's where not, then calibre's computed sorts.
 #[must_use]
 pub fn add(metadata: &BookMetadata) -> Library {
     add_traced(metadata).0
@@ -108,8 +106,7 @@ pub(crate) fn add_traced(metadata: &BookMetadata) -> (Library, Vec<NamingTrace>)
     )
 }
 
-/// `metadata_from_filename` with the default pattern `(?P<title>.+) - (?P<author>[^_]+)`, after
-/// `_` becomes a space; the whole stem is the title when it doesn't match.
+/// `metadata_from_filename` with the default pattern `(?P<title>.+) - (?P<author>[^_]+)`.
 fn from_filename(file_name: &str) -> (String, Vec<String>) {
     let stem = file_name
         .rsplit_once('.')
@@ -129,8 +126,7 @@ fn from_filename(file_name: &str) -> (String, Vec<String>) {
     )
 }
 
-/// The leftmost match of `.+ - [^_]+`: the greedy title runs to the last ` - ` before a newline
-/// that leaves an author, overlapping separators included.
+/// The leftmost match of `.+ - [^_]+`.
 fn pattern(stem: &str) -> Option<(&str, &str)> {
     stem.char_indices()
         .filter(|(start, _)| {
@@ -162,8 +158,7 @@ fn pattern(stem: &str) -> Option<(&str, &str)> {
         })
 }
 
-/// `db.write.single_text`: stripped, whitespace collapsed except the non-breaking spaces, and
-/// `None` when nothing is left.
+/// calibre's `db.write.single_text`.
 fn stored(text: &str) -> Option<String> {
     let breaks = |character: char| {
         is_space(character) && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
@@ -181,7 +176,7 @@ fn stored(text: &str) -> Option<String> {
     Some(collapsed).filter(|text| !strip(text).is_empty())
 }
 
-/// The languages adapter: undetermined dropped, duplicates merged.
+/// calibre's languages adapter.
 fn stored_languages(languages: Vec<String>) -> Vec<String> {
     uniq_by(
         &languages
@@ -192,8 +187,7 @@ fn stored_languages(languages: Vec<String>) -> Vec<String> {
     )
 }
 
-/// The authors adapter: each one split on `&` and stored, empty ones dropped, case-insensitive
-/// duplicates merged.
+/// calibre's authors adapter.
 fn stored_authors(authors: &[String]) -> Vec<String> {
     let kept = uniq_by(
         &authors

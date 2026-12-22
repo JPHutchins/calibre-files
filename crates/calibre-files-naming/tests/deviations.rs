@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Where calibre-files deliberately names a book differently from calibre, one test each.
+//! Each difference from calibre here is deliberate.
 
 #![allow(clippy::unwrap_used)]
 

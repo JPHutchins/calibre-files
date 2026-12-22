@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! calibre's lpath pipeline for a loose book file, with calibre-files' hardening on top.
-
 mod articles;
 mod filenames;
 mod hardening;
@@ -25,7 +23,7 @@ pub use sorting::{author_to_author_sort, authors_to_string, string_to_authors, t
 pub use unihandecode::ascii_text;
 pub use upload::upload_path;
 
-/// A book's extension with its dot, lowercased as calibre stores formats.
+/// Lowercased, as calibre stores formats.
 ///
 /// ```
 /// use calibre_files_naming::Extension;
@@ -59,7 +57,6 @@ impl Extension {
     }
 }
 
-/// What naming observed, for the executor to forward to `tracing`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NamingTrace {
     TitleFromFilename,
@@ -74,21 +71,17 @@ pub enum NamingTrace {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Named {
     pub lpath: Lpath,
-    /// The record calibre's library holds for the book, which the lpath was made from.
+    /// What the lpath was made from.
     pub library: Library,
     pub traces: Box<[NamingTrace]>,
 }
 
-/// Neither calibre's path, hardened, nor the uuid fallback is a valid `Lpath`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamingError {
     pub calibre: LpathError,
     pub fallback: LpathError,
 }
 
-/// The lpath calibre would send for this book, hardened into a valid [`Lpath`]; when that can't
-/// be done, `<uuid><extension>`.
-///
 /// # Errors
 ///
 /// [`NamingError`] when even the uuid fallback isn't a valid `Lpath`, which a valid

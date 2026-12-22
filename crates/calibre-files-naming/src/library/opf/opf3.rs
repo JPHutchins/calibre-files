@@ -75,7 +75,7 @@ fn refines<'tree>(
     })
 }
 
-/// The last refinement of `property`, as `properties_for_id` keeps it.
+/// The last one wins, as in `properties_for_id`.
 fn last_property<'tree>(refinements: &[Refine<'tree>], property: &str) -> Option<&'tree str> {
     refinements
         .iter()
@@ -104,8 +104,7 @@ const RESERVED_PREFIXES: [(&str, &str); 8] = [
     ("xsd", "http://www.w3.org/2001/XMLSchema#"),
 ];
 
-/// `read_prefixes`: the reserved prefixes, overridden by `name: uri` pairs in the package's
-/// `prefix` attribute, the last pair of a name winning.
+/// calibre's `read_prefixes`.
 fn prefixes(root: &Element) -> Vec<(String, String)> {
     let words: Vec<&str> = attribute(root, None, "prefix")
         .unwrap_or_default()
@@ -172,8 +171,7 @@ pub(super) fn read(root: &Element, metadata: &MetadataTree) -> Read {
     }
 }
 
-/// `read_series`' first choice: the first named `belongs-to-collection` refined as a series,
-/// its index the `group-position`.
+/// `read_series`' first choice.
 fn collection(metadata: &MetadataTree, prefixes: &[(String, String)]) -> Option<LibrarySeries> {
     children(metadata, OPF, "meta")
         .filter(|meta| attribute(meta, None, "property") == Some("belongs-to-collection"))
@@ -191,7 +189,7 @@ fn collection(metadata: &MetadataTree, prefixes: &[(String, String)]) -> Option<
         })
 }
 
-/// `read_series`' fallback: calibre's own `calibre:series` and `calibre:series_index` metas.
+/// `read_series`' fallback.
 fn legacy_series(metadata: &MetadataTree) -> Option<LibrarySeries> {
     let contents = |name: &'static str| {
         children(metadata, OPF, "meta")
@@ -209,7 +207,7 @@ fn legacy_series(metadata: &MetadataTree) -> Option<LibrarySeries> {
         })
 }
 
-/// The main title, with any subtitle after `: `, and its sort.
+/// The title, then its sort.
 fn titles(
     metadata: &MetadataTree,
     prefixes: &[(String, String)],
@@ -251,7 +249,7 @@ fn titles(
     (title, title_sort.map(str::to_owned))
 }
 
-/// The credited authors in display order, and the sorts of those that have one.
+/// The names, then the sorts of those that have one.
 fn authors(metadata: &MetadataTree, prefixes: &[(String, String)]) -> (Vec<String>, Vec<String>) {
     let is_role = |refinements: &[Refine<'_>], wanted: &str| {
         refinements
@@ -317,7 +315,6 @@ fn authors(metadata: &MetadataTree, prefixes: &[(String, String)]) -> (Vec<Strin
     )
 }
 
-/// The editors, deduplicated by name with the last one kept, when no author is credited.
 fn editors(authors: &[Author]) -> Vec<&Author> {
     let editors: Vec<&Author> = authors.iter().filter(|author| author.editor).collect();
     uniq_by(&editors, |earlier, later| earlier.name == later.name)

@@ -14,8 +14,6 @@ use crate::filenames::{ascii_filename, shorten_components_to};
 use crate::library::Library;
 use crate::python::strip;
 
-/// The lpath calibre's wireless driver sends for `library`, with `extension` including its dot.
-///
 /// ```
 /// use calibre_files_naming::{Library, upload_path};
 ///
@@ -34,7 +32,7 @@ pub fn upload_path(library: &Library, extension: &str) -> String {
     upload_path_measured(library, extension).0
 }
 
-/// The lpath, and the length it would have had without shortening.
+/// With the length it would have had without shortening.
 pub(crate) fn upload_path_measured(library: &Library, extension: &str) -> (String, usize) {
     let rendered = format!(
         "{title} - {authors}",
@@ -53,7 +51,7 @@ pub(crate) fn upload_path_measured(library: &Library, extension: &str) -> (Strin
     )
 }
 
-/// The driver's steps after `get_components`, with or without its two shortening passes.
+/// The driver's steps after `get_components`.
 fn assemble(components: &[String], extension: &str, shorten: bool) -> String {
     let first_pass = if shorten {
         shorten_components_to(Lpath::MAX_BYTES.saturating_sub(1), components, false)
@@ -81,7 +79,6 @@ fn assemble(components: &[String], extension: &str, shorten: bool) -> String {
     .join("/")
 }
 
-/// The last component with the extension, sanitized again, a leading `.` or `_` becoming `x`.
 fn with_extension(component: &str, extension: &str) -> String {
     let sanitized = ascii_filename(&format!("{component}{extension}"));
     match sanitized.strip_prefix(['.', '_']) {
@@ -90,7 +87,6 @@ fn with_extension(component: &str, extension: &str) -> String {
     }
 }
 
-/// The template formatter's value: path separators become `_`.
 fn template_value(value: &str) -> String {
     value.replace(['/', '\\'], "_")
 }

@@ -5,9 +5,8 @@ use calibre_files_protocol::{Lpath, LpathError};
 
 use crate::NamingTrace;
 
-/// Repairs what `Lpath` refuses in calibre's path: a forbidden byte's character becomes `_`, and
-/// a reserved device name gets `_` after its stem, in place of the stem's dot when that dot isn't
-/// the extension's, so the path doesn't grow. Anything else is left for the caller.
+/// A reserved device name's `_` takes the place of its stem's dot when that dot isn't the
+/// extension's, so the path doesn't grow.
 pub(crate) fn harden(candidate: String) -> (Result<Lpath, LpathError>, Vec<NamingTrace>) {
     let repaired =
         (0..=candidate.len()).try_fold((candidate, Vec::new()), |(candidate, traces), _| {

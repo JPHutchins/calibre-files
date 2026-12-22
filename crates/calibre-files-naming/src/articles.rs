@@ -4,7 +4,6 @@
 //
 // Ported from calibre's resources/default_tweaks.py (per_language_title_sort_articles).
 
-/// One alternative of a language's leading-article pattern.
 pub(crate) enum Article {
     /// The word, then one or more spaces.
     Word(&'static str),

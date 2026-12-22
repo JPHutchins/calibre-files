@@ -20,7 +20,7 @@ pub(super) const OPF: &str = "http://www.idpf.org/2007/opf";
 pub(super) const DC: &str = "http://purl.org/dc/elements/1.1/";
 pub(super) const MARC: &str = "http://id.loc.gov/vocabulary/";
 
-/// What the OPF says, before calibre fills in anything missing.
+/// Before calibre fills in anything missing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Read {
     pub(crate) title: Option<String>,
@@ -31,7 +31,7 @@ pub(crate) struct Read {
     pub(crate) series: Option<LibrarySeries>,
 }
 
-/// calibre's index for a series that names none.
+/// calibre's own default.
 pub(super) const DEFAULT_SERIES_INDEX: f64 = 1.0;
 
 pub(crate) fn read(package: &Package) -> Read {
@@ -42,7 +42,7 @@ pub(crate) fn read(package: &Package) -> Read {
     }
 }
 
-/// `parse_opf_version`'s major number, 2 when the attribute doesn't start with an integer.
+/// `parse_opf_version`'s major number.
 fn version(root: &Element) -> u64 {
     attribute(root, None, "version")
         .and_then(|version| {
@@ -95,7 +95,7 @@ pub(super) fn name_ends_with(element: &Element, needle: &str) -> bool {
         .ends_with(needle)
 }
 
-/// `get_text`: a `meta` element's `content` when it has one, otherwise its text.
+/// calibre's `get_text`.
 pub(super) fn text(element: &Element) -> &str {
     attribute(element, None, "content")
         .filter(|_| name_ends_with(element, "meta"))

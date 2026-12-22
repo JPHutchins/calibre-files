@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Whatever a book file says, naming gives a valid lpath without falling back to the uuid.
-
 #![allow(clippy::unwrap_used)]
 
 use calibre_files_book::{Attribute, BookMetadata, Element, MetadataTree, Name, Package, Text};
