@@ -27,7 +27,8 @@ impl Fifo {
         })
     }
 
-    /// Opening it and reading `bytes` works, but the read after them doesn't return.
+    /// Opening it and reading `bytes` works, but the read after them doesn't return. More
+    /// bytes than the pipe holds would block this call.
     ///
     /// # Errors
     ///

@@ -35,7 +35,7 @@ fn in_time(test: impl FnOnce() + Send + 'static) {
     running.join().unwrap();
 }
 
-/// Long enough for the helper to be opening the stuck file.
+/// Long enough for the helper to be opening or reading the stuck file.
 async fn once_stuck() {
     async_io::Timer::after(Duration::from_millis(200)).await;
 }
