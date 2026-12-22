@@ -9,6 +9,8 @@ use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::script::Listed;
+
 /// What a recursive async step returns.
 pub(crate) type Step<'link, T> = Pin<Box<dyn Future<Output = T> + 'link>>;
 
@@ -17,6 +19,7 @@ const MAX_PREFIX_DIGITS: usize = 6;
 const OK: u8 = 0;
 const GET_DEVICE_INFORMATION: u8 = 3;
 const FREE_SPACE: u8 = 5;
+const GET_BOOK_COUNT: u8 = 6;
 const SEND_BOOK: u8 = 8;
 const GET_INITIALIZATION_INFO: u8 = 9;
 const NOOP: u8 = 12;
@@ -47,6 +50,7 @@ pub enum JsonCategory {
 pub(crate) enum FromServer {
     GetInitializationInfo(InitializationInfoArgs),
     GetDeviceInformation,
+    GetBookCount(BookCountArgs),
     SendBook(SendBookArgs),
     FreeSpace,
     Noop(NoopArgs),
@@ -59,6 +63,17 @@ pub(crate) struct InitializationInfoArgs {
     pub(crate) calibre_version: [u16; 3],
     #[serde(rename = "passwordChallenge", default)]
     pub(crate) password_challenge: Option<Box<str>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[expect(clippy::struct_excessive_bools, reason = "calibre's wire schema")]
+pub(crate) struct BookCountArgs {
+    pub(crate) can_stream: bool,
+    pub(crate) can_scan: bool,
+    pub(crate) will_use_cached_metadata: bool,
+    pub(crate) supports_sync: bool,
+    pub(crate) can_support_book_format_sync: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -112,6 +127,8 @@ struct Empty {}
 pub(crate) enum Reply<'a> {
     InitializationInfo(InitializationInfoReply<'a>),
     DeviceInformation(DeviceInformationReply<'a>),
+    BookCount { count: u64 },
+    Listed(&'a Listed),
     FreeSpace,
     Empty,
     Error { message: &'a str },
@@ -158,6 +175,14 @@ pub(crate) struct DeviceInformationReply<'a> {
 #[derive(Serialize)]
 pub(crate) struct DeviceInfo<'a> {
     pub(crate) device_name: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BookCountReply {
+    will_stream: bool,
+    will_scan: bool,
+    count: u64,
 }
 
 #[derive(Serialize)]
@@ -247,6 +272,7 @@ pub(crate) fn decode(json: &[u8]) -> Result<FromServer, WireError> {
         GET_DEVICE_INFORMATION => {
             body::<Empty>(json).map(|Empty {}| FromServer::GetDeviceInformation)
         }
+        GET_BOOK_COUNT => body(json).map(FromServer::GetBookCount),
         SEND_BOOK => body(json).map(FromServer::SendBook),
         FREE_SPACE => body::<Empty>(json).map(|Empty {}| FromServer::FreeSpace),
         NOOP => body(json).map(FromServer::Noop),
@@ -266,6 +292,15 @@ pub(crate) async fn write_reply<W: AsyncWrite + Unpin>(
     let json = match reply {
         Reply::InitializationInfo(info) => serde_json::to_string(&(OK, info)),
         Reply::DeviceInformation(info) => serde_json::to_string(&(OK, info)),
+        Reply::BookCount { count } => serde_json::to_string(&(
+            OK,
+            BookCountReply {
+                will_stream: true,
+                will_scan: true,
+                count: *count,
+            },
+        )),
+        Reply::Listed(listed) => serde_json::to_string(&(OK, listed)),
         Reply::FreeSpace => serde_json::to_string(&(
             OK,
             FreeSpaceReply {

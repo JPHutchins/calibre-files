@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use serde::Serialize;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderScript {
     pub device_name: Box<str>,
@@ -11,6 +13,8 @@ pub struct ReaderScript {
     pub accepted_extensions: Box<[Box<str>]>,
     /// By lpath.
     pub refused: Box<[Box<str>]>,
+    pub listed: Box<[Listed]>,
+    pub list_fault: Option<ListFault>,
     /// The empty `OK` a reconnecting KOReader still owes.
     pub opens_with_stale_reply: bool,
     /// Answers `SEND_BOOK`, then holds the link without reading the book.
@@ -20,6 +24,22 @@ pub struct ReaderScript {
     pub trickles_on_book: Option<Trickle>,
     /// Leaves the eject unanswered this long, then closes.
     pub holds_eject: Option<Duration>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub uuid: Box<str>,
+    pub lpath: Box<str>,
+}
+
+/// The entries in `listed` still arrive, as KOReader hears nothing until it has sent them all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListFault {
+    CountsTo(u64),
+    /// An `ERROR` in place of the first entry.
+    OpensWithError,
+    /// Between the count and the first entry.
+    Pauses(Duration),
 }
 
 /// `gap` comes before each piece.
@@ -42,6 +62,8 @@ impl Default for ReaderScript {
                 .map(|&extension| extension.into())
                 .collect(),
             refused: Box::new([]),
+            listed: Box::new([]),
+            list_fault: None,
             opens_with_stale_reply: false,
             stalls_on_book: None,
             pauses_on_book: None,

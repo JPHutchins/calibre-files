@@ -10,7 +10,7 @@ use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, StreamExt, stream};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 
-use crate::script::{ReaderScript, Trickle};
+use crate::script::{ListFault, ReaderScript, Trickle};
 use crate::wire::{
     self, DeviceInfo, DeviceInformationReply, ExtensionPathLengths, FromServer,
     InitializationInfoReply, NoopArgs, Reply, SentMetadata, WireError, decode, read_frame,
@@ -47,6 +47,7 @@ pub enum Heard {
         answer: Box<str>,
     },
     DeviceInformation,
+    BookCount,
     SendBook,
     FreeSpace,
     Noop,
@@ -179,6 +180,7 @@ async fn next<S: AsyncRead + AsyncWrite + Unpin>(
             answer: password_hash(script, arguments.password_challenge.as_deref()).into(),
         },
         FromServer::GetDeviceInformation => Heard::DeviceInformation,
+        FromServer::GetBookCount(_) => Heard::BookCount,
         FromServer::SendBook(_) => Heard::SendBook,
         FromServer::FreeSpace => Heard::FreeSpace,
         FromServer::Noop(NoopArgs { ejecting: false }) => Heard::Noop,
@@ -217,6 +219,7 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
             )
             .await
         }
+        FromServer::GetBookCount(_) => send_list(link, script).await,
         FromServer::SendBook(book) if script.refused.contains(&book.lpath) => {
             answered(
                 link,
@@ -266,6 +269,30 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
         }
         FromServer::DisplayMessage(message) => Ok(Step::Message(message.message)),
     }
+}
+
+async fn send_list<S: AsyncWrite + Unpin>(
+    link: &mut S,
+    script: &ReaderScript,
+) -> Result<Step, ReaderError> {
+    let count = match script.list_fault {
+        Some(ListFault::CountsTo(count)) => count,
+        _ => u64::try_from(script.listed.len()).unwrap_or(u64::MAX),
+    };
+    write_reply(link, &Reply::BookCount { count }).await?;
+    match script.list_fault {
+        Some(ListFault::OpensWithError) => {
+            write_reply(link, &Reply::Error { message: "broken" }).await?;
+        }
+        Some(ListFault::Pauses(pause)) => {
+            async_io::Timer::after(pause).await;
+        }
+        Some(ListFault::CountsTo(_)) | None => {}
+    }
+    for listed in &script.listed {
+        write_reply(link, &Reply::Listed(listed)).await?;
+    }
+    Ok(Step::Answered)
 }
 
 async fn answered<S: AsyncWrite + Unpin>(

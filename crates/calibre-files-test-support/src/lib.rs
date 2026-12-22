@@ -21,7 +21,7 @@ pub use scenario::{
     Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,
     run,
 };
-pub use script::{ReaderScript, Trickle};
+pub use script::{ListFault, Listed, ReaderScript, Trickle};
 pub use wire::{JsonCategory, SentMetadata, WireError};
 
 /// calibre's default port for its wireless device server.
