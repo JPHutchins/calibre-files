@@ -8,7 +8,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Color;
 use ratatui::text::Line;
 
-use super::clean;
 use super::screen::Palette;
 use super::wrap::columns;
 
@@ -44,7 +43,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: P
         .spacing(1)
         .areas(row);
         frame.render_widget(place(index.saturating_add(1)), place_area);
-        frame.render_widget(clean(&file_name(&book.file)), name_area);
+        frame.render_widget(file_name(&book.file), name_area);
         frame.render_widget(state(&book.state, roomy, palette), state_area);
         if let Some(length) = book.state.length() {
             frame.render_widget(Line::from(size(length.get())).right_aligned(), size_area);

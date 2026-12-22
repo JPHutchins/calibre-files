@@ -8,7 +8,6 @@ use ratatui::style::Color;
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Block, Clear, Paragraph};
 
-use super::clean;
 use super::screen::Palette;
 use super::wrap::wrapped;
 
@@ -24,7 +23,7 @@ pub(super) fn draw(
     question: &Question,
     palette: Palette,
 ) {
-    let question = clean(&question.to_string());
+    let question = question.to_string();
     let width = window.width.saturating_sub(4).min(WIDEST);
     let rows: Vec<&str> = wrapped(&question, width.saturating_sub(4))
         .into_iter()
