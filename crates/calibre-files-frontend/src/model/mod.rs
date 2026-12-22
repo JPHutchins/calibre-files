@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod end;
+mod stop;
 
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
-    BookFile, BookIndex, Cancel, ConfirmDevice, DeviceText, DiscoveryStatus, Event, EventKind,
-    SessionId, StartSendError,
+    BookFile, BookIndex, ConfirmDevice, DeviceText, DiscoveryStatus, Event, EventKind, SessionId,
+    StartSendError,
 };
 
 use crate::boundary::{Action, Answer, CoreRequest, Input, Output, Question, Timer, Unstarted};
@@ -89,18 +90,6 @@ impl Model {
         }
     }
 
-    fn stopped(self) -> (Self, Vec<Output>) {
-        let first = (self.stops == 0).then_some(Output::Notice(Notice::Stopping));
-        let request = self.session.map(|session| stop(session, self.stops));
-        (
-            Self {
-                stops: self.stops.saturating_add(1),
-                ..self
-            },
-            first.into_iter().chain(request).collect(),
-        )
-    }
-
     fn answered(self, answer: Answer) -> (Self, Vec<Output>) {
         let confirm = self.session.map(|session| {
             Output::Request(CoreRequest::Confirm(ConfirmDevice {
@@ -137,7 +126,7 @@ impl Model {
     fn observed(self, event: Event) -> (Self, Vec<Output>) {
         let queued: Vec<Output> = match self.session {
             None => (0..self.stops)
-                .map(|earlier| stop(event.session, earlier))
+                .map(|earlier| stop::request(event.session, earlier))
                 .collect(),
             Some(_) => Vec::new(),
         };
@@ -374,15 +363,6 @@ impl Model {
             outputs,
         )
     }
-}
-
-fn stop(session: SessionId, earlier: u8) -> Output {
-    let cancel = Cancel { session };
-    Output::Request(if earlier == 0 {
-        CoreRequest::Cancel(cancel)
-    } else {
-        CoreRequest::Abort(cancel)
-    })
 }
 
 #[cfg(test)]
