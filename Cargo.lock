@@ -365,6 +365,7 @@ dependencies = [
  "async-executor",
  "async-io",
  "calibre-files-core",
+ "calibre-files-frontend",
  "calibre-files-protocol",
  "futures-lite",
  "rstest",

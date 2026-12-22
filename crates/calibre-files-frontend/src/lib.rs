@@ -6,6 +6,7 @@
 mod boundary;
 mod model;
 mod notice;
+mod pick;
 mod view;
 
 pub use boundary::{
@@ -13,6 +14,7 @@ pub use boundary::{
 };
 pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, shown_path, size, tenths};
+pub use pick::{KOREADER_EXTENSIONS, koreader_takes};
 pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, Run, View};
 
 /// `setup` once, `present` before the first step and after each one, `teardown` at the end.
