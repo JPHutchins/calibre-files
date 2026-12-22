@@ -184,3 +184,55 @@ fn a_second_stop_during_a_stuck_read_changes_nothing_and_both_are_answered() {
         assert_eq!(answers, (Ok(Stopped::Cancelled), Ok(Stopped::Cancelled)));
     });
 }
+
+#[test]
+fn a_check_dropped_while_the_helper_is_stuck_is_let_go_of() {
+    in_time(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let stuck = Fifo::new(folder.path());
+        let (core, left) = tracing();
+        let mut session = core.request(StartSend {
+            books: Box::new([stuck.book()]),
+            options: options(Admission::Open),
+        });
+        let mut checking = core.request(ValidateInputs {
+            books: write_books(folder.path(), &[("Ready - Ann.txt", TEXT_BOOK)]),
+        });
+        async_io::block_on(async {
+            assert!(future::poll_once(&mut session).await.is_none());
+            once_stuck().await;
+            assert!(future::poll_once(&mut checking).await.is_none());
+        });
+        drop(session);
+        drop(checking);
+        delivers(&core, folder.path());
+        assert_eq!(left(), 1);
+    });
+}
+
+#[test]
+fn a_stuck_check_dropped_before_its_session_holds_up_nothing_after_it() {
+    in_time(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let stuck = Fifo::new(folder.path());
+        let ready = write_books(folder.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
+        let (core, left) = tracing();
+        let mut session = core.request(StartSend {
+            books: Box::new([stuck.book()]),
+            options: options(Admission::Open),
+        });
+        let mut checking = core.request(ValidateInputs {
+            books: ready.clone(),
+        });
+        async_io::block_on(async {
+            assert!(future::poll_once(&mut session).await.is_none());
+            once_stuck().await;
+            assert!(future::poll_once(&mut checking).await.is_none());
+        });
+        drop(checking);
+        assert!(async_io::block_on(core.request(ValidateInputs { books: ready })).is_ok());
+        drop(session);
+        delivers(&core, folder.path());
+        assert_eq!(left(), 1);
+    });
+}
