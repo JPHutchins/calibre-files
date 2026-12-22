@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The client's side of the wire, as KOReader's calibre plugin speaks it: length-prefixed JSON
-//! arrays, decoded strictly against the opcode each one carries.
-
 use core::future::Future;
 use core::pin::Pin;
 use std::io;
@@ -12,7 +9,7 @@ use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize, Serializer};
 
-/// A future a recursive async step returns, borrowing its link.
+/// What a recursive async step returns.
 pub(crate) type Step<'link, T> = Pin<Box<dyn Future<Output = T> + 'link>>;
 
 const MAX_PREFIX_DIGITS: usize = 6;
@@ -46,7 +43,6 @@ pub enum JsonCategory {
     Eof,
 }
 
-/// Everything the server may send the reader.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FromServer {
     GetInitializationInfo(InitializationInfoArgs),
@@ -80,7 +76,6 @@ pub(crate) struct SendBookArgs {
     pub(crate) metadata: SentMetadata,
 }
 
-/// The metadata a `SEND_BOOK` carries, as the reader keeps it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SentMetadata {
@@ -114,7 +109,6 @@ pub(crate) struct DisplayMessageArgs {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
-/// What the reader answers, as KOReader shapes each reply.
 pub(crate) enum Reply<'a> {
     InitializationInfo(InitializationInfoReply<'a>),
     DeviceInformation(DeviceInformationReply<'a>),
@@ -149,7 +143,6 @@ pub(crate) struct InitializationInfoReply<'a> {
     pub(crate) version_ok: bool,
 }
 
-/// KOReader's `extensionPathLengths`: every accepted extension mapped to one length.
 pub(crate) struct ExtensionPathLengths<'a> {
     pub(crate) extensions: &'a [Box<str>],
     pub(crate) length: u32,
@@ -212,7 +205,6 @@ impl From<serde_json::Error> for WireError {
     }
 }
 
-/// The next frame's JSON, or [`WireError::Closed`] when the server closed between frames.
 pub(crate) async fn read_frame<R: AsyncRead + Unpin>(
     reader: &mut R,
 ) -> Result<Box<[u8]>, WireError> {
@@ -222,7 +214,7 @@ pub(crate) async fn read_frame<R: AsyncRead + Unpin>(
     Ok(b"[".iter().copied().chain(rest).collect())
 }
 
-/// The decimal length up to the opening `[`, which it consumes.
+/// Consumes the opening `[`.
 fn read_prefix<R: AsyncRead + Unpin>(
     reader: &mut R,
     digits: Vec<u8>,

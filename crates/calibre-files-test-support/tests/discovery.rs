@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Discovery answering a reader's hello, unavailable with every port taken, and off. The ports
-//! are fixed, so the cases run one after another in this binary of their own. Another program
-//! may hold some of them, as the oracle's calibre does beside the local gate, so a case speaks
-//! only to the port the session reports.
+//! The ports are fixed, so the cases run one after another in this binary of their own. Another
+//! program may hold some of them, as the oracle's calibre does beside the local gate, so a case
+//! speaks only to the port the session reports.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -31,7 +30,6 @@ fn discovery_answers_or_is_unavailable_or_off() {
     off_is_off();
 }
 
-/// The session's port and discovery status, once it listens.
 fn listening_with(kind: &EventKind) -> Option<(u16, DiscoveryStatus)> {
     match kind {
         EventKind::Listening {
@@ -41,7 +39,6 @@ fn listening_with(kind: &EventKind) -> Option<(u16, DiscoveryStatus)> {
     }
 }
 
-/// Run a session with `discovery` until `user` is done with it, then cancel it.
 fn with_session<T>(
     discovery: Discovery,
     user: impl AsyncFnOnce(&Core, u16, DiscoveryStatus) -> T,
@@ -92,7 +89,7 @@ fn a_hello_is_answered_with_the_session_port_and_reported() {
     });
 }
 
-/// Every discovery port is held, by this test or by another program.
+/// By this test or by another program.
 fn hold_every_port() -> Vec<UdpSocket> {
     DISCOVERY_PORTS
         .iter()

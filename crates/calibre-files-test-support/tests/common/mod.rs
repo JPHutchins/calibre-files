@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core against the scripted reader, in one process, on one thread.
-
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
 use core::net::Ipv4Addr;
@@ -39,7 +37,6 @@ pub fn options(admission: Admission) -> SendOptions {
     }
 }
 
-/// The port the session listens on, from its first event.
 pub async fn listening(observer: &Observer<Event>) -> u16 {
     match observer.next().await.map(|event| event.kind) {
         Some(EventKind::Listening { port, .. }) => port,
@@ -47,7 +44,6 @@ pub async fn listening(observer: &Observer<Event>) -> u16 {
     }
 }
 
-/// Every event until the session ends.
 pub async fn events(observer: &Observer<Event>) -> Vec<EventKind> {
     let kind = observer.next().await.map(|event| event.kind);
     match kind {
@@ -66,7 +62,6 @@ pub async fn connect(port: u16) -> Async<TcpStream> {
         .unwrap()
 }
 
-/// Send `books` to one scripted reader that connects once the core listens.
 pub fn send_to_reader<H: Hooks>(
     core: &Core<H>,
     request: StartSend,
@@ -81,7 +76,6 @@ pub fn send_to_reader<H: Hooks>(
     }))
 }
 
-/// The first event `wanted` picks out, skipping the rest.
 pub async fn until<T>(observer: &Observer<Event>, wanted: impl Fn(&EventKind) -> Option<T>) -> T {
     let kind = observer.next().await.map(|event| event.kind);
     match kind.as_ref().and_then(&wanted) {

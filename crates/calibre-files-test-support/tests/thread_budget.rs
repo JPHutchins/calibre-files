@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core never runs more threads than the main thread, the reactor and one blocking helper,
-//! whatever requests overlap. No test harness: the session runs on the process's main thread, as the CLI's does.
+//! No test harness: the session runs on the process's main thread, as the CLI's does.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -183,8 +182,7 @@ mod linux {
         assert_within_budget(&samples.borrow(), &main);
     }
 
-    /// Validate `books` again and again, sampling the threads after each, until `done`; how many
-    /// finished while `listening`.
+    /// How many finished while `listening`.
     async fn validate_until<H: calibre_files_core::Hooks>(
         core: &Core<H>,
         books: &[BookFile],
@@ -212,7 +210,7 @@ mod linux {
         .await
     }
 
-    /// Every read is sampled as it completes, after the helper ran it.
+    /// Sampled after the helper ran each read.
     fn sampling_reads(samples: &Rc<RefCell<Vec<Vec<Task>>>>) -> Chunked {
         let chunked = Chunked::new(SMALL_READS);
         (1..=READS).for_each(|read| {
@@ -244,7 +242,6 @@ mod linux {
         );
     }
 
-    /// Every sample within the budget, then the settled threads it checked.
     fn assert_within_budget(samples: &[Vec<Task>], main: &Task) -> Vec<Task> {
         assert_eq!(
             samples.iter().find(|sample| !within_budget(sample, main)),
@@ -259,9 +256,8 @@ mod linux {
         after
     }
 
-    /// The main thread and at most two more: the reactor and the helper, each at most once, either
-    /// of them perhaps not yet named and so still under the main thread's name, as both are
-    /// spawned from it.
+    /// The reactor or the helper is perhaps not yet named and so still under the main thread's
+    /// name, as both are spawned from it.
     fn within_budget(sample: &[Task], main: &Task) -> bool {
         let named = |name: &str| sample.iter().filter(|task| task.name == name).count();
         sample.contains(main)
@@ -304,7 +300,7 @@ mod linux {
             .unwrap()
     }
 
-    /// The process's threads, from `/proc/self/task`; one that ends while it is read is left out.
+    /// A thread that ends while it is read is left out.
     fn threads() -> Vec<Task> {
         std::fs::read_dir("/proc/self/task")
             .unwrap()

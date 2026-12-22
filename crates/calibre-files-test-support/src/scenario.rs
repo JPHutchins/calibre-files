@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The core driven with fixed answers, as the oracle and the Windows gate run it: a scenario in,
-//! a flat verdict out, with no wall-clock or path in it so two runs compare byte for byte.
+//! A verdict has no wall-clock or path in it, so two runs compare byte for byte.
 
 use std::io::Write;
 use std::rc::Rc;
@@ -29,14 +28,12 @@ pub struct Scenario {
     pub stop: Option<Stop>,
 }
 
-/// How the scripted user answers the confirmation, once asked.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Answer {
     pub action: Action,
-    /// Push the confirmation deadline out by this much first.
+    /// Extended before the wait for `after`.
     pub extend_by: Option<Milliseconds>,
-    /// Then wait this long before answering.
     pub after: Milliseconds,
 }
 
@@ -47,7 +44,7 @@ pub enum Action {
     Cancel,
 }
 
-/// `cancels` cancels, issued as the `read`th small read of book bytes completes.
+/// `read` counts small reads of book bytes.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stop {
@@ -143,8 +140,8 @@ impl From<&SessionReport> for Verdict {
     }
 }
 
-/// Run `scenario` to its report, announcing `listening <json>` on stdout as soon as the core
-/// listens, so a harness knows when to start the reader.
+/// Announces `listening <json>` on stdout as soon as the core listens, so a harness knows when to
+/// start the reader.
 ///
 /// # Errors
 ///
@@ -184,7 +181,6 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
         .map(|report| Verdict::from(&report))
 }
 
-/// The scripted user: says where the core listens, and answers the confirmation as told.
 async fn user<H: calibre_files_core::Hooks>(
     core: &Core<H>,
     observer: &Observer<Event>,
@@ -237,14 +233,13 @@ async fn user<H: calibre_files_core::Hooks>(
     }
 }
 
-/// Where the core listens, as the harness reads it.
 #[derive(Serialize)]
 struct Listening {
     port: u16,
     discovery: DiscoveryStatus,
 }
 
-/// One line on stdout, flushed at once: the harness waits on it.
+/// Flushed at once: the harness waits on it.
 pub fn announce(line: &str) {
     let mut stdout = std::io::stdout().lock();
     drop(writeln!(stdout, "{line}").and_then(|()| stdout.flush()));

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! The scripted reader for the Windows gate: `scripted-reader <book>` discovers a server on
-//! loopback, takes one session, and prints `received <json>`. It fails unless exactly that book
-//! arrived, byte for byte, and the server ejected it.
-
 use core::net::Ipv4Addr;
 use core::time::Duration;
 use std::net::TcpStream;
@@ -16,7 +12,7 @@ use calibre_files_test_support::{Ending, ReaderScript, Received, announce, disco
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-/// What arrived, without anything that varies between runs.
+/// Nothing here varies between runs.
 #[derive(Serialize)]
 struct Summary {
     ejected: bool,
@@ -68,13 +64,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// How many times the reader asks for a server, and how long each attempt takes at least, unless
-/// a server answers.
+/// Each attempt takes at least [`EACH_ANSWER_WITHIN`], unless a server answers.
 const DISCOVERY_ATTEMPTS: u32 = 30;
 const EACH_ANSWER_WITHIN: Duration = Duration::from_secs(1);
 
-/// The port a server on loopback announces, asking again until one answers, so a server that is
-/// still starting is found once it listens.
+/// Asks again until one answers, so a server that is still starting is found once it listens.
 async fn discovered() -> Result<u16, calibre_files_test_support::ReaderError> {
     use core::convert::identity;
     use std::io;

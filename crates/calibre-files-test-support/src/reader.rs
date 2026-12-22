@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A reader that answers like KOReader's calibre plugin, with a few scripted variations, and
-//! records what it was sent.
-
 use core::net::Ipv4Addr;
 use std::io;
 use std::net::UdpSocket;
@@ -31,22 +28,20 @@ pub struct ReaderScript {
     pub version: Box<str>,
     pub password: Option<Box<str>>,
     pub accepted_extensions: Box<[Box<str>]>,
-    /// Lpaths answered with `ERROR`, as a reader that refuses the book.
+    /// By lpath.
     pub refused: Box<[Box<str>]>,
-    /// Open the connection with the empty `OK` a reconnecting KOReader still owes.
+    /// The empty `OK` a reconnecting KOReader still owes.
     pub opens_with_stale_reply: bool,
-    /// Answer `SEND_BOOK`, then hold the link without reading the book, as a reader that hangs.
+    /// Answers `SEND_BOOK`, then holds the link without reading the book.
     pub stalls_on_book: Option<Duration>,
-    /// Answer `SEND_BOOK`, wait this long, then read the book, as a reader that pauses.
+    /// Answers `SEND_BOOK`, waits, then reads the book.
     pub pauses_on_book: Option<Duration>,
-    /// Read each book in pieces, waiting before each, as a slow reader.
     pub trickles_on_book: Option<Trickle>,
-    /// Leave the eject unanswered this long, then close, as a reader that stops responding once
-    /// it has every book.
+    /// Leaves the eject unanswered this long, then closes.
     pub holds_eject: Option<Duration>,
 }
 
-/// A book read `piece` bytes at a time, with `gap` before each piece.
+/// `gap` comes before each piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trickle {
     pub piece: usize,
@@ -65,7 +60,6 @@ pub struct ReceivedBook {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ending {
     Ejected,
-    /// The server closed the link without an eject.
     Closed,
 }
 
@@ -74,14 +68,11 @@ pub struct Received {
     pub books: Box<[ReceivedBook]>,
     pub messages: Box<[Box<str>]>,
     pub ending: Ending,
-    /// Every message the server sent, in order.
     pub heard: Box<[Heard]>,
 }
 
-/// One message from the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
-    /// With the challenge it carried and the hash answered.
     InitializationInfo {
         challenge: Option<Box<str>>,
         answer: Box<str>,
@@ -100,7 +91,6 @@ pub enum ReaderError {
     NotAnAnnouncement,
 }
 
-/// One message handled.
 enum Step {
     Answered,
     Book(ReceivedBook),
@@ -140,9 +130,6 @@ impl From<io::Error> for ReaderError {
     }
 }
 
-/// Broadcast `hello` to `host` on every port and return the session port the first answer
-/// announces.
-///
 /// # Errors
 ///
 /// When the socket fails, or the answer isn't calibre's announcement.
@@ -155,7 +142,7 @@ pub async fn discover(host: Ipv4Addr, ports: &[u16]) -> Result<u16, ReaderError>
     announced_port(&answer(&socket, ports.len()).await?).ok_or(ReaderError::NotAnAnnouncement)
 }
 
-/// The first datagram, past the resets Windows reports for `hello`s sent to closed ports.
+/// Past the resets Windows reports for `hello`s sent to closed ports.
 fn answer(socket: &Async<UdpSocket>, resets_left: usize) -> wire::Step<'_, io::Result<Box<[u8]>>> {
     Box::pin(async move {
         let mut datagram = [0_u8; 256];
@@ -181,8 +168,6 @@ fn announced_port(announcement: &[u8]) -> Option<u16> {
         .ok()
 }
 
-/// Answer one connection until the server ejects or closes it.
-///
 /// # Errors
 ///
 /// When a frame is malformed, isn't what the server may send, or the link fails mid-frame.
@@ -342,8 +327,6 @@ async fn answered<S: AsyncWrite + Unpin>(
     Ok(Step::Answered)
 }
 
-/// KOReader's answer to a challenge: the hex SHA-1 of the password then the challenge, or empty
-/// without either.
 fn password_hash(script: &ReaderScript, challenge: Option<&str>) -> String {
     script
         .password

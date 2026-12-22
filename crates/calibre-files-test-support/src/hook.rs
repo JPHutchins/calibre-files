@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Book bytes in small reads, with an action armed on a chosen read or on a book's preparation, so
-//! a test acts at an exact point without sleeping; and every trace, kept for the test to read.
+//! An armed action lets a test act at an exact point without sleeping.
 
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -10,8 +9,6 @@ use std::rc::Rc;
 
 use calibre_files_core::{Hooks, Trace};
 
-/// At most `most` bytes per read, the armed actions run as reads and preparations complete, and
-/// writes given `write_deadline` of no progress.
 pub struct Chunked {
     most: usize,
     hooks: Rc<Reads>,
@@ -19,9 +16,8 @@ pub struct Chunked {
     traces: Rc<RefCell<Vec<Trace>>>,
 }
 
-/// Counts reads and preparations over the core's whole life, every session's, and runs each armed
-/// action as its read completes, before its bytes are written, or as its preparation completes.
-/// An action may arm another for a later read or preparation; one armed for a count already
+/// Counts over the core's whole life, every session's. An action runs before its read's bytes are
+/// written, and may arm another for a later read or preparation; one armed for a count already
 /// reached never runs.
 #[derive(Default)]
 pub struct Reads {
@@ -31,7 +27,6 @@ pub struct Reads {
     armed_prepared: RefCell<Vec<Armed>>,
 }
 
-/// An action and the read, or the preparation, it waits for.
 type Armed = (usize, Rc<dyn Fn()>);
 
 impl Chunked {
@@ -60,7 +55,6 @@ impl Chunked {
         Rc::clone(&self.hooks)
     }
 
-    /// Every trace so far, in order.
     #[must_use]
     pub fn traces(&self) -> Rc<RefCell<Vec<Trace>>> {
         Rc::clone(&self.traces)
@@ -68,13 +62,12 @@ impl Chunked {
 }
 
 impl Reads {
-    /// Run `action` once the `read`th read, counted from 1 across every book, completes.
+    /// `read` is counted from 1 across every book.
     pub fn arm(&self, read: usize, action: Box<dyn Fn()>) {
         self.armed.borrow_mut().push((read, Rc::from(action)));
     }
 
-    /// Run `action` once the `book`th book, counted from 1 across every session, has been prepared,
-    /// before the next is.
+    /// `book` is counted from 1 across every session; the action runs before the next is prepared.
     pub fn arm_prepared(&self, book: usize, action: Box<dyn Fn()>) {
         self.armed_prepared
             .borrow_mut()
@@ -112,7 +105,7 @@ impl Hooks for Chunked {
     }
 }
 
-/// The actions armed for `at`, cloned out of the cell, so running them may arm more.
+/// Cloned out of the cell, so running them may arm more.
 fn due(armed: &RefCell<Vec<Armed>>, at: usize) -> Vec<Rc<dyn Fn()>> {
     armed
         .borrow()

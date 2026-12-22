@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! Whole sessions of the core against the scripted reader, over loopback.
-
 #![allow(clippy::unwrap_used)]
 
 mod common;
@@ -208,7 +206,6 @@ fn asked(kind: &EventKind) -> Option<()> {
     matches!(kind, EventKind::ConfirmationRequested { .. }).then_some(())
 }
 
-/// One book behind the user's confirmation, answered with `accept` as soon as it's asked.
 fn confirmed_session(
     accept: bool,
 ) -> (
@@ -328,8 +325,7 @@ fn a_second_cancel_aborts_and_the_first_resolves_the_same() {
     assert_eq!(received.unwrap().ending, Ending::Ejected);
 }
 
-/// Two long books through the small-reads hook, with `stops` cancels issued as read `at`
-/// completes, before its bytes are written.
+/// The cancels go out before the bytes of read `at` are written.
 fn stopped_mid_book(
     stops: usize,
     at: usize,
