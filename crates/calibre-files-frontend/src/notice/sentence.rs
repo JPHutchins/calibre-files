@@ -211,7 +211,11 @@ fn not_started(formatter: &mut Formatter<'_>, error: &StartSendError) -> fmt::Re
 }
 
 fn problem_with(formatter: &mut Formatter<'_>, problem: &InputProblem) -> fmt::Result {
-    let book = &problem.book.0;
+    use std::path::Path;
+
+    use super::name::shown_path;
+
+    let book = shown_path(Path::new(&*problem.book.0));
     match problem.kind {
         ProblemKind::NotFound => write!(formatter, "{book}: not found"),
         ProblemKind::NotAFile => write!(formatter, "{book}: not a file"),
@@ -259,7 +263,7 @@ impl fmt::Display for Numbered {
             formatter,
             "{short}, {name}",
             short = self.short(),
-            name = self.file.as_ref().map_or("", file_name)
+            name = self.file.as_ref().map_or_else(String::new, file_name)
         )
     }
 }

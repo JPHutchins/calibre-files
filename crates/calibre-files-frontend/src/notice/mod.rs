@@ -12,7 +12,7 @@ use calibre_files_core::{
 };
 use serde::{Deserialize, Serialize};
 
-pub use name::file_name;
+pub use name::{file_name, shown_path};
 pub use sentence::{percent, size, tenths};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

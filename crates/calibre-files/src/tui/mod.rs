@@ -199,7 +199,7 @@ fn due(outputs: &[Output], drawn: Option<Instant>, now: Instant) -> bool {
 /// The names are cleaned before they are in a sentence, so that one ending in an unfinished escape
 /// sequence can't swallow the rest of it.
 fn cleaned(notice: Notice) -> Notice {
-    let named = |file: &BookFile| BookFile(clean(file_name(file)).into());
+    let named = |file: &BookFile| BookFile(clean(&file_name(file)).into());
     let numbered = |book: Numbered| Numbered {
         file: book.file.as_ref().map(named),
         ..book

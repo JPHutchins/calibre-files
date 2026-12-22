@@ -501,6 +501,45 @@ fn invalid_books_are_each_named_on_stderr_or_summarized_in_json() {
 }
 
 #[test]
+fn a_hostile_name_is_one_plain_line_and_never_hides_what_follows_it() {
+    use calibre_files_core::{InputProblem, ProblemKind};
+    use calibre_files_frontend::{Notice, Numbered, Output};
+
+    let shown = |path: &str| {
+        let file = || BookFile(path.into());
+        let book = || Numbered {
+            index: BookIndex(0),
+            of: 1,
+            file: Some(file()),
+        };
+        Renderer::new(settings(Format::Human, Verbosity::Milestones))
+            .render(
+                &[
+                    Output::Notice(Notice::Sending {
+                        book: book(),
+                        length: BookLength::new(1000).unwrap(),
+                    }),
+                    Output::Notice(Notice::Finished {
+                        book: book(),
+                        outcome: BookOutcome::TooLarge,
+                    }),
+                    Output::Notice(Notice::PartialBook { file: file() }),
+                    Output::Notice(Notice::Problem(InputProblem {
+                        book: file(),
+                        kind: ProblemKind::NotFound,
+                    })),
+                ],
+                &Moment::now(),
+            )
+            .1
+    };
+    let plain = shown("/books/Dune .epub");
+    assert_eq!(plain.len(), 4);
+    assert_eq!(shown("/books/Du\u{1b}[31mne\n\u{202e}.epub"), plain);
+    assert_eq!(shown("/books\u{1b}]0;/Dune .epub\u{9d}0;"), plain);
+}
+
+#[test]
 fn the_timestamp_is_rfc3339_utc() {
     let stamp = Moment::now().stamp;
     let shape: String = stamp
