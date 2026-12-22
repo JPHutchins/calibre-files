@@ -19,7 +19,11 @@ use calibre_files_core::BookFile;
 /// ```
 #[must_use]
 pub fn file_name(book: &BookFile) -> String {
-    let path = Path::new(&*book.0);
+    last_part(&book.0)
+}
+
+pub(crate) fn last_part(path: &str) -> String {
+    let path = Path::new(path);
     path.file_name().map_or_else(
         || shown_path(path),
         |name| shown_part(&name.to_string_lossy()),
