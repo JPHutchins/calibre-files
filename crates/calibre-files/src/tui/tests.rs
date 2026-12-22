@@ -27,7 +27,7 @@ const UNFINISHED: &str = "/books/Dune.epub\u{1b}]0;";
 const UNFINISHED_FOLDER: &str = "/books\u{1b}]0;/Dune.epub";
 
 #[derive(Default)]
-struct Recording(RefCell<Vec<String>>);
+pub(super) struct Recording(pub(super) RefCell<Vec<String>>);
 
 impl Sink for Recording {
     fn out(&self, line: &str) {
@@ -263,18 +263,22 @@ fn a_panic_elsewhere_is_printed_once_the_terminal_is_back() {
 fn a_tui_that_never_started_is_a_usage_error_and_one_that_failed_later_an_abort() {
     let gone = || io::Error::other("gone");
     assert_eq!(
-        failure(&Failed::Starting(gone())),
+        failure(&Failed::Starting(gone()), "the send was stopped"),
         (
             "the TUI couldn't start (gone); --ui console needs no screen".to_owned(),
             Exit::Usage
         )
     );
     assert_eq!(
-        failure(&Failed::Showing(gone())),
+        failure(&Failed::Showing(gone()), "the send was stopped"),
         (
             "the TUI failed (gone), so the send was stopped".to_owned(),
             Exit::Aborted
         )
+    );
+    assert_eq!(
+        failure(&Failed::Showing(gone()), "nothing was sent").0,
+        "the TUI failed (gone), so nothing was sent"
     );
 }
 

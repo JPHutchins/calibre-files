@@ -81,6 +81,7 @@ fn send(args: &SendArgs) -> Exit {
             Ui::Console => send::run::run(plan, &send::confirm::Stdin, &Std),
             Ui::Tui => tui::run(
                 plan,
+                None,
                 Palette::choose(std::env::var_os("NO_COLOR").as_deref()),
                 &Std,
             ),

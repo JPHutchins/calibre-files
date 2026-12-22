@@ -16,7 +16,7 @@ use std::io;
 use std::time::Instant;
 
 use calibre_files_core::{Core, Event, EventKind};
-use calibre_files_frontend::{Frontend, Notice, Output, Timer, View};
+use calibre_files_frontend::{Frontend, Notice, Output, Place, Timer, View};
 use ratatui::Frame;
 
 use crate::cli::Format;
@@ -26,6 +26,7 @@ use crate::exit::Exit;
 use crate::send::Plan;
 use crate::send::run::{Failed, after, run_with};
 use keys::Keys;
+use pick::{Picked, pick};
 use screen::{Palette, Scene};
 use terminal::{Device, Held, Tty};
 
@@ -33,33 +34,41 @@ use terminal::{Device, Held, Tty};
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
 
-pub fn run(plan: Plan, palette: Palette, sink: &impl Sink) -> Exit {
+pub fn run(plan: Plan, start: Option<Place>, palette: Palette, sink: &impl Sink) -> Exit {
+    use crate::folders;
+
     let Plan { books, options, .. } = plan;
-    run_with(
-        &Core::new(),
-        books,
-        options,
-        &Keys::default(),
-        &mut Tui::new(Tty::default(), palette, sink),
-        after(Timer::FirewallHint),
-    )
-    .unwrap_or_else(|failed| {
-        let (why, exit) = failure(&failed);
+    let keys = Keys::default();
+    let mut tui = Tui::new(Tty::default(), palette, sink);
+    let failed = |failed, so| {
+        let (why, exit) = failure(&failed, so);
         sink.err(&why);
         exit
-    })
+    };
+    match start.map_or(Ok(Picked::Books(books)), |start| {
+        pick(&mut tui, || keys.struck(), start, folders::read)
+    }) {
+        Ok(Picked::Books(books)) => run_with(
+            &Core::new(),
+            books,
+            options,
+            &keys,
+            &mut tui,
+            after(Timer::FirewallHint),
+        )
+        .unwrap_or_else(|error| failed(error, "the send was stopped")),
+        Ok(Picked::Nothing) => Exit::Stopped,
+        Err(error) => failed(error, "nothing was sent"),
+    }
 }
 
-fn failure(failed: &Failed<io::Error>) -> (String, Exit) {
+fn failure(failed: &Failed<io::Error>, so: &str) -> (String, Exit) {
     match failed {
         Failed::Starting(error) => (
             format!("the TUI couldn't start ({error}); --ui console needs no screen"),
             Exit::Usage,
         ),
-        Failed::Showing(error) => (
-            format!("the TUI failed ({error}), so the send was stopped"),
-            Exit::Aborted,
-        ),
+        Failed::Showing(error) => (format!("the TUI failed ({error}), so {so}"), Exit::Aborted),
     }
 }
 
