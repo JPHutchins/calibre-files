@@ -436,9 +436,60 @@ fn nothing_follows_the_end() {
             BookOutcome::Sent(Fate::NotSent),
         ],
     );
-    let (model, _) = run([ended(&report)]);
-    let (_, after) = model.step(Input::Action(Action::Stop));
-    assert_eq!(after, []);
+    let (model, _) = run([event(listening(DiscoveryStatus::Off)), ended(&report)]);
+    for late in [
+        Input::Action(Action::Stop),
+        Input::Action(Action::Answer(Answer::Yes)),
+        Input::Due(Timer::FirewallHint),
+        event(connected()),
+    ] {
+        assert_eq!(model.clone().step(late), (model.clone(), vec![]));
+    }
+}
+
+fn completed() -> Input {
+    let delivered = || BookOutcome::Sent(Fate::Delivered);
+    ended(&report(ReportReason::Completed, [delivered(), delivered()]))
+}
+
+#[test]
+fn a_stop_asked_for_before_the_end_is_the_users_own_however_the_run_ended() {
+    use crate::view::Run;
+
+    let stop = || Input::Action(Action::Stop);
+    let run_after = |inputs: Vec<Input>| run(inputs).0.view().run;
+    assert_eq!(run_after(vec![event(connected())]), Run::Underway);
+    assert_eq!(run_after(vec![event(connected()), stop()]), Run::Underway);
+    assert_eq!(run_after(vec![event(connected()), completed()]), Run::Ended);
+    assert_eq!(
+        run_after(vec![event(connected()), stop(), completed()]),
+        Run::Stopped
+    );
+    assert_eq!(run_after(vec![completed(), stop()]), Run::Ended);
+    let (checking, _) = Model::new(books()).step(stop());
+    assert_eq!(checking.view().run, Run::Stopped);
+}
+
+#[test]
+fn once_the_run_has_ended_it_no_longer_listens_or_asks() {
+    let asking = || {
+        event(EventKind::ConfirmationRequested {
+            remaining: Milliseconds(120_000),
+        })
+    };
+    let answer = || Input::Action(Action::Answer(Answer::Yes));
+    let started = || [event(listening(DiscoveryStatus::Off)), event(connected())];
+    let confirmation = |inputs: Vec<Input>| {
+        let (model, _) = run(started().into_iter().chain(inputs).chain([completed()]));
+        assert_eq!(model.view().listening, None);
+        model.view().confirmation.clone()
+    };
+    assert_eq!(confirmation(vec![]), Confirming::NotAsked);
+    assert_eq!(confirmation(vec![asking()]), Confirming::Unanswered);
+    assert_eq!(
+        confirmation(vec![asking(), answer()]),
+        Confirming::Answered(Answer::Yes)
+    );
 }
 
 #[test]

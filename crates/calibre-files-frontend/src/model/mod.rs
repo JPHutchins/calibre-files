@@ -37,8 +37,11 @@ enum Stage {
 impl Model {
     #[must_use]
     pub fn new(books: Box<[BookFile]>) -> Self {
+        use crate::view::Run;
+
         Self {
             view: View {
+                run: Run::Underway,
                 listening: None,
                 reader: Reader::Unheard,
                 books: books
@@ -76,7 +79,9 @@ impl Model {
             Input::Action(Action::Stop) => self.stopped(),
             Input::Action(Action::Answer(answer)) => match self.view.confirmation {
                 Confirming::Asking(_) => self.answered(answer),
-                Confirming::NotAsked | Confirming::Answered(_) => (self, Vec::new()),
+                Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered => {
+                    (self, Vec::new())
+                }
             },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();

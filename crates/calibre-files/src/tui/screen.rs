@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 
 use calibre_files_core::DiscoveryStatus;
-use calibre_files_frontend::{Confirming, Listening, Notice, Reader, View};
+use calibre_files_frontend::{Confirming, Listening, Notice, Reader, Run, View};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect, Spacing};
 use ratatui::style::{Color, Style};
@@ -131,7 +131,11 @@ fn title(listening: Option<&Listening>) -> String {
 fn reader(view: &View) -> String {
     match &view.reader {
         Reader::Unheard if view.reading() => "Reading the books…".to_owned(),
-        Reader::Unheard => "Reader: none yet".to_owned(),
+        Reader::Unheard => match view.run {
+            Run::Underway => "Reader: none yet",
+            Run::Ended | Run::Stopped => "Reader: none",
+        }
+        .to_owned(),
         Reader::Heard { from } => format!("Reader: heard from {from}, not connected"),
         Reader::Connected { from, identity } => {
             format!("Reader: {name} at {from}", name = identity.name.as_str())
