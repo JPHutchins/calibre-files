@@ -3,6 +3,7 @@
 
 mod books;
 mod dialog;
+mod hangup;
 pub mod keys;
 mod notices;
 pub mod screen;

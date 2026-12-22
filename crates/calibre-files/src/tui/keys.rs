@@ -27,7 +27,10 @@ impl Asker for Keys {
     }
 
     fn presses(&self) -> impl Stream<Item = Press> {
+        use super::hangup::hung_up;
+
         heard(core::iter::repeat_with(next), || terminal::size().ok())
+            .or(stream::once_future(hung_up()).map(|()| Press::Action(Action::Stop)))
     }
 }
 

@@ -18,17 +18,17 @@ use crate::pty::{ENTER, Ended, Terminal};
 
 /// The part of the question that is drawn in one piece.
 const ASKED: &str = "[y/N]";
-const CTRL_C: &str = "\u{3}";
+pub const CTRL_C: &str = "\u{3}";
 
-struct Send {
-    terminal: Terminal,
-    port: u16,
-    folder: TempDir,
+pub struct Send {
+    pub terminal: Terminal,
+    pub port: u16,
+    pub folder: TempDir,
 }
 
 /// A port for this test alone, below those the OS hands out: with this many sends at once, one of
 /// those can go to another test's connection before the send listens on it.
-fn unused_port() -> u16 {
+pub fn unused_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static TAKEN: AtomicU32 = AtomicU32::new(0);
@@ -67,7 +67,7 @@ fn send_in(
     )
 }
 
-fn send_by(
+pub fn send_by(
     launched: impl FnOnce(Command) -> Command,
     (rows, columns): (u16, u16),
     book_bytes: usize,
@@ -114,7 +114,7 @@ fn slowly() -> ReaderScript {
     }
 }
 
-fn exited(ended: &Ended, code: i32, last_line: &str) {
+pub fn exited(ended: &Ended, code: i32, last_line: &str) {
     assert_eq!(ended.status.code(), Some(code), "{ended:?}");
     assert_eq!(
         ended.after_the_screen().trim_end().lines().last(),
@@ -469,7 +469,7 @@ const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
 /// The shell's own process group, which is the foreground one.
 const CHILD: &str = r#""$@"; exit $?"#;
 
-fn in_a_shell(script: &str, program: &Command) -> Command {
+pub fn in_a_shell(script: &str, program: &Command) -> Command {
     let mut shell = Command::new("bash");
     shell
         .args(["-c", script, "bash"])

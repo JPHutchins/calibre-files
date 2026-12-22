@@ -37,7 +37,7 @@ dbus-secret-service = "4.2"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["process", "termios"] }
+rustix = { version = "1.1.6", features = ["event", "process", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
 crossterm_winapi = "0.9.1"
