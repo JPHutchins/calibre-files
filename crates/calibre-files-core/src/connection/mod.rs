@@ -16,7 +16,7 @@ use calibre_files_protocol::{
 
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
-use crate::helper::Lease;
+use crate::helper::{Held, Lease};
 use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 
@@ -65,7 +65,7 @@ impl Heard {
 struct Streaming {
     book: BookIndex,
     /// On the executor between reads; on the helper during one. `Err` when it didn't open.
-    file: Result<Option<File>, io::ErrorKind>,
+    file: Result<Option<Held<File>>, io::ErrorKind>,
     sent: u64,
     length: BookLength,
 }
@@ -368,7 +368,7 @@ async fn start_streaming<H: Hooks>(
 async fn opened<H: Hooks>(
     fixed: &Fixed<'_, H>,
     planned: Option<usize>,
-) -> Result<Option<File>, io::ErrorKind> {
+) -> Result<Option<Held<File>>, io::ErrorKind> {
     use std::path::PathBuf;
 
     match planned.and_then(|planned| fixed.files.get(planned)) {
@@ -376,9 +376,11 @@ async fn opened<H: Hooks>(
             let path = PathBuf::from(&*book.0);
             fixed
                 .helper
-                .run(move || File::open(path).map(Some).map_err(|error| error.kind()))
+                .open(move || File::open(path))
                 .await
-                .unwrap_or(Err(io::ErrorKind::BrokenPipe))
+                .unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into()))
+                .map(Some)
+                .map_err(|error| error.kind())
         }
         None => Err(io::ErrorKind::NotFound),
     }

@@ -121,7 +121,7 @@ pub(crate) async fn session<H: Hooks>(
         start: Instant::now(),
     })
     .await;
-    drop(helper);
+    helper.settled(abort).await;
     Ok(closed(
         core,
         &control,

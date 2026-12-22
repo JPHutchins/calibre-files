@@ -4,12 +4,16 @@
 //! A thread for blocking file I/O, shared by whatever in the core needs one.
 
 use core::cell::Cell;
+use core::convert::Infallible;
 use std::io;
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
+use async_channel::{Receiver, Sender};
+
 use crate::Core;
+use crate::abort::Abort;
 use crate::hooks::Hooks;
 
 /// Within the 15 bytes Linux keeps of a thread's name.
@@ -21,16 +25,20 @@ type Job = Box<dyn FnOnce() + Send>;
 pub(crate) struct Lease<'core, H: Hooks> {
     core: &'core Core<H>,
     helper: Rc<Helper>,
-    /// Each of this user's jobs holds a clone until its result is received, or dropped unheard.
-    unfinished: Arc<()>,
+    /// Each of this user's jobs holds a clone until its result is received or dropped, and each
+    /// file it has open until that is closed.
+    unfinished: Option<Sender<Infallible>>,
+    finished: Receiver<Infallible>,
 }
 
 impl<'core, H: Hooks> Lease<'core, H> {
     pub(crate) fn new(core: &'core Core<H>, helper: Rc<Helper>) -> Self {
+        let (unfinished, finished) = async_channel::bounded(1);
         Self {
             core,
             helper,
-            unfinished: Arc::new(()),
+            unfinished: Some(unfinished),
+            finished,
         }
     }
 
@@ -39,11 +47,40 @@ impl<'core, H: Hooks> Lease<'core, H> {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
-        let unfinished = Arc::clone(&self.unfinished);
+        let unfinished = self.unfinished.clone();
         self.helper
             .run(move || (work(), unfinished))
             .await
             .map(|(result, _)| result)
+    }
+
+    /// `None` once the helper has stopped.
+    pub(crate) async fn open<T: Send + 'static>(
+        &self,
+        open: impl FnOnce() -> io::Result<T> + Send + 'static,
+    ) -> Option<io::Result<Held<T>>> {
+        let jobs = self.helper.jobs.clone();
+        let unfinished = self.unfinished.clone();
+        self.run(move || {
+            open().map(|value| Held {
+                value: Some(value),
+                jobs,
+                unfinished,
+            })
+        })
+        .await
+    }
+
+    /// Waits for this user's jobs, so that the helper isn't left, unless an abort comes first.
+    pub(crate) async fn settled(mut self, abort: &Abort) {
+        use futures_lite::FutureExt;
+
+        drop(self.unfinished.take());
+        async {
+            self.finished.recv().await.ok();
+        }
+        .or(abort.raised())
+        .await;
     }
 
     /// Whoever comes next must not wait behind another user's job, which may be stuck.
@@ -55,8 +92,34 @@ impl<'core, H: Hooks> Lease<'core, H> {
 /// A job still unfinished may be stuck on its file, so the helper is left instead of joined.
 impl<H: Hooks> Drop for Lease<'_, H> {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.unfinished) > 1 {
+        drop(self.unfinished.take());
+        if self.finished.sender_count() > 0 {
             self.core.leave(&self.helper);
+        }
+    }
+}
+
+/// Closing a file may block as reading it may, so wherever this is dropped, the helper closes it.
+pub(crate) struct Held<T: Send + 'static> {
+    value: Option<T>,
+    jobs: Option<mpsc::Sender<Job>>,
+    unfinished: Option<Sender<Infallible>>,
+}
+
+impl<T: io::Read + Send> io::Read for Held<T> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.value
+            .as_mut()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
+            .read(bytes)
+    }
+}
+
+impl<T: Send + 'static> Drop for Held<T> {
+    fn drop(&mut self) {
+        let closing = (self.value.take(), self.unfinished.take());
+        if let Some(jobs) = &self.jobs {
+            drop(jobs.send(Box::new(move || drop(closing))));
         }
     }
 }
@@ -110,7 +173,9 @@ impl Drop for Helper {
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
     use std::sync::mpsc;
+    use std::thread::{Thread, current};
 
     use futures_lite::future::block_on;
 
@@ -147,21 +212,20 @@ mod tests {
 
     /// As closing a file may, on a drive that no longer answers.
     struct DropsSlowly {
-        dropping: mpsc::Sender<()>,
+        dropping: mpsc::Sender<Thread>,
         let_go: mpsc::Receiver<()>,
     }
 
     impl Drop for DropsSlowly {
         fn drop(&mut self) {
-            self.dropping.send(()).unwrap();
-            self.let_go.recv().ok();
+            self.dropping.send(current()).unwrap();
+            self.let_go.recv_timeout(Duration::from_secs(20)).ok();
         }
     }
 
     #[test]
     fn a_job_is_unfinished_while_its_unheard_result_is_dropped() {
         use std::rc::Rc;
-        use std::sync::Arc;
 
         use futures_lite::future::poll_once;
 
@@ -182,7 +246,41 @@ mod tests {
         );
         start.send(()).unwrap();
         once_dropping.recv().unwrap();
-        assert_eq!(Arc::strong_count(&lease.unfinished), 2);
+        assert_eq!(lease.finished.sender_count(), 2);
+    }
+
+    #[test]
+    fn what_was_opened_is_dropped_on_the_helper_and_settling_waits_for_that_unless_aborted() {
+        use std::io;
+
+        use futures_lite::future::poll_once;
+
+        use crate::Core;
+        use crate::abort::Abort;
+
+        let core = Core::new();
+        let settling = |abort| {
+            let lease = core.helper().unwrap();
+            let (dropping, once_dropping) = mpsc::channel();
+            let (release, let_go) = mpsc::channel();
+            drop(block_on(lease.open(move || {
+                io::Result::Ok(DropsSlowly { dropping, let_go })
+            })));
+            assert_eq!(once_dropping.recv().unwrap().name(), Some(HELPER_THREAD));
+            let mut settled = Box::pin(lease.settled(abort));
+            assert!(block_on(poll_once(&mut settled)).is_none());
+            (release, settled)
+        };
+        let abort = Abort::default();
+
+        let (release, settled) = settling(&abort);
+        release.send(()).unwrap();
+        block_on(settled);
+
+        let (release, settled) = settling(&abort);
+        abort.raise();
+        block_on(settled);
+        assert_eq!(release.send(()), Ok(()), "the drop is still in hand");
     }
 
     #[test]

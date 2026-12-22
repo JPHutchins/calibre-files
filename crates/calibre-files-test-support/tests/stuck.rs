@@ -365,3 +365,38 @@ fn a_second_stop_ends_a_send_whose_file_is_stuck_and_the_next_one_still_delivers
         assert_eq!(left(&traces), 1);
     });
 }
+
+/// The book is closed as the session ends, so whether the close is done by then differs from one
+/// send to the next.
+#[test]
+fn sends_whose_book_was_cut_short_leave_no_thread() {
+    use calibre_files_core::BookFile;
+    use calibre_files_test_support::session;
+    use common::{connect, listening};
+
+    in_time(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Cut - Eve.txt");
+        let file = std::fs::File::create(&path).unwrap();
+        let (core, traces) = tracing();
+        let ends = || {
+            file.set_len(4096).unwrap();
+            let observer = core.observe();
+            let (report, received) = async_io::block_on(future::zip(
+                core.request(StartSend {
+                    books: Box::new([BookFile(path.to_str().unwrap().into())]),
+                    options: options(Admission::Open),
+                }),
+                async {
+                    let port = listening(&observer).await;
+                    file.set_len(1).unwrap();
+                    session(connect(port).await, &ReaderScript::default()).await
+                },
+            ));
+            assert!(matches!(report.unwrap().reason, ReportReason::Failed(_)));
+            assert!(received.is_err(), "the book was cut short");
+        };
+        (0..200).for_each(|_| ends());
+        assert_eq!(left(&traces), 0);
+    });
+}
