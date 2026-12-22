@@ -7,21 +7,21 @@ use core::net::Ipv4Addr;
 use std::io;
 use std::net::{TcpListener, UdpSocket};
 
-use async_channel::{Receiver, Sender};
+use async_channel::Receiver;
 use async_io::Async;
 use calibre_files_protocol::{Authentication, Confirmation, EndReason, Fate, Millis, OutgoingBook};
 
 use crate::Core;
 use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, BookOutcome, BookReport, Deadline, ExtendError, IoKind, ReportReason,
-    SendOptions, SessionId, SessionReport, StartFailure, StartSendError, Stopped,
+    Admission, BookFile, BookOutcome, BookReport, IoKind, ReportReason, SendOptions, SessionId,
+    SessionReport, StartFailure, StartSendError, Stopped,
 };
-use crate::control::{Control, respond};
+use crate::control::Control;
 use crate::drive::{self, Ended};
-use crate::helper::Helper;
 use crate::hooks::Hooks;
 use crate::prepare::Prepared;
+use crate::reading::{Early, Extension, early, extended, prepared, refuse_extensions};
 use crate::trace::CoreTrace;
 
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
@@ -140,26 +140,6 @@ fn closed<H: Hooks>(
     core.ended(report)
 }
 
-async fn prepared<H: Hooks>(core: &Core<H>, helper: &Helper, books: &[BookFile]) -> Vec<Prepared> {
-    use futures_lite::{StreamExt, stream};
-
-    use crate::prepare::prepare;
-
-    let prepared: Vec<Prepared> = stream::iter(books.iter().cloned())
-        .then(|book| async {
-            let prepared = prepare(helper, book).await;
-            core.hooks().prepared();
-            prepared
-        })
-        .collect()
-        .await;
-    prepared
-        .iter()
-        .flat_map(|book| book.traces.iter())
-        .for_each(|trace| core.trace(trace));
-    prepared
-}
-
 /// A session that couldn't start ends like any other, before the error goes back.
 fn not_started<H: Hooks>(
     core: &Core<H>,
@@ -184,46 +164,6 @@ fn not_started<H: Hooks>(
     StartSendError::NotStarted(failure)
 }
 
-fn extended(asked: Millis, extensions: Vec<Extension>) -> Millis {
-    use crate::api::DeadlineKind;
-
-    let timeout = Millis(
-        extensions
-            .iter()
-            .fold(asked.0, |timeout, (by, _)| timeout.saturating_add(by.0)),
-    );
-    for (_, reply) in extensions {
-        respond(
-            &reply,
-            Ok(Deadline {
-                which: DeadlineKind::Connect,
-                remaining: timeout.into(),
-            }),
-        );
-    }
-    timeout
-}
-
-fn refuse_extensions<H: Hooks>(core: &Core<H>, extensions: Vec<Extension>) {
-    use crate::trace::RefusedRequest;
-
-    for (_, reply) in extensions {
-        core.trace_core(CoreTrace::RequestRefused {
-            request: RefusedRequest::Extend,
-        });
-        respond(&reply, Err(ExtendError::NothingToExtend));
-    }
-}
-
-/// A confirmation is refused, since no reader can be awaiting one yet.
-#[derive(Default)]
-struct Early {
-    cancels: Vec<Sender<Stopped>>,
-    extensions: Vec<Extension>,
-}
-
-type Extension = (Millis, Sender<Result<Deadline, ExtendError>>);
-
 fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartFailure {
     core.trace_core(CoreTrace::HelperFailed {
         kind: io_kind(error),
@@ -231,34 +171,6 @@ fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartFailure {
     StartFailure::Helper {
         kind: io_kind(error),
     }
-}
-
-fn early<H: Hooks>(core: &Core<H>, control: &Receiver<Control>) -> Early {
-    use crate::api::ConfirmError;
-    use crate::trace::RefusedRequest;
-
-    core::iter::from_fn(|| control.try_recv().ok()).fold(Early::default(), |early, asked| {
-        match asked {
-            Control::Cancel { reply } => {
-                core.trace_core(CoreTrace::CancelReceived);
-                Early {
-                    cancels: early.cancels.into_iter().chain([reply]).collect(),
-                    ..early
-                }
-            }
-            Control::Extend { by, reply } => Early {
-                extensions: early.extensions.into_iter().chain([(by, reply)]).collect(),
-                ..early
-            },
-            Control::Confirm { reply, .. } => {
-                core.trace_core(CoreTrace::RequestRefused {
-                    request: RefusedRequest::Confirm,
-                });
-                respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
-                early
-            }
-        }
-    })
 }
 
 fn listen<H: Hooks>(
