@@ -272,7 +272,8 @@ mod tests {
 
     use async_io::Async;
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, EventKind, Milliseconds, SendOptions, SourcePolicy,
+        Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, SendOptions,
+        SourcePolicy,
     };
     use calibre_files_frontend::{Action, Answer, Frontend, Output, Timer, View};
     use calibre_files_test_support::{ReaderScript, Received, session};
@@ -525,6 +526,8 @@ mod tests {
     enum Stage {
         Setup,
         Present,
+        /// Presenting that it listens.
+        Listen,
         /// Presenting the end.
         End,
         Teardown,
@@ -568,6 +571,16 @@ mod tests {
                     .any(|output| matches!(output, Output::Ended(_)))
                 {
                     Stage::End
+                } else if outputs.iter().any(|output| {
+                    matches!(
+                        output,
+                        Output::Observed(Event {
+                            kind: EventKind::Listening { .. },
+                            ..
+                        })
+                    )
+                }) {
+                    Stage::Listen
                 } else {
                     Stage::Present
                 },
@@ -635,32 +648,34 @@ mod tests {
     }
 
     fn listened(events: &[EventKind]) -> bool {
-        matches!(events.first(), Some(EventKind::Listening { .. }))
+        events
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Listening { .. }))
     }
 
     #[test]
     fn a_frontend_that_fails_to_present_is_torn_down_and_its_error_returned() {
-        let (returned, asked, events) = failed(&[Stage::Present]);
+        let (returned, asked, events) = failed(&[Stage::Listen]);
         assert_eq!(
-            (returned, asked, listened(&events)),
-            (
-                Err(Failed::Showing(Stage::Present)),
-                vec![Stage::Setup, Stage::Present, Stage::Teardown],
-                true
-            )
+            (returned, listened(&events)),
+            (Err(Failed::Showing(Stage::Listen)), true)
+        );
+        assert!(
+            asked.ends_with(&[Stage::Listen, Stage::Teardown]),
+            "{asked:?}"
         );
     }
 
     #[test]
     fn when_teardown_fails_too_the_present_error_is_the_one_returned() {
-        let (returned, asked, events) = failed(&[Stage::Present, Stage::Teardown]);
+        let (returned, asked, events) = failed(&[Stage::Listen, Stage::Teardown]);
         assert_eq!(
-            (returned, asked, listened(&events)),
-            (
-                Err(Failed::Showing(Stage::Present)),
-                vec![Stage::Setup, Stage::Present, Stage::Teardown],
-                true
-            )
+            (returned, listened(&events)),
+            (Err(Failed::Showing(Stage::Listen)), true)
+        );
+        assert!(
+            asked.ends_with(&[Stage::Listen, Stage::Teardown]),
+            "{asked:?}"
         );
     }
 

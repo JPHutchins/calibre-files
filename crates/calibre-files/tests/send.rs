@@ -85,6 +85,13 @@ fn json_lines_are_the_typed_events_then_one_summary() {
             .first()
             .and_then(|line| line.event.as_ref())
             .map(|event| &event.kind),
+        Some(mirror::Kind::SessionCreated { books: 1 })
+    ));
+    assert!(matches!(
+        events
+            .get(1)
+            .and_then(|line| line.event.as_ref())
+            .map(|event| &event.kind),
         Some(mirror::Kind::Listening { .. })
     ));
     assert!(matches!(
@@ -139,7 +146,7 @@ fn every_book_delivered_but_the_eject_unanswered_is_a_warning_and_exit_0() {
 }
 
 #[test]
-fn a_held_port_is_one_session_ended_line_and_one_summary_with_exit_6() {
+fn a_held_port_is_the_sessions_first_and_last_events_and_one_summary_with_exit_6() {
     let held = std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     let port = held.local_addr().unwrap().port().to_string();
     let folder = tempfile::tempdir().unwrap();
@@ -168,6 +175,7 @@ fn a_held_port_is_one_session_ended_line_and_one_summary_with_exit_6() {
         matches!(
             lines.as_slice(),
             [
+                mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionCreated { books: 1 }, .. }), summary: None, .. },
                 mirror::Line { event: Some(mirror::Event { kind: mirror::Kind::SessionEnded { report }, .. }), summary: None, .. },
                 mirror::Line { event: None, summary: Some(mirror::Summary { exit: 6, report: None, error: Some(_), invalid: None }), .. },
             ] if matches!(report.reason, mirror::Reason::NotStarted(_))

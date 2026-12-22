@@ -41,7 +41,9 @@ pub(crate) async fn session<H: Hooks>(
     use calibre_files_protocol::Books;
 
     use crate::drive::Fixed;
+    use crate::event::EventKind;
 
+    core.emit(id, EventKind::SessionCreated { books: books.len() });
     let unstarted = |prepared, extensions, failure| {
         not_started(core, id, &books, prepared, &control, extensions, failure)
     };

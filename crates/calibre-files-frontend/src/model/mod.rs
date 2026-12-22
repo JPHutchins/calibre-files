@@ -189,7 +189,9 @@ impl Model {
                 from: *from,
                 reason: reason.clone(),
             }],
-            EventKind::ConfirmationRequested { .. } | EventKind::SessionEnded { .. } => Vec::new(),
+            EventKind::SessionCreated { .. }
+            | EventKind::ConfirmationRequested { .. }
+            | EventKind::SessionEnded { .. } => Vec::new(),
             EventKind::BookStarted { index, length, .. } => vec![Notice::Sending {
                 book: self.numbered(*index),
                 length: *length,
@@ -277,7 +279,7 @@ impl Model {
                     .collect(),
                 ..view
             }),
-            EventKind::ConfirmationRequested { .. } => self,
+            EventKind::SessionCreated { .. } | EventKind::ConfirmationRequested { .. } => self,
         }
     }
 
@@ -298,7 +300,8 @@ impl Model {
                 )
             }
             EventKind::SessionEnded { report } => self.ended(report.clone()),
-            EventKind::DeviceDiscovered { .. }
+            EventKind::SessionCreated { .. }
+            | EventKind::DeviceDiscovered { .. }
             | EventKind::DeviceConnected { .. }
             | EventKind::AttemptEnded { .. }
             | EventKind::ConfirmationRequested { .. }

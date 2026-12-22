@@ -80,7 +80,8 @@ fn line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
 #[must_use]
 pub fn weight(kind: &EventKind) -> Weight {
     match kind {
-        EventKind::Listening { .. }
+        EventKind::SessionCreated { .. }
+        | EventKind::Listening { .. }
         | EventKind::DeviceDiscovered { .. }
         | EventKind::DeviceConnected { .. }
         | EventKind::ConfirmationRequested { .. }

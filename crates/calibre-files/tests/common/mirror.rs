@@ -24,6 +24,9 @@ pub struct Event {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Kind {
+    SessionCreated {
+        books: usize,
+    },
     Listening {
         port: u16,
         addresses: Vec<Address>,

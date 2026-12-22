@@ -108,6 +108,7 @@ fn invalid() -> InvalidInputs {
 
 fn kinds() -> Vec<EventKind> {
     vec![
+        EventKind::SessionCreated { books: 1 },
         EventKind::Listening {
             port: 9090,
             addresses: addresses(),

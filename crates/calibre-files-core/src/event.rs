@@ -20,6 +20,10 @@ pub struct Event {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventKind {
+    /// Always the first, even of a session that then can't start.
+    SessionCreated {
+        books: usize,
+    },
     Listening {
         port: u16,
         addresses: Box<[Address]>,

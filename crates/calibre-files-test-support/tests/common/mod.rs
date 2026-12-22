@@ -38,9 +38,14 @@ pub fn options(admission: Admission) -> SendOptions {
 }
 
 pub async fn listening(observer: &Observer<Event>) -> u16 {
+    let first = observer.next().await.map(|event| event.kind);
+    assert!(
+        matches!(first, Some(EventKind::SessionCreated { .. })),
+        "expected SessionCreated first, got {first:?}"
+    );
     match observer.next().await.map(|event| event.kind) {
         Some(EventKind::Listening { port, .. }) => port,
-        other => panic!("expected Listening first, got {other:?}"),
+        other => panic!("expected Listening next, got {other:?}"),
     }
 }
 
