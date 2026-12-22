@@ -296,13 +296,21 @@ fn a_session_dropped_while_the_file_it_sends_is_stuck_holds_up_nothing_after_it(
     });
 }
 
+fn is_io(trace: &Trace) -> bool {
+    use calibre_files_core::CoreTrace;
+
+    matches!(trace, Trace::Core(CoreTrace::Io { .. }))
+}
+
 #[rstest::rstest]
 #[case::reading_it(stops_partway, a_chunk_is_written)]
+#[case::opening_it(Fifo::never_opens, a_book_is_streamed)]
 fn a_second_stop_ends_a_send_whose_file_is_stuck_and_the_next_one_still_delivers(
     #[case] replaced: fn(&Path) -> io::Result<Fifo>,
     #[case] waits: fn(&Trace) -> bool,
 ) {
-    use calibre_files_core::{BookOutcome, Cancel, Fate, SessionId, Stopped};
+    use calibre_files_core::{BookOutcome, Cancel, EventKind, Fate, SessionId, Stopped};
+    use common::events;
 
     in_time(move || {
         let folder = tempfile::tempdir().unwrap();
@@ -344,6 +352,14 @@ fn a_second_stop_ends_a_send_whose_file_is_stuck_and_the_next_one_still_delivers
                 .map(|book| book.outcome.clone())
                 .collect::<Vec<_>>(),
             [Fate::PossiblyPartial, Fate::NotSent].map(BookOutcome::Sent)
+        );
+        assert!(!traces.borrow().iter().any(is_io), "{traces:?}");
+        assert_eq!(
+            async_io::block_on(events(&observer))
+                .iter()
+                .filter(|kind| matches!(kind, EventKind::BookStarted { .. }))
+                .count(),
+            1
         );
         delivers(&core, folder.path());
         assert_eq!(left(&traces), 1);

@@ -317,7 +317,7 @@ pub(crate) async fn apply<H: Hooks>(
     };
     let connection = match applied.stream {
         Some((book, length)) => Connection {
-            streaming: Some(start_streaming(fixed, book, length).await),
+            streaming: start_streaming(fixed, book, length).await,
             ..applied.connection
         },
         None => applied.connection,
@@ -335,15 +335,43 @@ pub(crate) async fn apply<H: Hooks>(
     }
 }
 
+/// `None` when an abort comes before the file is open.
 async fn start_streaming<H: Hooks>(
     fixed: &Fixed<'_, H>,
     book: BookIndex,
     length: BookLength,
-) -> Streaming {
-    use std::path::PathBuf;
+) -> Option<Streaming> {
+    use futures_lite::FutureExt;
 
     let planned = usize::try_from(book.0).ok();
-    let file = match planned.and_then(|planned| fixed.files.get(planned)) {
+    let file = async { Some(opened(fixed, planned).await) }
+        .or(async {
+            fixed.abort.raised().await;
+            None
+        })
+        .await;
+    if let Some(lpath) = planned.and_then(|planned| fixed.lpaths.get(planned)) {
+        fixed.emit(EventKind::BookStarted {
+            index: fixed.user_index(book),
+            lpath: lpath.clone(),
+            length,
+        });
+    }
+    file.map(|file| Streaming {
+        book,
+        file,
+        sent: 0,
+        length,
+    })
+}
+
+async fn opened<H: Hooks>(
+    fixed: &Fixed<'_, H>,
+    planned: Option<usize>,
+) -> Result<Option<File>, io::ErrorKind> {
+    use std::path::PathBuf;
+
+    match planned.and_then(|planned| fixed.files.get(planned)) {
         Some(book) => {
             let path = PathBuf::from(&*book.0);
             fixed
@@ -353,19 +381,6 @@ async fn start_streaming<H: Hooks>(
                 .unwrap_or(Err(io::ErrorKind::BrokenPipe))
         }
         None => Err(io::ErrorKind::NotFound),
-    };
-    if let Some(lpath) = planned.and_then(|planned| fixed.lpaths.get(planned)) {
-        fixed.emit(EventKind::BookStarted {
-            index: fixed.user_index(book),
-            lpath: lpath.clone(),
-            length,
-        });
-    }
-    Streaming {
-        book,
-        file,
-        sent: 0,
-        length,
     }
 }
 
