@@ -107,6 +107,15 @@ jobs:
           "./${{ matrix.binary }}" ${{ matrix.args }} > actual.txt
           cmp actual.txt "${{ matrix.expected }}"
 
+  passed:
+    needs: [discover, ci, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success success"
+
   nix:
     needs: ci
     if: ${{ !cancelled() && (github.event_name == 'push' || inputs.save-cache) }}
