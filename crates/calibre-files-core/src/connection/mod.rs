@@ -20,8 +20,10 @@ use crate::helper::{Held, Lease};
 use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 
+mod applied;
 mod write;
 
+use applied::Applied;
 pub(crate) use write::Health;
 use write::failed_write;
 
@@ -439,87 +441,5 @@ fn ended<H: Hooks>(
             attempts: state.attempts,
             cancels: state.cancels,
         }),
-    }
-}
-
-struct Applied {
-    connection: Connection,
-    device: Option<(Ipv4Addr, calibre_files_protocol::DeviceIdentity)>,
-    wire: Vec<u8>,
-    stream: Option<(BookIndex, BookLength)>,
-    end: Option<SessionEnd>,
-}
-
-impl Applied {
-    fn with<H: Hooks>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
-        use crate::api::BookOutcome;
-        use crate::trace::Trace;
-
-        match output {
-            Output::Send(frame) => Self {
-                wire: self.wire.into_iter().chain(frame.wire()).collect(),
-                ..self
-            },
-            Output::Stream { book, length } => Self {
-                stream: Some((*book, *length)),
-                ..self
-            },
-            Output::Timer(at) => Self {
-                connection: Connection {
-                    timer: Some(*at),
-                    ..self.connection
-                },
-                ..self
-            },
-            Output::Device(identity) => {
-                fixed.emit(EventKind::DeviceConnected {
-                    from: self.connection.from,
-                    identity: identity.clone(),
-                });
-                Self {
-                    device: Some((self.connection.from, identity.clone())),
-                    connection: Connection {
-                        identified: true,
-                        ..self.connection
-                    },
-                    ..self
-                }
-            }
-            Output::AwaitingConfirmation { until } => {
-                fixed.emit(EventKind::ConfirmationRequested {
-                    remaining: crate::api::Milliseconds(until.0.saturating_sub(fixed.now().0)),
-                });
-                Self {
-                    connection: Connection {
-                        confirming: Some(*until),
-                        ..self.connection
-                    },
-                    ..self
-                }
-            }
-            Output::Outcome(outcome) => {
-                fixed.emit(EventKind::BookFinished {
-                    index: fixed.user_index(outcome.book),
-                    outcome: BookOutcome::Sent(outcome.fate.clone()),
-                });
-                self
-            }
-            Output::Trace(trace) => {
-                fixed.core.trace(&Trace::Protocol(trace.clone()));
-                Self {
-                    connection: Connection {
-                        stale: self.connection.stale
-                            || *trace == ProtocolTrace::StaleReplyDiscarded,
-                        heard: self.connection.heard.after(trace),
-                        ..self.connection
-                    },
-                    ..self
-                }
-            }
-            Output::End(end) => Self {
-                end: Some(end.clone()),
-                ..self
-            },
-        }
     }
 }
