@@ -37,7 +37,7 @@ pub fn run(plan: Plan, palette: Palette, sink: &impl Sink) -> Exit {
         &Core::new(),
         books,
         options,
-        &Keys,
+        &Keys::default(),
         &mut Tui::new(Tty::default(), palette, sink),
         after(Timer::FirewallHint),
     )
