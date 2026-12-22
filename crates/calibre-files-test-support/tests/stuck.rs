@@ -1,52 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-//! A FIFO that nobody writes to stands in for a file on a drive that no longer answers: opening it
-//! doesn't return.
-
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
 
 use core::time::Duration;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use calibre_files_core::{
-    Admission, BookFile, Core, Hooks, ReportReason, StartSend, ValidateInputs,
-};
-use calibre_files_test_support::{Chunked, ReaderScript};
+use calibre_files_core::{Admission, Core, Hooks, ReportReason, StartSend, ValidateInputs};
+use calibre_files_test_support::{Chunked, Fifo, ReaderScript};
 use common::{TEXT_BOOK, options, send_to_reader, write_books};
 use futures_lite::future;
-
-struct Fifo(PathBuf);
-
-impl Fifo {
-    fn new(folder: &Path) -> Self {
-        use rustix::fs::{CWD, Mode, mkfifoat};
-
-        let path = folder.join("Stuck - Cid.txt");
-        mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
-        Self(path)
-    }
-
-    fn book(&self) -> BookFile {
-        BookFile(self.0.to_str().unwrap().into())
-    }
-}
-
-/// Lets go of a thread still opening it.
-impl Drop for Fifo {
-    fn drop(&mut self) {
-        use rustix::fs::{Mode, OFlags, open};
-
-        drop(open(
-            &self.0,
-            OFlags::WRONLY | OFlags::NONBLOCK,
-            Mode::empty(),
-        ));
-    }
-}
 
 /// On a thread of its own, so that a test that blocks fails instead.
 fn in_time(test: impl FnOnce() + Send + 'static) {
@@ -101,7 +67,7 @@ fn a_stop_ends_a_stuck_session_and_the_next_one_still_delivers() {
 
     in_time(|| {
         let folder = tempfile::tempdir().unwrap();
-        let stuck = Fifo::new(folder.path());
+        let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
         let ready = write_books(
             folder.path(),
             &[
@@ -154,7 +120,7 @@ fn a_second_stop_while_a_file_never_opens_changes_nothing_and_both_are_answered(
 
     in_time(|| {
         let folder = tempfile::tempdir().unwrap();
-        let stuck = Fifo::new(folder.path());
+        let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
         let core = Core::new();
         let stop = || {
             core.request(Cancel {
@@ -189,7 +155,7 @@ fn a_second_stop_while_a_file_never_opens_changes_nothing_and_both_are_answered(
 fn a_check_dropped_while_the_helper_is_stuck_is_let_go_of() {
     in_time(|| {
         let folder = tempfile::tempdir().unwrap();
-        let stuck = Fifo::new(folder.path());
+        let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
         let (core, left) = tracing();
         let mut session = core.request(StartSend {
             books: Box::new([stuck.book()]),
@@ -214,7 +180,7 @@ fn a_check_dropped_while_the_helper_is_stuck_is_let_go_of() {
 fn a_stuck_check_dropped_before_its_session_holds_up_nothing_after_it() {
     in_time(|| {
         let folder = tempfile::tempdir().unwrap();
-        let stuck = Fifo::new(folder.path());
+        let stuck = Fifo::never_opens(&folder.path().join("Stuck - Cid.txt")).unwrap();
         let ready = write_books(folder.path(), &[("Ready - Ann.txt", TEXT_BOOK)]);
         let (core, left) = tracing();
         let mut session = core.request(StartSend {
