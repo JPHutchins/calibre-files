@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod name;
 mod sentence;
 
 use core::net::Ipv4Addr;
@@ -11,7 +12,8 @@ use calibre_files_core::{
 };
 use serde::{Deserialize, Serialize};
 
-pub use sentence::{file_name, percent, size, tenths};
+pub use name::file_name;
+pub use sentence::{percent, size, tenths};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {
