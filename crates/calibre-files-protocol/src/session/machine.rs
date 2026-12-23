@@ -323,7 +323,9 @@ impl Session {
                 },
             })
             .collect();
+        let unknown = self.unknown_fields_of_the_list_read_so_far();
         Transition::idle(self)
+            .unknown_fields(Opcode::Ok.into(), unknown)
             .enter(Phase::Ended)
             .extend(
                 outcomes

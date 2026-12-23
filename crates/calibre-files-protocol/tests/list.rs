@@ -438,6 +438,38 @@ fn a_stop_during_the_list_ejects_once_the_list_is_through(#[case] run: Run) {
     assert_eq!(fates(&ended), [Fate::NotSent]);
 }
 
+#[rstest]
+#[case::stopped(Input::Cancel)]
+#[case::stopped_at_once(Input::Abort)]
+#[case::closed(Input::PeerClosed)]
+#[case::broken_framing(Input::Received(b"9999999[0,{}]"))]
+fn the_unknown_fields_of_a_list_that_is_cut_short_are_named_once(#[case] cut: Input<'static>) {
+    let run = Run::start(asking_nobody(&["a.epub"]))
+        .handshake()
+        .reply(30, r#"[0,{"count":3,"later":1}]"#)
+        .reply(40, r#"[0,{"lpath":"b.epub","isNew":1}]"#)
+        .handle(50, cut)
+        .handle(20_000, Input::Tick);
+    assert!(run.end().is_some());
+    assert_eq!(
+        run.outputs()
+            .filter_map(|output| match output {
+                Output::Trace(ProtocolTrace::UnknownFields {
+                    opcode,
+                    names,
+                    count,
+                }) => Some((
+                    *opcode,
+                    names.iter().map(FieldName::as_str).collect::<Vec<_>>(),
+                    *count,
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        [(u8::from(Opcode::Ok), vec!["1.later", "1.isNew"], 2)]
+    );
+}
+
 #[test]
 fn a_stop_during_the_list_waits_ten_seconds_for_its_end() {
     let stopped = listing(asking_nobody(&["a.epub"]), 3)
