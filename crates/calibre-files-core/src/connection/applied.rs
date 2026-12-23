@@ -20,6 +20,7 @@ pub(super) struct Applied {
 
 impl Applied {
     pub(super) fn with<H: Hooks>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
+        use super::settles_the_books;
         use crate::api::BookOutcome;
         use crate::trace::Trace;
 
@@ -95,13 +96,14 @@ impl Applied {
                     ..self
                 }
             }
-            Output::Outcome(outcome) => {
+            Output::Outcome(outcome) if settles_the_books(&self.connection) => {
                 fixed.emit(EventKind::BookFinished {
                     index: fixed.user_index(outcome.book),
                     outcome: BookOutcome::Sent(outcome.fate.clone()),
                 });
                 self
             }
+            Output::Outcome(_) => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {

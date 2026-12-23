@@ -72,6 +72,7 @@ pub enum EventKind {
         sent: u64,
         length: BookLength,
     },
+    /// Not for every book: only the report in `SessionEnded` always has each one's outcome.
     BookFinished {
         index: BookIndex,
         outcome: BookOutcome,

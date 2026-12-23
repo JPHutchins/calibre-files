@@ -5,10 +5,10 @@ use core::num::NonZeroU16;
 
 use calibre_files_protocol::{
     Answer, Authentication, Authors, BookCountReply, BookLength, BookUuid, Books, Challenge,
-    Confirmation, Decision, DeviceInformationReply, Empty, Frame, FrameDecoder, FreeSpaceReply,
-    InitializationInfoReply, Input, ListFault, ListedBook, Lpath, Millis, Opcode, OutgoingBook,
-    Output, Password, Plan, Replacement, ReplacementQuestion, Session, Timestamp, WireMetadata,
-    WireText, announcement, decode_answer, decode_unprompted, parse_hello,
+    Confirmation, Decision, DeviceInformationReply, Empty, EndReason, Frame, FrameDecoder,
+    FreeSpaceReply, InitializationInfoReply, Input, ListFault, ListedBook, Lpath, Millis, Opcode,
+    OutgoingBook, Output, Password, Plan, Replacement, ReplacementQuestion, Session, Timestamp,
+    WireMetadata, WireText, announcement, decode_answer, decode_unprompted, parse_hello,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -96,7 +96,8 @@ pub fn discovery(input: &[u8]) {
 /// # Panics
 ///
 /// Unless the session ends exactly once, with exactly one outcome per book, never ejects in the
-/// same step as book bytes, and says nothing after.
+/// same step as book bytes, fails no handshake once the device has identified itself, and says
+/// nothing after.
 pub fn session(input: &[u8]) {
     let Some((setup, script)) = input.split_first() else {
         return;
@@ -130,6 +131,15 @@ pub fn session(input: &[u8]) {
         .collect();
     assert_eq!(ends.len(), 1);
     assert!(ends.iter().all(|end| end.outcomes.len() == books));
+    assert!(
+        !(ends
+            .iter()
+            .any(|end| matches!(end.reason, EndReason::HandshakeFailed(_)))
+            && outputs
+                .iter()
+                .flatten()
+                .any(|output| matches!(output, Output::Device(_))))
+    );
     let outcomes: std::collections::BTreeSet<u32> = outputs
         .iter()
         .flatten()

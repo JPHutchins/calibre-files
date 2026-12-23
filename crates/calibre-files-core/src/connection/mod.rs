@@ -405,6 +405,12 @@ async fn opened<H: Hooks>(
     }
 }
 
+/// Only after a reader that didn't identify itself may the send go on to another, so what became of
+/// the books is then left to the report.
+fn settles_the_books(connection: &Connection) -> bool {
+    connection.identified
+}
+
 fn ended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
