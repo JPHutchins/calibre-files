@@ -142,8 +142,9 @@ pub fn with_another_version(lpath: &str) -> ReaderScript {
     }
 }
 
-/// A port for this test alone, below those the OS hands out: with this many sends at once, one of
-/// those can go to another test's connection before the send listens on it.
+/// Below the ports that the OS hands out: with this many sends at once, one of those can go to
+/// another test's connection before the send listens on it. No two calls in one process get the same
+/// one until all were handed out. Two processes still can, though seldom.
 pub fn unused_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
 

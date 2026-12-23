@@ -8,7 +8,8 @@ use super::typed;
 pub trait Sink {
     fn out(&self, line: &str);
     fn err(&self, line: &str);
-    /// Left open on its line for the answer, which is only what is typed from now on.
+    /// Left open on its line for the answer. What was typed before is thrown away where the system
+    /// can do that.
     fn ask(&self, question: &str);
 }
 

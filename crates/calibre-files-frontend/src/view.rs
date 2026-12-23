@@ -126,7 +126,8 @@ pub enum Confirming {
     NotAsked,
     Asking(Question),
     Answered(Answer),
-    /// The run ended first, or the time to answer ran out.
+    /// The time to answer ran out, or the run ended first. A stop closes only the question about
+    /// the reader's books.
     Unanswered,
 }
 

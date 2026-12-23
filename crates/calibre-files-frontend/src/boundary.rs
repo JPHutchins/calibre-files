@@ -101,9 +101,9 @@ pub enum Ending {
 /// let send = Question::Send {
 ///     books: 2,
 ///     device: DeviceText::from(&PeerText::from("Kobo Libra")),
-///     from: "192.168.1.42".parse().unwrap(),
+///     from: "192.0.2.42".parse().unwrap(),
 /// };
-/// assert_eq!(send.to_string(), "Send 2 book(s) to \"Kobo Libra\" at 192.168.1.42?");
+/// assert_eq!(send.to_string(), "Send 2 book(s) to \"Kobo Libra\" at 192.0.2.42?");
 /// let replace = |names: &[&str]| {
 ///     let books = names.iter().map(|name| BookFile(format!("/b/{name}").into())).collect();
 ///     Question::Replace { books }.to_string()
