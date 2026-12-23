@@ -56,14 +56,15 @@ mod tests {
     use std::time::Instant;
 
     use calibre_files_core::{DeviceText, ListFault};
-    use calibre_files_frontend::{Action, Answer, Output, Question};
+    use calibre_files_frontend::{Action, Answer, Notice, Output, Question};
     use rstest::rstest;
 
-    use super::{AnswersAboutBooks, UNREAD};
+    use super::AnswersAboutBooks;
     use crate::send::confirm::Press;
 
     const YES: Press = Press::Action(Action::Answer(Answer::Yes));
     const JUST_BEFORE: Duration = Duration::from_millis(999);
+    const EXACTLY: Duration = Duration::from_millis(1_000);
 
     fn later(from: Instant, by: Duration) -> Instant {
         from.checked_add(by).unwrap()
@@ -89,7 +90,7 @@ mod tests {
         let shown = Instant::now();
         let answers = asked(question, shown);
         assert!(answers.ignore(press, later(shown, JUST_BEFORE)));
-        assert!(!answers.ignore(press, later(shown, UNREAD)));
+        assert!(!answers.ignore(press, later(shown, EXACTLY)));
     }
 
     #[test]
@@ -98,15 +99,17 @@ mod tests {
         let pressed = later(shown, JUST_BEFORE);
         let answers = asked(unread_list(), shown).after(&[], true, pressed);
         assert!(answers.ignore(YES, later(pressed, JUST_BEFORE)));
-        assert!(!answers.ignore(YES, later(pressed, UNREAD)));
+        assert!(!answers.ignore(YES, later(pressed, EXACTLY)));
     }
 
-    #[test]
-    fn what_else_happens_meanwhile_changes_nothing() {
+    #[rstest]
+    #[case::no_output(&[])]
+    #[case::only_a_notice(&[Output::Notice(Notice::Stopping)])]
+    fn a_step_without_output_or_with_only_a_notice_changes_nothing(#[case] outputs: &[Output]) {
         let shown = Instant::now();
-        let answers = asked(unread_list(), shown).after(&[], false, later(shown, JUST_BEFORE));
+        let answers = asked(unread_list(), shown).after(outputs, false, later(shown, JUST_BEFORE));
         assert!(answers.ignore(YES, later(shown, JUST_BEFORE)));
-        assert!(!answers.ignore(YES, later(shown, UNREAD)));
+        assert!(!answers.ignore(YES, later(shown, EXACTLY)));
     }
 
     #[rstest]

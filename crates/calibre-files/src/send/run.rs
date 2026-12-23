@@ -1278,7 +1278,7 @@ mod tests {
     const YES: Press = Press::Action(Action::Answer(Answer::Yes));
     const NO: Press = Press::Action(Action::Answer(Answer::No));
     /// With time to spare, as a press may be sent before the one ahead of it is handled.
-    const READ: Duration = Duration::from_millis(1_300);
+    const READ: Duration = Duration::from_millis(1_500);
     const HELD_YES: (Duration, Press) = (Duration::from_millis(200), YES);
     const HELD_PAST_THE_FIRST_SECOND: &[(Duration, Press)] = &[
         HELD_YES,

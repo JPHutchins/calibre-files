@@ -353,7 +353,7 @@ fn the_end_closes_the_question() {
 }
 
 #[rstest]
-fn a_question_that_arrives_after_a_stop_isnt_asked(
+fn a_question_about_the_readers_books_isnt_asked_after_a_stop(
     #[values(
         ReplacementQuestion::Replace,
         ReplacementQuestion::SendAnyway { fault: ListFault::Late }
