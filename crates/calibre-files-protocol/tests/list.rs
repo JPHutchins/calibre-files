@@ -257,6 +257,43 @@ fn a_book_of_an_unaccepted_format_is_not_compared() {
     );
 }
 
+fn numbers(run: &Run) -> Vec<(u32, u32)> {
+    sent(&run.outputs().cloned().collect::<Vec<_>>())
+        .iter()
+        .filter_map(|request| match request {
+            AnyRequest::SendBook(args) => Some((args.this_book, args.total_books)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::every_book_is_sent(["a.epub", "b.epub", "c.epub"], &[], &[(0, 3), (1, 3), (2, 3)])]
+#[case::the_first_left_out(["a.epub", "b.epub", "c.epub"], &["a.epub"], &[(0, 2), (1, 2)])]
+#[case::the_last_left_out(["a.epub", "b.epub", "c.epub"], &["c.epub"], &[(0, 2), (1, 2)])]
+#[case::a_format_not_accepted(["a.epub", "b.cbr", "c.epub"], &[], &[(0, 2), (1, 2)])]
+#[case::both(["a.cbr", "b.epub", "c.epub"], &["c.epub"], &[(0, 1)])]
+fn the_reader_is_told_of_only_the_books_that_are_sent(
+    #[case] planned: [&str; 3],
+    #[case] different: &[&str],
+    #[case] told: &[(u32, u32)],
+) {
+    let run = different.iter().fold(
+        listing(
+            asking_nobody(&planned),
+            u64::try_from(different.len()).unwrap(),
+        ),
+        |run, lpath| run.reply(40, &listed(lpath, THEIRS)),
+    );
+    assert_eq!(numbers(&through_the_books(run, told.len())), told);
+}
+
+#[test]
+fn a_plan_that_always_replaces_counts_no_book_of_an_unaccepted_format() {
+    let run = Run::start(plan(&["a.cbr", "b.epub"])).handshake();
+    assert_eq!(numbers(&through_the_books(run, 1)), [(0, 1)]);
+}
+
 #[test]
 fn the_list_is_not_asked_for_when_no_book_would_be_sent() {
     let run = Run::start(asking_nobody(&["a.cbr"])).handshake();
