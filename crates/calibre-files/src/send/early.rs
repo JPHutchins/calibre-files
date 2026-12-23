@@ -9,10 +9,9 @@ use calibre_files_frontend::{Action, Output, Question};
 use super::confirm::Press;
 
 /// A press meant for a question that the end took away mustn't close the end unread, and one from
-/// before a question about the reader's books mustn't answer it.
+/// before a question about the reader's books mustn't answer it. An answer as soon after an ignored
+/// one may be the same key, still held down.
 pub const UNREAD: Duration = Duration::from_secs(1);
-/// How soon after an ignored answer another one is taken for the same key, still held down.
-const REPEATED: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AnswersAboutBooks {
@@ -21,30 +20,111 @@ pub struct AnswersAboutBooks {
 
 impl AnswersAboutBooks {
     #[must_use]
-    pub fn ignore(self, press: Press) -> bool {
+    pub fn ignore(self, press: Press, now: Instant) -> bool {
         match press {
-            Press::Action(Action::Answer(_)) | Press::Dismiss => self
-                .ignored_until
-                .is_some_and(|until| Instant::now() < until),
+            Press::Action(Action::Answer(_)) | Press::Dismiss => {
+                self.ignored_until.is_some_and(|until| now < until)
+            }
             Press::Action(Action::Stop) | Press::Redraw => false,
         }
     }
 
     #[must_use]
-    pub fn after(self, outputs: &[Output], ignored_one: bool) -> Self {
-        Self {
-            ignored_until: outputs
-                .iter()
-                .any(|output| {
-                    matches!(
-                        output,
-                        Output::Ask(Question::Replace { .. } | Question::SendAnyway { .. })
-                    )
-                })
-                .then_some(UNREAD)
-                .or(ignored_one.then_some(REPEATED))
-                .and_then(|unheard| Instant::now().checked_add(unheard))
-                .max(self.ignored_until),
+    pub fn after(self, outputs: &[Output], ignored_one: bool, now: Instant) -> Self {
+        if ignored_one || ask_about_books(outputs) {
+            Self {
+                ignored_until: now.checked_add(UNREAD),
+            }
+        } else {
+            self
         }
+    }
+}
+
+fn ask_about_books(outputs: &[Output]) -> bool {
+    outputs.iter().any(|output| {
+        matches!(
+            output,
+            Output::Ask(Question::Replace { .. } | Question::SendAnyway { .. })
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+    use std::time::Instant;
+
+    use calibre_files_core::{DeviceText, ListFault};
+    use calibre_files_frontend::{Action, Answer, Output, Question};
+    use rstest::rstest;
+
+    use super::{AnswersAboutBooks, UNREAD};
+    use crate::send::confirm::Press;
+
+    const YES: Press = Press::Action(Action::Answer(Answer::Yes));
+    const JUST_BEFORE: Duration = Duration::from_millis(999);
+
+    fn later(from: Instant, by: Duration) -> Instant {
+        from.checked_add(by).unwrap()
+    }
+
+    fn asked(question: Question, now: Instant) -> AnswersAboutBooks {
+        AnswersAboutBooks::default().after(&[Output::Ask(question)], false, now)
+    }
+
+    fn unread_list() -> Question {
+        Question::SendAnyway {
+            fault: ListFault::Late,
+        }
+    }
+
+    #[rstest]
+    #[case::replace(Question::Replace { books: Box::new([]) })]
+    #[case::send_anyway(unread_list())]
+    fn an_answer_counts_from_one_second_after_the_question(
+        #[case] question: Question,
+        #[values(YES, Press::Action(Action::Answer(Answer::No)), Press::Dismiss)] press: Press,
+    ) {
+        let shown = Instant::now();
+        let answers = asked(question, shown);
+        assert!(answers.ignore(press, later(shown, JUST_BEFORE)));
+        assert!(!answers.ignore(press, later(shown, UNREAD)));
+    }
+
+    #[test]
+    fn an_answer_counts_from_one_second_after_an_ignored_one() {
+        let shown = Instant::now();
+        let pressed = later(shown, JUST_BEFORE);
+        let answers = asked(unread_list(), shown).after(&[], true, pressed);
+        assert!(answers.ignore(YES, later(pressed, JUST_BEFORE)));
+        assert!(!answers.ignore(YES, later(pressed, UNREAD)));
+    }
+
+    #[test]
+    fn what_else_happens_meanwhile_changes_nothing() {
+        let shown = Instant::now();
+        let answers = asked(unread_list(), shown).after(&[], false, later(shown, JUST_BEFORE));
+        assert!(answers.ignore(YES, later(shown, JUST_BEFORE)));
+        assert!(!answers.ignore(YES, later(shown, UNREAD)));
+    }
+
+    #[rstest]
+    fn a_stop_and_a_redraw_are_never_ignored(
+        #[values(Press::Action(Action::Stop), Press::Redraw)] press: Press,
+    ) {
+        let shown = Instant::now();
+        assert!(!asked(unread_list(), shown).ignore(press, shown));
+    }
+
+    #[test]
+    fn the_confirmation_takes_an_answer_at_once() {
+        let shown = Instant::now();
+        let confirmation = Question::Send {
+            books: 1,
+            device: DeviceText::default(),
+            from: core::net::Ipv4Addr::new(192, 0, 2, 42),
+        };
+        assert!(!asked(confirmation, shown).ignore(YES, shown));
     }
 }

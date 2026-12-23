@@ -37,6 +37,15 @@ struct Underway {
     answers_about_books: AnswersAboutBooks,
 }
 
+impl Underway {
+    fn ignores(&self, heard: &Heard) -> bool {
+        match heard {
+            Heard::Press(press) => self.answers_about_books.ignore(*press, Instant::now()),
+            Heard::Input(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failed<E> {
     /// Nothing listened.
@@ -180,8 +189,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 },
                 |underway, heard| {
                     let checked = matches!(heard, Heard::Input(Input::Checked));
-                    let too_soon =
-                        matches!(heard, Heard::Press(press) if underway.answers_about_books.ignore(press));
+                    let too_soon = underway.ignores(&heard);
                     let Underway {
                         model,
                         answers_about_books,
@@ -201,7 +209,8 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     let presented = frontend
                         .present(&outputs, model.view())
                         .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
-                    let answers_about_books = answers_about_books.after(&outputs, too_soon);
+                    let answers_about_books =
+                        answers_about_books.after(&outputs, too_soon, Instant::now());
                     for output in &outputs {
                         self.perform(output, &inputs);
                     }
@@ -1268,6 +1277,8 @@ mod tests {
 
     const YES: Press = Press::Action(Action::Answer(Answer::Yes));
     const NO: Press = Press::Action(Action::Answer(Answer::No));
+    /// With time to spare, as a press may be sent before the one ahead of it is handled.
+    const READ: Duration = Duration::from_millis(1_300);
     const HELD_YES: (Duration, Press) = (Duration::from_millis(200), YES);
     const HELD_PAST_THE_FIRST_SECOND: &[(Duration, Press)] = &[
         HELD_YES,
@@ -1277,14 +1288,14 @@ mod tests {
         HELD_YES,
         HELD_YES,
         HELD_YES,
-        (UNREAD, NO),
+        (READ, NO),
     ];
 
     #[rstest]
-    #[case::a_yes(&[(AT_ONCE, YES), (UNREAD, NO)], (Exit::Partial, 0))]
-    #[case::a_no(&[(AT_ONCE, NO), (UNREAD, YES)], (Exit::Success, 1))]
-    #[case::a_dismissal(&[(AT_ONCE, Press::Dismiss), (UNREAD, YES)], (Exit::Success, 1))]
-    #[case::only_a_dismissal_afterwards(&[(UNREAD, Press::Dismiss)], (Exit::Partial, 0))]
+    #[case::a_yes(&[(AT_ONCE, YES), (READ, NO)], (Exit::Partial, 0))]
+    #[case::a_no(&[(AT_ONCE, NO), (READ, YES)], (Exit::Success, 1))]
+    #[case::a_dismissal(&[(AT_ONCE, Press::Dismiss), (READ, YES)], (Exit::Success, 1))]
+    #[case::only_a_dismissal_afterwards(&[(READ, Press::Dismiss)], (Exit::Partial, 0))]
     #[case::a_held_key(HELD_PAST_THE_FIRST_SECOND, (Exit::Partial, 0))]
     #[case::but_a_stop_counts(&[(AT_ONCE, STOP)], (Exit::Stopped, 0))]
     fn a_question_about_the_readers_books_takes_no_answer_before_it_can_be_read(
