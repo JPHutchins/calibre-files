@@ -102,12 +102,14 @@ class Fate(StrEnum):
 	DELIVERED = "Delivered"
 	REFUSED = "Refused"
 	SKIPPED_UNACCEPTED_EXTENSION = "SkippedUnacceptedExtension"
+	LEFT_OUT = "LeftOut"
 	POSSIBLY_PARTIAL = "PossiblyPartial"
 	NOT_SENT = "NotSent"
 	UNREADABLE = "Unreadable"
 	NO_EXTENSION = "NoExtension"
 	TOO_LARGE = "TooLarge"
 	UNNAMEABLE = "Unnameable"
+	SAME_NAME_AS = "SameNameAs"
 
 
 class BookVerdict(Model, frozen=True):

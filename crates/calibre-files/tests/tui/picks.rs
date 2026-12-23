@@ -9,9 +9,9 @@ use calibre_files_test_support::ReaderScript;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use crate::common;
+use crate::common::{self, unused_port};
 use crate::pty::{ENTER, Ended, Terminal, hung_up_after};
-use crate::sends::{CTRL_C, exited, reader, unused_port};
+use crate::sends::{CTRL_C, exited, reader};
 
 const DOWN: &str = "\u{1b}[B";
 const RIGHT: &str = "\u{1b}[C";

@@ -2,17 +2,13 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod end;
+mod notices;
+mod question;
 mod stop;
 
-use core::net::Ipv4Addr;
+use calibre_files_core::{BookFile, BookIndex, Event, EventKind, SessionId, StartSendError};
 
-use calibre_files_core::{
-    BookFile, BookIndex, ConfirmDevice, DeviceText, DiscoveryStatus, Event, EventKind, SessionId,
-    StartSendError,
-};
-
-use crate::boundary::{Action, Answer, CoreRequest, Input, Output, Question, Timer, Unstarted};
-use crate::notice::{Notice, Numbered};
+use crate::boundary::{Action, Input, Output, Timer, Unstarted};
 use crate::view::{Book, BookState, Confirming, Listening, Reader, View};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,9 +45,11 @@ impl Model {
                     .map(|file| Book {
                         file,
                         state: BookState::Waiting,
+                        on_reader: None,
                     })
                     .collect(),
                 confirmation: Confirming::NotAsked,
+                replacement: Confirming::NotAsked,
             },
             session: None,
             stops: 0,
@@ -77,11 +75,9 @@ impl Model {
             ),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
-            Input::Action(Action::Answer(answer)) => match self.view.confirmation {
-                Confirming::Asking(_) => self.answered(answer),
-                Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered => {
-                    (self, Vec::new())
-                }
+            Input::Action(Action::Answer(answer)) => match self.view.asking().cloned() {
+                Some(question) => self.answered(&question, answer),
+                None => (self, Vec::new()),
             },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
@@ -101,38 +97,6 @@ impl Model {
             Input::Unstarted(Unstarted::Refused(error)) => self.over(end::refused(error)),
             Input::Unstarted(Unstarted::Invalid(inputs)) => self.over(end::invalid(inputs)),
         }
-    }
-
-    fn answered(self, answer: Answer) -> (Self, Vec<Output>) {
-        let confirm = self.session.map(|session| {
-            Output::Request(CoreRequest::Confirm(ConfirmDevice {
-                session,
-                accept: answer == Answer::Yes,
-            }))
-        });
-        (
-            self.seen(|view| View {
-                confirmation: Confirming::Answered(answer),
-                ..view
-            }),
-            confirm.into_iter().collect(),
-        )
-    }
-
-    fn hint(&self) -> Option<Output> {
-        self.view
-            .listening
-            .as_ref()
-            .filter(|_| self.view.reader == Reader::Unheard)
-            .map(|listening| {
-                Output::Notice(Notice::FirewallHint {
-                    tcp: listening.port,
-                    discovery: match listening.discovery {
-                        DiscoveryStatus::Answering { port } => Some(port),
-                        DiscoveryStatus::Unavailable | DiscoveryStatus::Off => None,
-                    },
-                })
-            })
     }
 
     /// Stops asked for before the session was known are asked for as soon as it is.
@@ -157,64 +121,6 @@ impl Model {
             .chain(reaction)
             .collect();
         (model, outputs)
-    }
-
-    fn notices(&self, kind: &EventKind) -> Vec<Notice> {
-        match kind {
-            EventKind::Listening {
-                port,
-                addresses,
-                discovery,
-            } => vec![
-                Notice::Listening {
-                    port: *port,
-                    addresses: addresses.clone(),
-                },
-                Notice::Discovery {
-                    port: *port,
-                    status: *discovery,
-                },
-            ],
-            EventKind::DeviceDiscovered {
-                from,
-                answered: true,
-            } => vec![Notice::ReaderFound { from: *from }],
-            EventKind::DeviceDiscovered {
-                from,
-                answered: false,
-            } => vec![Notice::ReaderIgnored { from: *from }],
-            EventKind::DeviceConnected { from, identity } => vec![Notice::Connected {
-                from: *from,
-                identity: identity.clone(),
-            }],
-            EventKind::AttemptEnded { from, reason } => vec![Notice::AttemptEnded {
-                from: *from,
-                reason: reason.clone(),
-            }],
-            EventKind::SessionCreated { .. }
-            | EventKind::ConfirmationRequested { .. }
-            | EventKind::BooksCompared { .. }
-            | EventKind::ReplacementRequested { .. }
-            | EventKind::ReplacementSettled { .. }
-            | EventKind::SessionEnded { .. } => Vec::new(),
-            EventKind::BookStarted { index, length, .. } => vec![Notice::Sending {
-                book: self.numbered(*index),
-                length: *length,
-            }],
-            EventKind::Progress {
-                index,
-                sent,
-                length,
-            } => vec![Notice::Progress {
-                book: self.numbered(*index),
-                sent: *sent,
-                length: *length,
-            }],
-            EventKind::BookFinished { index, outcome } => vec![Notice::Finished {
-                book: self.numbered(*index),
-                outcome: outcome.clone(),
-            }],
-        }
     }
 
     fn noted(self, kind: &EventKind) -> Self {
@@ -284,11 +190,11 @@ impl Model {
                     .collect(),
                 ..view
             }),
+            EventKind::BooksCompared { same, different } => self.compared(same, different),
+            EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
-            | EventKind::BooksCompared { .. }
-            | EventKind::ReplacementRequested { .. }
-            | EventKind::ReplacementSettled { .. } => self,
+            | EventKind::ReplacementRequested { .. } => self,
         }
     }
 
@@ -298,15 +204,14 @@ impl Model {
             EventKind::ConfirmationRequested { .. }
                 if self.view.confirmation == Confirming::NotAsked =>
             {
-                let question = self.question();
-                let asking = Confirming::Asking(question.clone());
-                (
-                    self.seen(|view| View {
-                        confirmation: asking,
-                        ..view
-                    }),
-                    vec![Output::Ask(question)],
-                )
+                let question = self.confirmation();
+                self.asked(question)
+            }
+            EventKind::ReplacementRequested { question, .. }
+                if self.asks_about_the_readers_books() =>
+            {
+                let question = self.replacement(*question);
+                self.asked(question)
             }
             EventKind::SessionEnded { report } => self.ended(report.clone()),
             EventKind::SessionCreated { .. }
@@ -320,31 +225,6 @@ impl Model {
             | EventKind::BookStarted { .. }
             | EventKind::Progress { .. }
             | EventKind::BookFinished { .. } => (self, Vec::new()),
-        }
-    }
-
-    fn question(&self) -> Question {
-        let (from, device) = match &self.view.reader {
-            Reader::Connected { from, identity } => (*from, identity.name.clone()),
-            Reader::Unheard | Reader::Heard { .. } => {
-                (Ipv4Addr::UNSPECIFIED, DeviceText::default())
-            }
-        };
-        Question {
-            books: self.view.books.len(),
-            device,
-            from,
-        }
-    }
-
-    fn numbered(&self, index: BookIndex) -> Numbered {
-        Numbered {
-            index,
-            of: self.view.books.len(),
-            file: usize::try_from(index.0)
-                .ok()
-                .and_then(|place| self.view.books.get(place))
-                .map(|book| book.file.clone()),
         }
     }
 

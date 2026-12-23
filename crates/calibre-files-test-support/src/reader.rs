@@ -277,7 +277,9 @@ async fn send_list<S: AsyncWrite + Unpin>(
 ) -> Result<Step, ReaderError> {
     let count = match script.list_fault {
         Some(ListFault::CountsTo(count)) => count,
-        _ => u64::try_from(script.listed.len()).unwrap_or(u64::MAX),
+        Some(ListFault::OpensWithError | ListFault::Pauses(_)) | None => {
+            u64::try_from(script.listed.len()).unwrap_or(u64::MAX)
+        }
     };
     write_reply(link, &Reply::BookCount { count }).await?;
     match script.list_fault {

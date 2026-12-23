@@ -245,7 +245,7 @@ fn a_book_whose_extension_the_reader_does_not_accept_is_skipped() {
     );
     match sent(run.last()).as_slice() {
         [AnyRequest::SendBook(args)] => {
-            assert_eq!((args.lpath.as_str(), args.this_book), ("b.epub", 1));
+            assert_eq!((args.lpath.as_str(), args.this_book), ("b.epub", 0));
         }
         other => panic!("{other:?}"),
     }

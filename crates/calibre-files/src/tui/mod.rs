@@ -182,11 +182,18 @@ impl Default for Closing {
 }
 
 impl Closing {
-    /// Advice for a session that is still going isn't worth keeping.
+    /// Advice for a session that is still going isn't worth keeping, nor what a question was about.
     fn hear(&mut self, told: &[Notice]) {
         let lasting: Vec<Output> = told
             .iter()
-            .filter(|notice| !matches!(notice, Notice::Stopping | Notice::FirewallHint { .. }))
+            .filter(|notice| {
+                !matches!(
+                    notice,
+                    Notice::Stopping
+                        | Notice::FirewallHint { .. }
+                        | Notice::DifferentVersion { .. }
+                )
+            })
             .cloned()
             .map(Output::Notice)
             .collect();

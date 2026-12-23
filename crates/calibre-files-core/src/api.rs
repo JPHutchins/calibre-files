@@ -7,8 +7,8 @@ use core::net::Ipv4Addr;
 use std::io;
 
 use calibre_files_protocol::{
-    DeclineReason, DeviceIdentity, Fate, Lpath, Millis, Password, Replacement, ReplacementQuestion,
-    SessionError,
+    BookIndex, DeclineReason, DeviceIdentity, Fate, Lpath, Millis, Password, Replacement,
+    ReplacementQuestion, SessionError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -246,6 +246,8 @@ pub enum BookOutcome {
     TooLarge,
     /// Neither calibre's path nor any metadata the wire can carry could be made for it.
     Unnameable,
+    /// It would replace this one on the reader, so it is left out.
+    SameNameAs(BookIndex),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

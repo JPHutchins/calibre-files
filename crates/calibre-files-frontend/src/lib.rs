@@ -18,7 +18,7 @@ pub use pick::{
     Date, Days, Enter, Entry, KOREADER_EXTENSIONS, Listing, Modified, Month, PickAction, PickInput,
     PickOutput, PickStatus, Picker, Picking, Place, day, folder_name, koreader_takes,
 };
-pub use view::{Book, BookState, Confirming, Delivered, Listening, Reader, Run, View};
+pub use view::{Book, BookState, Confirming, Delivered, Listening, OnReader, Reader, Run, View};
 
 /// `setup` once, `present` before the first step and after each one, `teardown` at the end.
 pub trait Frontend {

@@ -12,6 +12,9 @@ use calibre_files_core::{
 
 use super::name::file_name;
 use super::{EndReason, Notice, Numbered};
+use crate::view::OnReader;
+
+const UNKNOWN: &str = "it isn't known whether the reader has a different version";
 
 impl fmt::Display for Notice {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
@@ -36,10 +39,18 @@ impl fmt::Display for Notice {
                 version = identity.app_version.as_str()
             ),
             Self::AttemptEnded { from, reason } => attempt_ended(formatter, *from, reason),
-            Self::Sending { book, length } => write!(
+            Self::Sending {
+                book,
+                length,
+                on_reader,
+            } => write!(
                 formatter,
-                "Sending {book} ({size}).",
-                size = size(length.get())
+                "Sending {book} ({size}){mark}.",
+                size = size(length.get()),
+                mark = match on_reader {
+                    Some(OnReader::Same) => ", already on the reader with the same contents",
+                    Some(OnReader::Different) | None => "",
+                }
             ),
             Self::Progress { book, sent, length } => write!(
                 formatter,
@@ -48,6 +59,18 @@ impl fmt::Display for Notice {
                 short = book.short()
             ),
             Self::Finished { book, outcome } => finished(formatter, book, outcome),
+            Self::DifferentVersion { book } => {
+                write!(formatter, "The reader has a different version of {book}.")
+            }
+            Self::NobodyAnswered => formatter.write_str("Nobody answered in time."),
+            Self::KeptUnasked { book, why } => write!(
+                formatter,
+                "Skipped {book}: {reason}. --replace sends it anyway.",
+                reason = match why {
+                    LeftOut::DifferentOnReader => "the reader has a different version",
+                    LeftOut::ListUnread(_) => UNKNOWN,
+                }
+            ),
             Self::Stopping => formatter.write_str("stopping; press Ctrl+C again to stop at once"),
             Self::FirewallHint { tcp, discovery } => write!(
                 formatter,
@@ -67,7 +90,8 @@ impl fmt::Display for Notice {
             Self::PartialBook { file } => write!(
                 formatter,
                 "The reader may still be waiting for the rest of {name}: disconnect it in \
-                 KOReader. Sending it again replaces the partial file.",
+                 KOReader. Sending it again the same way replaces the partial \
+                 file.",
                 name = file_name(file)
             ),
             Self::NotStarted(error) => not_started(formatter, error),
@@ -159,10 +183,7 @@ fn finished(formatter: &mut Formatter<'_>, book: &Numbered, outcome: &BookOutcom
         ),
         BookOutcome::Sent(Fate::LeftOut {
             why: LeftOut::ListUnread(_),
-        }) => write!(
-            formatter,
-            "Skipped {book}: it isn't known whether the reader has a different version."
-        ),
+        }) => write!(formatter, "Skipped {book}: {UNKNOWN}."),
         BookOutcome::Sent(Fate::PossiblyPartial) => {
             write!(formatter, "{book} may be incomplete on the reader.")
         }
@@ -173,6 +194,16 @@ fn finished(formatter: &mut Formatter<'_>, book: &Numbered, outcome: &BookOutcom
         BookOutcome::Unnameable => {
             write!(formatter, "{book} couldn't be given a name on the reader.")
         }
+        BookOutcome::SameNameAs(first) => write!(
+            formatter,
+            "Skipped {book}: it would get the same name on the reader as {first}.",
+            first = Numbered {
+                index: *first,
+                of: book.of,
+                file: None
+            }
+            .short()
+        ),
     }
 }
 

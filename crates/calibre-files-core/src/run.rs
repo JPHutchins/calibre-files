@@ -55,7 +55,7 @@ pub(crate) async fn session<H: Hooks>(
     let SoFar {
         prepared,
         extensions,
-    } = match read(core, &helper, &books, &control).await {
+    } = match read(core, id, &helper, &books, &control).await {
         Reading::Finished(all) => all,
         Reading::Stopped { so_far, cancel } => {
             helper.retire();

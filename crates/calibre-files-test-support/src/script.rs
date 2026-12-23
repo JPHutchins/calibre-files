@@ -36,7 +36,7 @@ pub struct Listed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListFault {
     CountsTo(u64),
-    /// An `ERROR` in place of the first entry.
+    /// An `ERROR` between the count and the first entry.
     OpensWithError,
     /// Between the count and the first entry.
     Pauses(Duration),

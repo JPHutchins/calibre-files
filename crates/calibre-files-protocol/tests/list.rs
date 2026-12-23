@@ -93,6 +93,7 @@ fn no_book_is_sent_until_the_whole_list_has_arrived() {
 #[case::different_in_another_case(&[listed("A.ePub", THEIRS)], &[], &[0])]
 #[case::uuid_null(&[listed("a.epub", "null")], &[], &[0])]
 #[case::uuid_not_text(&[listed("a.epub", "7")], &[], &[0])]
+#[case::uuid_too_large_a_number(&[listed("a.epub", "1e999")], &[], &[0])]
 #[case::uuid_missing(&[r#"[0,{"lpath":"a.epub"}]"#.to_owned()], &[], &[0])]
 #[case::twice_the_same(&[listed("a.epub", OURS), listed("A.epub", OURS)], &[0], &[])]
 #[case::the_same_then_different(&[listed("a.epub", OURS), listed("a.epub", THEIRS)], &[], &[0])]
@@ -122,6 +123,7 @@ fn a_book_is_compared_by_its_name_and_then_its_uuid(
 #[case::missing(r#"[0,{"uuid":"x"}]"#)]
 #[case::null(r#"[0,{"lpath":null,"uuid":"x"}]"#)]
 #[case::not_text(r#"[0,{"lpath":{"a":[1]},"uuid":"x"}]"#)]
+#[case::too_large_a_number(r#"[0,{"lpath":1e999,"uuid":"x"}]"#)]
 #[case::empty(r#"[0,{"lpath":"","uuid":"x"}]"#)]
 fn an_entry_that_names_no_file_is_passed_over_and_counted(#[case] unnamed: &str) {
     let run = listing(asking_nobody(&["a.epub"]), 2)
@@ -255,6 +257,43 @@ fn a_book_of_an_unaccepted_format_is_not_compared() {
     );
 }
 
+fn numbers(run: &Run) -> Vec<(u32, u32)> {
+    sent(&run.outputs().cloned().collect::<Vec<_>>())
+        .iter()
+        .filter_map(|request| match request {
+            AnyRequest::SendBook(args) => Some((args.this_book, args.total_books)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::every_book_is_sent(["a.epub", "b.epub", "c.epub"], &[], &[(0, 3), (1, 3), (2, 3)])]
+#[case::the_first_left_out(["a.epub", "b.epub", "c.epub"], &["a.epub"], &[(0, 2), (1, 2)])]
+#[case::the_last_left_out(["a.epub", "b.epub", "c.epub"], &["c.epub"], &[(0, 2), (1, 2)])]
+#[case::a_format_not_accepted(["a.epub", "b.cbr", "c.epub"], &[], &[(0, 2), (1, 2)])]
+#[case::both(["a.cbr", "b.epub", "c.epub"], &["c.epub"], &[(0, 1)])]
+fn the_reader_is_told_of_only_the_books_that_are_sent(
+    #[case] planned: [&str; 3],
+    #[case] different: &[&str],
+    #[case] told: &[(u32, u32)],
+) {
+    let run = different.iter().fold(
+        listing(
+            asking_nobody(&planned),
+            u64::try_from(different.len()).unwrap(),
+        ),
+        |run, lpath| run.reply(40, &listed(lpath, THEIRS)),
+    );
+    assert_eq!(numbers(&through_the_books(run, told.len())), told);
+}
+
+#[test]
+fn a_plan_that_always_replaces_counts_no_book_of_an_unaccepted_format() {
+    let run = Run::start(plan(&["a.cbr", "b.epub"])).handshake();
+    assert_eq!(numbers(&through_the_books(run, 1)), [(0, 1)]);
+}
+
 #[test]
 fn the_list_is_not_asked_for_when_no_book_would_be_sent() {
     let run = Run::start(asking_nobody(&["a.cbr"])).handshake();
@@ -333,6 +372,7 @@ fn a_count_that_cant_be_read_breaks_the_list(#[case] reply: &str) {
 #[rstest]
 #[case::refused(&error("no"))]
 #[case::not_an_entry(r#"[0,"a.epub"]"#)]
+#[case::half_a_character(&listed(r"\ud800.epub", OURS))]
 #[case::another_message("[5,{}]")]
 #[case::not_json("[0,{]")]
 fn an_entry_that_cant_be_read_breaks_the_list(#[case] entry: &str) {
@@ -436,6 +476,38 @@ fn a_stop_during_the_list_ejects_once_the_list_is_through(#[case] run: Run) {
     let ended = through.reply(60, OK).reply(70, OK);
     assert_eq!(ended.end().unwrap().reason, EndReason::Cancelled);
     assert_eq!(fates(&ended), [Fate::NotSent]);
+}
+
+#[rstest]
+#[case::stopped(Input::Cancel)]
+#[case::stopped_at_once(Input::Abort)]
+#[case::closed(Input::PeerClosed)]
+#[case::broken_framing(Input::Received(b"9999999[0,{}]"))]
+fn the_unknown_fields_of_a_list_that_is_cut_short_are_named_once(#[case] cut: Input<'static>) {
+    let run = Run::start(asking_nobody(&["a.epub"]))
+        .handshake()
+        .reply(30, r#"[0,{"count":3,"later":1}]"#)
+        .reply(40, r#"[0,{"lpath":"b.epub","isNew":1}]"#)
+        .handle(50, cut)
+        .handle(20_000, Input::Tick);
+    assert!(run.end().is_some());
+    assert_eq!(
+        run.outputs()
+            .filter_map(|output| match output {
+                Output::Trace(ProtocolTrace::UnknownFields {
+                    opcode,
+                    names,
+                    count,
+                }) => Some((
+                    *opcode,
+                    names.iter().map(FieldName::as_str).collect::<Vec<_>>(),
+                    *count,
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        [(u8::from(Opcode::Ok), vec!["1.later", "1.isNew"], 2)]
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ pub mod human;
 pub mod json;
 pub mod progress;
 pub mod sink;
+mod typed;
 
 use core::convert::Infallible;
 use std::time::Instant;
@@ -231,6 +232,14 @@ fn channel(notice: &Notice) -> Channel {
             outcome: BookOutcome::Sent(Fate::Delivered | Fate::NotSent),
             ..
         } => Channel::Told(Weight::Milestone),
+        Notice::Finished {
+            outcome: BookOutcome::Sent(Fate::LeftOut { .. }) | BookOutcome::SameNameAs(_),
+            ..
+        }
+        | Notice::KeptUnasked { .. }
+        | Notice::NobodyAnswered
+        | Notice::Ended(_)
+        | Notice::Tally { .. } => Channel::Told(Weight::Summary),
         Notice::AttemptEnded {
             reason: AttemptFailure::Handshake(_),
             ..
@@ -241,9 +250,9 @@ fn channel(notice: &Notice) -> Channel {
             sent: *sent,
             length: length.get(),
         }),
-        Notice::Ended(_) | Notice::Tally { .. } => Channel::Told(Weight::Summary),
         Notice::NotStarted(_) | Notice::Problem(_) => Channel::Unstarted,
-        Notice::Stopping
+        Notice::DifferentVersion { .. }
+        | Notice::Stopping
         | Notice::FirewallHint { .. }
         | Notice::StoppedRespondingAfterEvery
         | Notice::PartialBook { .. } => Channel::Warned,

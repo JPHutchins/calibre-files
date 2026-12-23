@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+use core::ops::Range;
+
 use super::machine::{Ending, Phase, Session, Transition};
 use super::{BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
 use crate::messages::{Eject, FreeSpaceBarrier, Request};
@@ -57,6 +59,17 @@ impl Session {
         }
     }
 
+    /// The reader takes the last number for the end of the books, and only then tells its user that
+    /// its storage ran full.
+    fn sent_among(&self, books: Range<usize>) -> u32 {
+        BookIndex::of(
+            books
+                .filter(|&index| self.passed_over(index).is_none())
+                .count(),
+        )
+        .0
+    }
+
     fn send_book_or_barrier(self, now: Millis) -> Transition {
         let deadline = now.after(REPLY_DEADLINE);
         match self
@@ -70,8 +83,8 @@ impl Session {
                 let (index, length) = (BookIndex::of(self.fates.len()), book.length);
                 let request = Request::SendBook {
                     book,
-                    this_book: index.0,
-                    total_books: BookIndex::of(self.plan.books.len()).0,
+                    this_book: self.sent_among(0..self.fates.len()),
+                    total_books: self.sent_among(0..self.plan.books.len()),
                 };
                 Transition::idle(self)
                     .send(&request)

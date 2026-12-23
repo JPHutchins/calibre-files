@@ -190,12 +190,7 @@ impl Session {
     }
 
     pub(super) fn give_up(self, now: Millis, fault: ListFault) -> Transition {
-        let unknown = match &self.list {
-            List::Reading(comparison) => comparison.unknown().clone(),
-            List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled => {
-                IgnoredFields::default()
-            }
-        };
+        let unknown = self.unknown_fields_of_the_list_read_so_far();
         Transition::idle(Self {
             list: List::GivenUp(fault),
             ..self
@@ -213,6 +208,16 @@ impl Session {
                 }),
             Replacement::Always | Replacement::Never => session.leave_every_book_out(now),
         })
+    }
+
+    /// None once the list is through or given up, when a trace has named them.
+    pub(super) fn unknown_fields_of_the_list_read_so_far(&self) -> IgnoredFields {
+        match &self.list {
+            List::Reading(comparison) => comparison.unknown().clone(),
+            List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled => {
+                IgnoredFields::default()
+            }
+        }
     }
 
     pub(super) fn left_out(&self, index: usize) -> Option<LeftOut> {

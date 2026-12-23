@@ -60,12 +60,26 @@ pub fn choose(
     }
 }
 
+/// The console's questions about the reader's books need somebody who sees them, and an input whose
+/// early typing can be thrown away.
+#[must_use]
+pub fn can_ask_about_books(ui: Ui, ci: Option<&str>) -> bool {
+    use std::io::{IsTerminal, stderr};
+
+    match ui {
+        Ui::Tui => true,
+        Ui::Console => {
+            ci.is_none() && stdin_is_usable() && stderr().is_terminal() && !in_background()
+        }
+    }
+}
+
 impl Terminals {
     #[must_use]
     pub fn of_this_process() -> Self {
         use ratatui::crossterm::terminal::size;
 
-        if !both() {
+        if !(stdin_is_usable() && stdout_is_usable()) {
             Self::NotBoth
         } else if in_background() {
             Self::InBackground
@@ -78,25 +92,38 @@ impl Terminals {
 }
 
 #[cfg(not(windows))]
-fn both() -> bool {
-    use std::io::{IsTerminal, stdin, stdout};
+fn stdin_is_usable() -> bool {
+    use std::io::{IsTerminal, stdin};
 
-    stdin().is_terminal() && stdout().is_terminal()
+    stdin().is_terminal()
+}
+
+#[cfg(not(windows))]
+fn stdout_is_usable() -> bool {
+    use std::io::{IsTerminal, stdout};
+
+    stdout().is_terminal()
+}
+
+#[cfg(windows)]
+fn stdin_is_usable() -> bool {
+    is_a_console(crossterm_winapi::HandleType::InputHandle)
+}
+
+#[cfg(windows)]
+fn stdout_is_usable() -> bool {
+    is_a_console(crossterm_winapi::HandleType::OutputHandle)
 }
 
 /// Only a real console will do: `IsTerminal` also takes the pipes of an MSYS terminal, such as Git
 /// Bash's, for one.
 #[cfg(windows)]
-fn both() -> bool {
-    use crossterm_winapi::{ConsoleMode, Handle, HandleType};
+fn is_a_console(handle: crossterm_winapi::HandleType) -> bool {
+    use crossterm_winapi::{ConsoleMode, Handle};
 
-    [HandleType::InputHandle, HandleType::OutputHandle]
-        .into_iter()
-        .all(|handle| {
-            Handle::new(handle)
-                .and_then(|handle| ConsoleMode::from(handle).mode())
-                .is_ok()
-        })
+    Handle::new(handle)
+        .and_then(|handle| ConsoleMode::from(handle).mode())
+        .is_ok()
 }
 
 /// Not where the terminal can't say which process group is in its foreground.

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct ConfigV1 {
     pub version: V1,
     pub confirm: bool,
+    pub replace: bool,
     pub discovery: bool,
     pub port: NonZeroU16,
     pub connect_timeout_secs: Seconds,
@@ -23,6 +24,7 @@ impl Default for ConfigV1 {
         Self {
             version: V1,
             confirm: true,
+            replace: false,
             discovery: true,
             port: NonZeroU16::new(9090).unwrap_or(NonZeroU16::MAX),
             connect_timeout_secs: Seconds(120),

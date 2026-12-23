@@ -15,7 +15,25 @@ impl Model {
         }
         let first = (self.stops == 0).then_some(Output::Notice(Notice::Stopping));
         let request = self.session.map(|session| request(session, self.stops));
-        (self.counted(), first.into_iter().chain(request).collect())
+        (
+            self.counted().unasked(),
+            first.into_iter().chain(request).collect(),
+        )
+    }
+
+    /// The core takes no answer about the reader's books once it is stopping.
+    fn unasked(self) -> Self {
+        use crate::view::{Confirming, View};
+
+        self.seen(|view| View {
+            replacement: match view.replacement {
+                Confirming::Asking(_) => Confirming::Unanswered,
+                settled @ (Confirming::NotAsked
+                | Confirming::Answered(_)
+                | Confirming::Unanswered) => settled,
+            },
+            ..view
+        })
     }
 
     fn counted(self) -> Self {

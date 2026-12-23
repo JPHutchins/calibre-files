@@ -8,7 +8,7 @@ use calibre_files_core::{
 use super::{Model, Stage};
 use crate::boundary::{Ending, Output};
 use crate::notice::{EndReason, Notice};
-use crate::view::{Delivered, delivered};
+use crate::view::{Confirming, Delivered, delivered};
 
 impl Model {
     pub(super) fn ended(self, report: SessionReport) -> (Self, Vec<Output>) {
@@ -48,7 +48,7 @@ impl Model {
     }
 
     pub(super) fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
-        use crate::view::{Book, BookState, Confirming, Run, View};
+        use crate::view::{Book, BookState, Run, View};
 
         let run = if self.stops == 0 {
             Run::Ended
@@ -69,12 +69,8 @@ impl Model {
                     },
                 })
                 .collect(),
-            confirmation: match view.confirmation {
-                Confirming::Asking(_) => Confirming::Unanswered,
-                settled @ (Confirming::NotAsked
-                | Confirming::Answered(_)
-                | Confirming::Unanswered) => settled,
-            },
+            confirmation: closed(view.confirmation),
+            replacement: closed(view.replacement),
             ..view
         });
         (
@@ -84,6 +80,15 @@ impl Model {
             },
             outputs,
         )
+    }
+}
+
+fn closed(confirming: Confirming) -> Confirming {
+    match confirming {
+        Confirming::Asking(_) => Confirming::Unanswered,
+        settled @ (Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered) => {
+            settled
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 //! Everything that can be refused is refused before anything listens.
 
 pub mod confirm;
+mod early;
 pub mod run;
 
 use core::fmt;
@@ -39,6 +40,7 @@ pub enum Refusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Asking {
     pub stdin_is_a_terminal: bool,
+    pub about_books: bool,
 }
 
 /// # Errors
@@ -63,8 +65,8 @@ pub fn plan(
         .collect::<Result<Box<[BookFile]>, Refusal>>()?;
     let password = password(args.password, store, prompt)?;
     let admission = admission(password, args, config);
-    let nobody_can_answer = args.format == Format::Json || !asking.stdin_is_a_terminal;
-    if matches!(admission, Admission::Confirm { .. }) && nobody_can_answer {
+    let asks = args.format != Format::Json;
+    if matches!(admission, Admission::Confirm { .. }) && !(asks && asking.stdin_is_a_terminal) {
         return Err(Refusal::ConfirmationRequired);
     }
     Ok(Plan {
@@ -81,7 +83,7 @@ pub fn plan(
             } else {
                 Discovery::Off
             },
-            replace: Replace::Always,
+            replace: replace(args, config, asks && asking.about_books),
         },
         settings: Settings {
             format: args.format,
@@ -137,13 +139,29 @@ fn admission(password: Option<Password>, args: &SendArgs, config: &ConfigV1) -> 
         Some(password) => Admission::Password(password),
         None if args.yes || !config.confirm => Admission::Open,
         None => Admission::Confirm {
-            timeout: Milliseconds(
-                args.confirmation_timeout
-                    .unwrap_or(config.confirmation_timeout_secs)
-                    .millis(),
-            ),
+            timeout: time_to_answer(args, config),
         },
     }
+}
+
+fn replace(args: &SendArgs, config: &ConfigV1, can_ask: bool) -> Replace {
+    if args.replace || config.replace {
+        Replace::Always
+    } else if can_ask {
+        Replace::Ask {
+            timeout: time_to_answer(args, config),
+        }
+    } else {
+        Replace::Never
+    }
+}
+
+fn time_to_answer(args: &SendArgs, config: &ConfigV1) -> Milliseconds {
+    Milliseconds(
+        args.confirmation_timeout
+            .unwrap_or(config.confirmation_timeout_secs)
+            .millis(),
+    )
 }
 
 impl fmt::Display for Refusal {
@@ -184,9 +202,15 @@ mod tests {
 
     const TERMINAL: Asking = Asking {
         stdin_is_a_terminal: true,
+        about_books: true,
     };
     const PIPE: Asking = Asking {
         stdin_is_a_terminal: false,
+        about_books: false,
+    };
+    const ONLY_THE_CONFIRMATION: Asking = Asking {
+        stdin_is_a_terminal: true,
+        about_books: false,
     };
 
     struct Typed(Option<&'static str>);
@@ -288,15 +312,46 @@ mod tests {
         );
     }
 
+    const IN_30_SECONDS: Replace = Replace::Ask {
+        timeout: Milliseconds(30_000),
+    };
+
     #[rstest]
-    #[case::confirmed(&[], TERMINAL)]
-    #[case::open(&["--yes"], PIPE)]
-    #[case::password(&["--password"], PIPE)]
-    fn a_send_replaces_without_asking_for_the_readers_list(
+    #[case::confirmed(&[], TERMINAL, IN_30_SECONDS)]
+    #[case::yes_answers_only_the_confirmation(&["--yes"], TERMINAL, IN_30_SECONDS)]
+    #[case::a_password_answers_only_the_confirmation(&["--password"], TERMINAL, IN_30_SECONDS)]
+    #[case::the_flag_goes_before_the_config(
+        &["--yes", "--confirmation-timeout", "45"],
+        TERMINAL,
+        Replace::Ask { timeout: Milliseconds(45_000) }
+    )]
+    #[case::stdin_not_a_terminal(&["--yes"], PIPE, Replace::Never)]
+    #[case::only_the_confirmation(&[], ONLY_THE_CONFIRMATION, Replace::Never)]
+    #[case::json(&["--yes", "--format", "json"], TERMINAL, Replace::Never)]
+    #[case::asked_for(&["--replace"], TERMINAL, Replace::Always)]
+    #[case::asked_for_in_a_script(&["--yes", "--replace"], PIPE, Replace::Always)]
+    fn different_versions_are_asked_about_where_somebody_can_answer(
         #[case] flags: &[&str],
         #[case] asking: Asking,
+        #[case] replace: Replace,
     ) {
-        let planned = planned(flags, &ConfigV1::default(), &MemoryStore::Absent, asking);
+        let config = ConfigV1 {
+            confirmation_timeout_secs: Seconds::try_from(30_u64).unwrap(),
+            ..ConfigV1::default()
+        };
+        let planned = planned(flags, &config, &MemoryStore::Absent, asking);
+        assert_eq!(planned.unwrap().options.replace, replace);
+    }
+
+    #[rstest]
+    #[case::at_a_terminal(TERMINAL)]
+    #[case::in_a_script(PIPE)]
+    fn replace_true_in_the_config_replaces_without_asking(#[case] asking: Asking) {
+        let config = ConfigV1 {
+            replace: true,
+            ..ConfigV1::default()
+        };
+        let planned = planned(&["--yes"], &config, &MemoryStore::Absent, asking);
         assert_eq!(planned.unwrap().options.replace, Replace::Always);
     }
 

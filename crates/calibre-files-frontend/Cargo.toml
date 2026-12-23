@@ -17,6 +17,7 @@ serde.workspace = true
 [dev-dependencies]
 calibre-files-book.workspace = true
 calibre-files-protocol.workspace = true
+rstest.workspace = true
 serde_json = "1.0.154"
 
 [lints]

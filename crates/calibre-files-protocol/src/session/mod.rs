@@ -322,7 +322,9 @@ impl Books {
 }
 
 impl BookIndex {
-    pub(crate) fn of(index: usize) -> Self {
+    /// An index past `u32` becomes the last one.
+    #[must_use]
+    pub fn of(index: usize) -> Self {
         Self(u32::try_from(index).unwrap_or(u32::MAX))
     }
 }

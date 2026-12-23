@@ -49,6 +49,13 @@ fn colour(notice: &Notice) -> Color {
         | Notice::Stopping
         | Notice::FirewallHint { .. }
         | Notice::Ended(_)
+        | Notice::DifferentVersion { .. }
+        | Notice::NobodyAnswered
+        | Notice::KeptUnasked { .. }
+        | Notice::Finished {
+            outcome: BookOutcome::Sent(Fate::LeftOut { .. }) | BookOutcome::SameNameAs(_),
+            ..
+        }
         | Notice::StoppedRespondingAfterEvery
         | Notice::PartialBook { .. } => Color::Yellow,
         Notice::Finished { .. } | Notice::NotStarted(_) | Notice::Problem(_) => Color::Red,

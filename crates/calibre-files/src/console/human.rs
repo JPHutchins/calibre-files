@@ -6,8 +6,8 @@ use calibre_files_frontend::Question;
 /// ```
 /// # use calibre_files::console::human::asked;
 /// # use calibre_files_frontend::Question;
-/// let question = Question { books: 1, device: Default::default(), from: "10.0.0.2".parse().unwrap() };
-/// assert_eq!(asked(&question), "Send 1 book(s) to \"\" at 10.0.0.2? [y/N] ");
+/// let question = Question::Send { books: 1, device: Default::default(), from: "192.0.2.42".parse().unwrap() };
+/// assert_eq!(asked(&question), "Send 1 book(s) to \"\" at 192.0.2.42? [y/N] ");
 /// ```
 #[must_use]
 pub fn asked(question: &Question) -> String {

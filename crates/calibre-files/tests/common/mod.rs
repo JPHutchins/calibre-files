@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use async_io::Async;
-use calibre_files_test_support::{ReaderScript, Received, session};
+use calibre_files_test_support::{Listed, ReaderScript, Received, session};
 
 const LISTENING_WITHIN: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
@@ -118,7 +118,7 @@ pub fn sent_in(
     for book in books {
         std::fs::write(folder.join(book), format!("The text of {book}.\n")).unwrap();
     }
-    let port = free_port();
+    let port = unused_port();
     let child = command(folder, config)
         .args(["send", "--no-discovery", "--port", &port.to_string()])
         .args(flags)
@@ -131,12 +131,37 @@ pub fn sent_in(
     (child.wait_with_output().unwrap().into(), received)
 }
 
-pub fn free_port() -> u16 {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// No book has the UUID that the reader lists `lpath` with.
+pub fn with_another_version(lpath: &str) -> ReaderScript {
+    ReaderScript {
+        listed: Box::new([Listed {
+            uuid: "00000000-0000-0000-0000-000000000001".into(),
+            lpath: lpath.into(),
+        }]),
+        ..ReaderScript::default()
+    }
+}
+
+/// Below the ports that the OS hands out: with this many sends at once, one of those can go to
+/// another test's connection before the send listens on it. No two calls in one process get the same
+/// one until all were handed out. Two processes still can, though seldom.
+pub fn unused_port() -> u16 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    const PORTS: core::ops::Range<u32> = 10_000..32_000;
+
+    core::iter::repeat_with(|| {
+        std::process::id()
+            .wrapping_mul(64)
+            .wrapping_add(TAKEN.fetch_add(1, Ordering::Relaxed))
+            .checked_rem(u32::try_from(PORTS.len()).unwrap())
+            .and_then(|offset| PORTS.start.checked_add(offset))
+            .and_then(|port| u16::try_from(port).ok())
+            .unwrap()
+    })
+    .find(|port| TcpListener::bind((Ipv4Addr::UNSPECIFIED, *port)).is_ok())
+    .unwrap()
 }
 
 pub async fn connect_once_listening(port: u16) -> Async<TcpStream> {

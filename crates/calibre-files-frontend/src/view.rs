@@ -19,9 +19,21 @@ pub struct View {
     pub reader: Reader,
     pub books: Box<[Book]>,
     pub confirmation: Confirming,
+    /// Of the reader's other versions of the books, or of all that it has when that isn't known.
+    pub replacement: Confirming,
 }
 
 impl View {
+    #[must_use]
+    pub fn asking(&self) -> Option<&Question> {
+        [&self.confirmation, &self.replacement]
+            .into_iter()
+            .find_map(|confirming| match confirming {
+                Confirming::Asking(question) => Some(question),
+                Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered => None,
+            })
+    }
+
     /// The books are being checked or read, so no reader can connect yet. False once the run has
     /// ended, however it did: every book is finished then.
     #[must_use]
@@ -66,6 +78,14 @@ pub enum Reader {
 pub struct Book {
     pub file: BookFile,
     pub state: BookState,
+    /// By the reader's own list; `None` when the book isn't on it, or wasn't compared.
+    pub on_reader: Option<OnReader>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnReader {
+    Same,
+    Different,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,13 +120,14 @@ impl BookState {
     }
 }
 
-/// The question is put once per run, however often a reader asks to be confirmed.
+/// Each question is put once per run, however often a reader asks to be confirmed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Confirming {
     NotAsked,
     Asking(Question),
     Answered(Answer),
-    /// The run ended first.
+    /// The time to answer ran out, or the run ended first. A stop closes only the question about
+    /// the reader's books.
     Unanswered,
 }
 

@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 
 use calibre_files_core::DiscoveryStatus;
-use calibre_files_frontend::{Confirming, Listening, Notice, Reader, Run, View};
+use calibre_files_frontend::{Listening, Notice, Reader, Run, View};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect, Spacing};
 use ratatui::style::{Color, Style};
@@ -66,7 +66,7 @@ pub fn draw(frame: &mut Frame<'_>, scene: &Scene<'_>) {
     } else {
         panes(frame, window, scene)
     };
-    if let Confirming::Asking(question) = &scene.view.confirmation {
+    if let Some(question) = scene.view.asking() {
         dialog::draw(frame, window, question_area, question, scene.palette);
     }
 }
