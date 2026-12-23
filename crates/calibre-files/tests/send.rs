@@ -87,14 +87,26 @@ fn of_two_books_with_one_name_the_first_is_sent(#[case] flags: &[&str]) {
         &ReaderScript::default(),
     );
     assert_eq!(child.code, Some(1), "{child:?}");
-    assert_eq!(received.books.len(), 1);
-    let told = |start: &str| child.stdout.iter().position(|line| line.starts_with(start));
+    assert_eq!(
+        received
+            .books
+            .iter()
+            .map(|book| &*book.metadata.lpath)
+            .collect::<Vec<_>>(),
+        ["Dune - Herbert.txt"]
+    );
+    let told = |start: &str| {
+        child
+            .stdout
+            .iter()
+            .position(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("{start:?} isn't in {child:?}"))
+    };
     assert!(
         told("Skipped 2/2, DUNE - herbert.txt: it would get the same name on the reader as 1/2.")
             < told("Listening on port"),
         "{child:?}"
     );
-    assert!(told("Skipped 2/2").is_some(), "{child:?}");
 }
 
 #[rstest::rstest]

@@ -320,6 +320,11 @@ mod tests {
     #[case::confirmed(&[], TERMINAL, IN_30_SECONDS)]
     #[case::yes_answers_only_the_confirmation(&["--yes"], TERMINAL, IN_30_SECONDS)]
     #[case::a_password_answers_only_the_confirmation(&["--password"], TERMINAL, IN_30_SECONDS)]
+    #[case::the_flag_goes_before_the_config(
+        &["--yes", "--confirmation-timeout", "45"],
+        TERMINAL,
+        Replace::Ask { timeout: Milliseconds(45_000) }
+    )]
     #[case::stdin_not_a_terminal(&["--yes"], PIPE, Replace::Never)]
     #[case::only_the_confirmation(&[], ONLY_THE_CONFIRMATION, Replace::Never)]
     #[case::json(&["--yes", "--format", "json"], TERMINAL, Replace::Never)]
