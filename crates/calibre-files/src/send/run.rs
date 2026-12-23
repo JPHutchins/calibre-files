@@ -298,6 +298,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     fn perform(&self, output: &Output, inputs: &Sender<Heard>) {
         match output {
             Output::Request(CoreRequest::Confirm(confirm)) => drop(self.core.request(*confirm)),
+            Output::Request(CoreRequest::Replace(answer)) => drop(self.core.request(*answer)),
             Output::Request(CoreRequest::Cancel(cancel) | CoreRequest::Abort(cancel)) => {
                 drop(self.core.request(*cancel));
             }

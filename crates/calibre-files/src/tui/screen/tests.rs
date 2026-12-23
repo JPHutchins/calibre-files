@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use core::net::Ipv4Addr;
+use std::collections::HashSet;
 
 use calibre_files_book::Text;
 use calibre_files_core::{
     Address, BookFile, BookIndex, BookLength, BookOutcome, DeviceIdentity, DeviceText,
-    DiscoveryStatus, Fate,
+    DiscoveryStatus, Fate, LeftOut, ListFault,
 };
 use calibre_files_frontend::{
     Answer, Book, BookState, Confirming, EndReason, Listening, Notice, Numbered, Question, Reader,
@@ -127,15 +128,17 @@ fn view(reader: Reader, confirmation: Confirming, books: &[(&str, BookState)]) -
             .map(|(file, state)| Book {
                 file: BookFile((*file).into()),
                 state: state.clone(),
+                on_reader: None,
             })
             .collect(),
         confirmation,
+        replacement: Confirming::NotAsked,
     }
 }
 
-fn question() -> Question {
-    Question {
-        books: 2,
+fn question(books: usize) -> Question {
+    Question::Send {
+        books,
         device: device("KOReader (KindlePaperWhite6)"),
         from: READER,
     }
@@ -144,7 +147,7 @@ fn question() -> Question {
 fn asking() -> View {
     view(
         connected(),
-        Confirming::Asking(question()),
+        Confirming::Asking(question(2)),
         &[(DUNE, BookState::Waiting), (HOBBIT, BookState::Waiting)],
     )
 }
@@ -232,10 +235,7 @@ fn waiting_shows_where_it_listens_and_every_book() {
 fn asking_leaves_every_book_readable(#[case] count: usize, #[case] size: (u16, u16)) {
     let books = vec![(DUNE, BookState::Waiting); count];
     let drawn = |confirmation| text(&view(connected(), confirmation, &books), &[], size);
-    let asking = drawn(Confirming::Asking(Question {
-        books: count,
-        ..question()
-    }));
+    let asking = drawn(Confirming::Asking(question(count)));
     let book_rows = |rows: &[String]| -> Vec<String> {
         rows.iter()
             .filter(|row| row.contains("Dune - Herbert.epub"))
@@ -284,6 +284,7 @@ fn sending_shows_each_book_as_far_as_it_has_got() {
         Notice::Sending {
             book: numbered(0, 3, DUNE),
             length: length(3_900_000),
+            on_reader: None,
         },
         Notice::Finished {
             book: numbered(0, 3, DUNE),
@@ -292,6 +293,7 @@ fn sending_shows_each_book_as_far_as_it_has_got() {
         Notice::Sending {
             book: numbered(1, 3, HOBBIT),
             length: length(1_200_000),
+            on_reader: None,
         },
     ];
     let rows = text(&view, &notices, (80, 16));
@@ -332,6 +334,7 @@ fn ended_with_a_partial_book_says_which_and_what_to_do() {
         Notice::Sending {
             book: numbered(1, 2, HOBBIT),
             length: length(1_200_000),
+            on_reader: None,
         },
         Notice::Finished {
             book: numbered(1, 2, HOBBIT),
@@ -357,7 +360,10 @@ fn ended_with_a_partial_book_says_which_and_what_to_do() {
     ));
     assert!(row_with(&rows, &["The reader stopped receiving."]));
     assert!(row_with(&rows, &["Delivered 1 of 2 book(s)."]));
-    assert!(row_with(&rows, &["again replaces the partial file."]));
+    assert!(row_with(
+        &rows,
+        &["again the same way replaces the partial"]
+    ));
 }
 
 #[test]
@@ -508,6 +514,7 @@ fn a_narrow_window_keeps_the_name_and_how_far_it_got() {
         books: Box::new([Book {
             file: BookFile(DUNE.into()),
             state: finished(Fate::SkippedUnacceptedExtension, None),
+            on_reader: None,
         }]),
         ..view
     };
@@ -556,6 +563,32 @@ fn a_hostile_name_is_drawn_without_its_controls() {
             .concat()
             .contains(|character: char| character.is_control() || character == '\u{202e}')
     );
+}
+
+fn colours_of(notice: &Notice) -> Vec<Color> {
+    let view = view(connected(), Confirming::NotAsked, &[]);
+    drawn(
+        &view,
+        core::slice::from_ref(notice),
+        Palette::Colour,
+        (80, 16),
+    )
+    .content
+    .iter()
+    .map(|cell| cell.fg)
+    .filter(|colour| *colour != Color::Reset)
+    .collect::<HashSet<_>>()
+    .into_iter()
+    .collect()
+}
+
+#[rstest]
+#[case::kept(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::Sent(Fate::LeftOut { why: LeftOut::DifferentOnReader }) }, Color::Yellow)]
+#[case::unknown(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::Sent(Fate::LeftOut { why: LeftOut::ListUnread(ListFault::Late) }) }, Color::Yellow)]
+#[case::kept_unasked(Notice::KeptUnasked { book: numbered(0, 1, DUNE), why: LeftOut::DifferentOnReader }, Color::Yellow)]
+#[case::refused(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::TooLarge }, Color::Red)]
+fn a_left_out_book_is_told_as_no_error(#[case] notice: Notice, #[case] colour: Color) {
+    assert_eq!(colours_of(&notice), [colour]);
 }
 
 #[test]

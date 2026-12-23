@@ -7,7 +7,8 @@ use core::time::Duration;
 use calibre_files_book::Text;
 use calibre_files_core::{
     Address, AttemptFailure, BookFile, BookOutcome, BookReport, DiscoveryStatus, Event, EventKind,
-    Milliseconds, ReportReason, SessionId, SessionReport, StartFailure, StartSendError,
+    LeftOut, Milliseconds, ReplacementAnswer, ReplacementQuestion, ReportReason, SessionId,
+    SessionReport, StartFailure, StartSendError,
 };
 use calibre_files_protocol::{
     BookIndex, BookLength, DeviceIdentity, DeviceText, Fate, HandshakeFailure, Opcode, PeerText,
@@ -277,6 +278,95 @@ fn quiet_shows_errors_and_the_summary_only() {
     );
 }
 
+fn replacement_requested() -> Input {
+    event(EventKind::ReplacementRequested {
+        question: ReplacementQuestion::Replace,
+        remaining: Milliseconds(120_000),
+    })
+}
+
+fn different() -> Input {
+    event(EventKind::BooksCompared {
+        same: Box::new([]),
+        different: Box::new([BookIndex(1)]),
+    })
+}
+
+fn left_out() -> Input {
+    event(EventKind::BookFinished {
+        index: BookIndex(1),
+        outcome: BookOutcome::Sent(Fate::LeftOut {
+            why: LeftOut::DifferentOnReader,
+        }),
+    })
+}
+
+#[test]
+fn quiet_asks_and_says_what_came_of_a_different_version() {
+    let quiet = |inputs: Vec<Input>| run(settings(Format::Human, Verbosity::Quiet), inputs);
+    assert_eq!(
+        quiet(vec![
+            different(),
+            replacement_requested(),
+            event(EventKind::ReplacementSettled {
+                answer: ReplacementAnswer::Unanswered
+            }),
+            left_out(),
+        ]),
+        [
+            Line::Ask(
+                "The reader has a different version of 1 book(s): Dune - Herbert.epub. Replace \
+                 them? [y/N] "
+                    .to_owned()
+            ),
+            out("Nobody answered in time."),
+            out("Skipped 2/2, Dune - Herbert.epub: the reader keeps its different version."),
+        ]
+    );
+    assert_eq!(
+        quiet(vec![different(), left_out()]),
+        [out(
+            "Skipped 2/2, Dune - Herbert.epub: the reader has a different version. --replace \
+             sends it anyway."
+        )]
+    );
+}
+
+#[test]
+fn a_book_that_the_question_only_counts_is_a_warning_even_when_quiet() {
+    use calibre_files_frontend::{Notice, Numbered, Output};
+
+    let told = Output::Notice(Notice::DifferentVersion {
+        book: Numbered {
+            index: BookIndex(3),
+            of: 9,
+            file: Some(BookFile("/books/Dune - Herbert.epub".into())),
+        },
+    });
+    assert_eq!(
+        Renderer::new(settings(Format::Human, Verbosity::Quiet))
+            .render(&[told], &Moment::now())
+            .1,
+        [Line::Err(
+            "The reader has a different version of 4/9, Dune - Herbert.epub.".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn quiet_json_shows_a_left_out_book() {
+    assert_eq!(
+        run(
+            settings(Format::Json, Verbosity::Quiet),
+            [different(), left_out()]
+        ),
+        [out(
+            "{\"event\":{\"session\":7,\"kind\":{\"BookFinished\":{\"index\":1,\"outcome\":\
+             {\"Sent\":{\"LeftOut\":{\"why\":\"DifferentOnReader\"}}}}}}}"
+        )]
+    );
+}
+
 #[test]
 fn milestones_show_the_reader_leaving_quietly() {
     assert_eq!(
@@ -344,8 +434,8 @@ fn a_write_timeout_mid_book_says_so_and_how_to_free_the_reader() {
 }
 
 const PARTIAL_HINT: &str = "The reader may still be waiting for the rest of Hobbit - \
-                            Tolkien.epub: disconnect it in KOReader. Sending it again \
-                            replaces the partial file.";
+                            Tolkien.epub: disconnect it in KOReader. Sending it again the \
+                            same way replaces the partial file.";
 
 #[test]
 fn an_abort_mid_book_names_the_book_to_free_even_when_quiet() {
@@ -518,6 +608,7 @@ fn a_hostile_name_is_one_plain_line_and_never_hides_what_follows_it() {
                     Output::Notice(Notice::Sending {
                         book: book(),
                         length: BookLength::new(1000).unwrap(),
+                        on_reader: None,
                     }),
                     Output::Notice(Notice::Finished {
                         book: book(),

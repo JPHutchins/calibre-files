@@ -10,15 +10,15 @@ use core::net::Ipv4Addr;
 
 use calibre_files_book::Text;
 use calibre_files_core::{
-    Address, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome, BookReport, Cancel,
-    ConfirmDevice, ConnectedDevice, DeviceIdentity, DeviceText, DiscoveryStatus, Event, EventKind,
-    Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind, LeftOut, ListFault, Milliseconds,
-    ProblemKind, ReplacementAnswer, ReplacementQuestion, ReportReason, SessionError, SessionId,
-    SessionReport, StartFailure, StartSendError,
+    Address, AnswerReplacement, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome,
+    BookReport, Cancel, ConfirmDevice, ConnectedDevice, DeviceIdentity, DeviceText,
+    DiscoveryStatus, Event, EventKind, Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind,
+    LeftOut, ListFault, Milliseconds, ProblemKind, ReplacementAnswer, ReplacementQuestion,
+    ReportReason, SessionError, SessionId, SessionReport, StartFailure, StartSendError,
 };
 use calibre_files_frontend::{
     Action, Answer, Book, BookState, Confirming, CoreRequest, EndReason, Ending, Input, Listening,
-    Notice, Numbered, Output, Question, Reader, Timer, Unstarted, View,
+    Notice, Numbered, OnReader, Output, Question, Reader, Timer, Unstarted, View,
 };
 use calibre_files_protocol::{
     DeclineReason, DecodeError, FrameError, InputKind, JsonCategory, JsonFault, Lpath, Opcode,
@@ -178,7 +178,7 @@ fn events() -> Vec<Event> {
 }
 
 fn question() -> Question {
-    Question {
+    Question::Send {
         books: 1,
         device: text("Kobo Libra"),
         from: READER,
@@ -208,6 +208,13 @@ fn notices() -> Vec<Notice> {
         Notice::Sending {
             book: numbered(),
             length: length(),
+            on_reader: Some(OnReader::Same),
+        },
+        Notice::DifferentVersion { book: numbered() },
+        Notice::NobodyAnswered,
+        Notice::KeptUnasked {
+            book: numbered(),
+            why: LeftOut::DifferentOnReader,
         },
         Notice::Progress {
             book: numbered(),
@@ -294,9 +301,20 @@ fn every_output_reads_back() {
             .chain(notices().into_iter().map(Output::Notice))
             .chain([
                 Output::Ask(question()),
+                Output::Ask(Question::Replace {
+                    books: Box::new([file()]),
+                }),
+                Output::Ask(Question::SendAnyway {
+                    fault: ListFault::Late,
+                }),
                 Output::Request(CoreRequest::Confirm(ConfirmDevice {
                     session: SessionId(7),
                     accept: true,
+                })),
+                Output::Request(CoreRequest::Replace(AnswerReplacement {
+                    session: SessionId(7),
+                    question: ReplacementQuestion::Replace,
+                    accept: false,
                 })),
                 Output::Request(CoreRequest::Cancel(cancel)),
                 Output::Request(CoreRequest::Abort(cancel)),
@@ -494,10 +512,12 @@ fn the_view_reads_back() {
         reader,
         books,
         confirmation,
+        replacement: Confirming::Unanswered,
     };
     let book = |state| Book {
         file: file(),
         state,
+        on_reader: Some(OnReader::Different),
     };
     round_trips(&[
         View {

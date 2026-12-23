@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use calibre_files_core::{BookIndex, DiscoveryStatus, EventKind};
+use calibre_files_core::{BookIndex, EventKind};
 
 use super::Model;
 use crate::boundary::Output;
 use crate::notice::{Notice, Numbered};
-use crate::view::Reader;
+use crate::view::{Book, Confirming};
 
 impl Model {
     pub(super) fn notices(&self, kind: &EventKind) -> Vec<Notice> {
+        use calibre_files_core::{BookOutcome, Fate, ReplacementAnswer, ReplacementQuestion};
+
         match kind {
             EventKind::Listening {
                 port,
@@ -44,12 +46,31 @@ impl Model {
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::BooksCompared { .. }
-            | EventKind::ReplacementRequested { .. }
-            | EventKind::ReplacementSettled { .. }
+            | EventKind::ReplacementRequested {
+                question: ReplacementQuestion::SendAnyway { .. },
+                ..
+            }
+            | EventKind::ReplacementSettled {
+                answer: ReplacementAnswer::Accepted | ReplacementAnswer::Declined,
+            }
             | EventKind::SessionEnded { .. } => Vec::new(),
+            EventKind::ReplacementRequested {
+                question: ReplacementQuestion::Replace,
+                ..
+            } => {
+                if self.view.replacement == Confirming::NotAsked {
+                    self.too_many_to_name()
+                } else {
+                    Vec::new()
+                }
+            }
+            EventKind::ReplacementSettled {
+                answer: ReplacementAnswer::Unanswered,
+            } => vec![Notice::NobodyAnswered],
             EventKind::BookStarted { index, length, .. } => vec![Notice::Sending {
                 book: self.numbered(*index),
                 length: *length,
+                on_reader: self.book_at(*index).and_then(|book| book.on_reader),
             }],
             EventKind::Progress {
                 index,
@@ -60,6 +81,13 @@ impl Model {
                 sent: *sent,
                 length: *length,
             }],
+            EventKind::BookFinished {
+                index,
+                outcome: BookOutcome::Sent(Fate::LeftOut { why }),
+            } if self.view.replacement == Confirming::NotAsked => vec![Notice::KeptUnasked {
+                book: self.numbered(*index),
+                why: *why,
+            }],
             EventKind::BookFinished { index, outcome } => vec![Notice::Finished {
                 book: self.numbered(*index),
                 outcome: outcome.clone(),
@@ -68,6 +96,10 @@ impl Model {
     }
 
     pub(super) fn hint(&self) -> Option<Output> {
+        use calibre_files_core::DiscoveryStatus;
+
+        use crate::view::Reader;
+
         self.view
             .listening
             .as_ref()
@@ -87,10 +119,31 @@ impl Model {
         Numbered {
             index,
             of: self.view.books.len(),
-            file: usize::try_from(index.0)
-                .ok()
-                .and_then(|place| self.view.books.get(place))
-                .map(|book| book.file.clone()),
+            file: self.book_at(index).map(|book| book.file.clone()),
+        }
+    }
+
+    fn book_at(&self, index: BookIndex) -> Option<&Book> {
+        self.view.books.get(usize::try_from(index.0).ok()?)
+    }
+
+    /// The books that the question to replace them only counts are named beside it, with the rest.
+    fn too_many_to_name(&self) -> Vec<Notice> {
+        use crate::boundary::Question;
+        use crate::view::OnReader;
+
+        let different: Vec<Notice> = (0..)
+            .map(BookIndex)
+            .zip(&self.view.books)
+            .filter(|(_, book)| book.on_reader == Some(OnReader::Different))
+            .map(|(index, _)| Notice::DifferentVersion {
+                book: self.numbered(index),
+            })
+            .collect();
+        if different.len() > Question::MOST_NAMED {
+            different
+        } else {
+            Vec::new()
         }
     }
 }

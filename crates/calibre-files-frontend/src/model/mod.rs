@@ -45,9 +45,11 @@ impl Model {
                     .map(|file| Book {
                         file,
                         state: BookState::Waiting,
+                        on_reader: None,
                     })
                     .collect(),
                 confirmation: Confirming::NotAsked,
+                replacement: Confirming::NotAsked,
             },
             session: None,
             stops: 0,
@@ -73,11 +75,9 @@ impl Model {
             ),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
-            Input::Action(Action::Answer(answer)) => match self.view.confirmation {
-                Confirming::Asking(_) => self.answered(answer),
-                Confirming::NotAsked | Confirming::Answered(_) | Confirming::Unanswered => {
-                    (self, Vec::new())
-                }
+            Input::Action(Action::Answer(answer)) => match self.view.asking().cloned() {
+                Some(question) => self.answered(&question, answer),
+                None => (self, Vec::new()),
             },
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
@@ -190,11 +190,11 @@ impl Model {
                     .collect(),
                 ..view
             }),
+            EventKind::BooksCompared { same, different } => self.compared(same, different),
+            EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
-            | EventKind::BooksCompared { .. }
-            | EventKind::ReplacementRequested { .. }
-            | EventKind::ReplacementSettled { .. } => self,
+            | EventKind::ReplacementRequested { .. } => self,
         }
     }
 
@@ -204,15 +204,14 @@ impl Model {
             EventKind::ConfirmationRequested { .. }
                 if self.view.confirmation == Confirming::NotAsked =>
             {
-                let question = self.question();
-                let asking = Confirming::Asking(question.clone());
-                (
-                    self.seen(|view| View {
-                        confirmation: asking,
-                        ..view
-                    }),
-                    vec![Output::Ask(question)],
-                )
+                let question = self.confirmation();
+                self.asked(question)
+            }
+            EventKind::ReplacementRequested { question, .. }
+                if self.view.replacement == Confirming::NotAsked =>
+            {
+                let question = self.replacement(*question);
+                self.asked(question)
             }
             EventKind::SessionEnded { report } => self.ended(report.clone()),
             EventKind::SessionCreated { .. }

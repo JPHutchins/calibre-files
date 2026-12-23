@@ -9,9 +9,11 @@ use core::net::Ipv4Addr;
 
 use calibre_files_core::{
     Address, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome, DeviceIdentity,
-    DiscoveryStatus, InputProblem, StartSendError,
+    DiscoveryStatus, InputProblem, LeftOut, StartSendError,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::view::OnReader;
 
 pub use end::EndReason;
 pub(crate) use name::last_part;
@@ -130,14 +132,23 @@ pub enum Notice {
     },
     /// ```
     /// # use calibre_files_core::{BookFile, BookIndex, BookLength};
-    /// # use calibre_files_frontend::{Notice, Numbered};
+    /// # use calibre_files_frontend::{Notice, Numbered, OnReader};
     /// let book = Numbered { index: BookIndex(1), of: 2, file: Some(BookFile("/b/Dune.epub".into())) };
     /// let length = BookLength::new(4_250_000).unwrap();
-    /// assert_eq!(Notice::Sending { book, length }.to_string(), "Sending 2/2, Dune.epub (4.2 MB).");
+    /// let said = |on_reader| {
+    ///     Notice::Sending { book: book.clone(), length, on_reader }.to_string()
+    /// };
+    /// assert_eq!(said(None), "Sending 2/2, Dune.epub (4.2 MB).");
+    /// assert_eq!(said(Some(OnReader::Different)), said(None));
+    /// assert_eq!(
+    ///     said(Some(OnReader::Same)),
+    ///     "Sending 2/2, Dune.epub (4.2 MB), already on the reader with the same contents."
+    /// );
     /// ```
     Sending {
         book: Numbered,
         length: BookLength,
+        on_reader: Option<OnReader>,
     },
     /// ```
     /// # use calibre_files_core::{BookIndex, BookLength};
@@ -199,6 +210,44 @@ pub enum Notice {
         outcome: BookOutcome,
     },
     /// ```
+    /// # use calibre_files_core::{BookFile, BookIndex};
+    /// # use calibre_files_frontend::{Notice, Numbered};
+    /// let book = Numbered { index: BookIndex(1), of: 2, file: Some(BookFile("/b/Dune.epub".into())) };
+    /// assert_eq!(
+    ///     Notice::DifferentVersion { book }.to_string(),
+    ///     "The reader has a different version of 2/2, Dune.epub."
+    /// );
+    /// ```
+    DifferentVersion {
+        book: Numbered,
+    },
+    /// ```
+    /// # use calibre_files_frontend::Notice;
+    /// assert_eq!(Notice::NobodyAnswered.to_string(), "Nobody answered in time.");
+    /// ```
+    NobodyAnswered,
+    /// Nobody could be asked.
+    ///
+    /// ```
+    /// # use calibre_files_core::{BookFile, BookIndex, LeftOut, ListFault};
+    /// # use calibre_files_frontend::{Notice, Numbered};
+    /// let book = Numbered { index: BookIndex(1), of: 2, file: Some(BookFile("/b/Dune.epub".into())) };
+    /// let said = |why| Notice::KeptUnasked { book: book.clone(), why }.to_string();
+    /// assert_eq!(
+    ///     said(LeftOut::DifferentOnReader),
+    ///     "Skipped 2/2, Dune.epub: the reader has a different version. --replace sends it anyway."
+    /// );
+    /// assert_eq!(
+    ///     said(LeftOut::ListUnread(ListFault::Late)),
+    ///     "Skipped 2/2, Dune.epub: it isn't known whether the reader has a different version. \
+    ///      --replace sends it anyway."
+    /// );
+    /// ```
+    KeptUnasked {
+        book: Numbered,
+        why: LeftOut,
+    },
+    /// ```
     /// # use calibre_files_frontend::Notice;
     /// assert_eq!(Notice::Stopping.to_string(), "stopping; press Ctrl+C again to stop at once");
     /// ```
@@ -242,7 +291,7 @@ pub enum Notice {
     /// assert_eq!(
     ///     Notice::PartialBook { file: BookFile("/b/Dune.epub".into()) }.to_string(),
     ///     "The reader may still be waiting for the rest of Dune.epub: disconnect it in KOReader. \
-    ///      Sending it again replaces the partial file."
+    ///      Sending it again the same way replaces the partial file."
     /// );
     /// ```
     PartialBook {

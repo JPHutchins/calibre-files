@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod replacement;
+
 use core::net::Ipv4Addr;
 
 use calibre_files_book::Text;
@@ -266,7 +268,7 @@ fn the_question_is_put_once_and_the_answer_confirms() {
             remaining: Milliseconds(120_000),
         })
     };
-    let question = Question {
+    let question = Question::Send {
         books: 2,
         device: text("Kobo Libra"),
         from: READER,
@@ -334,7 +336,7 @@ fn a_question_before_the_reader_is_known_names_nobody() {
     })]);
     assert_eq!(
         model.view().confirmation,
-        Confirming::Asking(Question {
+        Confirming::Asking(Question::Send {
             books: 2,
             device: DeviceText::default(),
             from: Ipv4Addr::UNSPECIFIED,

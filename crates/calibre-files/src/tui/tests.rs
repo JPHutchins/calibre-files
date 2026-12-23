@@ -149,6 +149,9 @@ fn closing_prints_the_failures_the_summary_and_the_warnings() {
             }),
             finished("/b/Emma.epub", BookOutcome::Sent(Fate::Delivered)),
             finished("/b/Dune.epub", refused),
+            Output::Notice(Notice::DifferentVersion {
+                book: numbered("/b/Dune.epub"),
+            }),
             Output::Notice(Notice::Stopping),
             Output::Notice(Notice::FirewallHint {
                 tcp: 9090,
@@ -199,7 +202,7 @@ fn hostile_names_are_shown_and_printed_without_their_controls() {
             "1/1, Dune.epub is too large to send.",
             "1/1, Dune.epub is too large to send.",
             "stderr: The reader may still be waiting for the rest of Dune.epub: disconnect it in \
-             KOReader. Sending it again replaces the partial file.",
+             KOReader. Sending it again the same way replaces the partial file.",
             "stderr: /books/Dune.epub: not found",
             "stderr: /books/Dune.epub: not a file",
         ]
