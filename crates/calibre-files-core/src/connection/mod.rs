@@ -27,7 +27,7 @@ mod write;
 
 use applied::Applied;
 pub(crate) use write::Health;
-use write::failed_write;
+use write::Unsent;
 
 /// The most of the reader's bytes taken in one read; frames are at most 64 KiB.
 const READ_BYTES: usize = 65_536;
@@ -78,7 +78,7 @@ struct Streaming {
 
 pub(crate) enum Activity {
     Received(io::Result<Box<[u8]>>),
-    Chunk(io::Result<usize>),
+    Chunk(Result<usize, Unsent>),
 }
 
 impl Connection {
@@ -172,7 +172,7 @@ pub(crate) async fn on_activity<H: Hooks>(
 fn advanced<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
-    written: io::Result<usize>,
+    written: Result<usize, Unsent>,
 ) -> (Loop, Option<Input<'static>>) {
     match (state.connection, written) {
         (Some(connection), Ok(bytes)) => match connection.streaming {
@@ -212,22 +212,18 @@ fn advanced<H: Hooks>(
                 None,
             ),
         },
-        (Some(connection), Err(error)) => {
-            let health = failed_write(fixed.core, &error);
+        (Some(connection), Err(unsent)) => {
+            let (health, input) = unsent.told(fixed.core, connection.health);
             (
                 Loop {
                     connection: Some(Connection {
                         streaming: None,
-                        health: if health == Health::TimedOut {
-                            health
-                        } else {
-                            connection.health
-                        },
+                        health,
                         ..connection
                     }),
                     ..state
                 },
-                Some(Input::StreamFailed),
+                input,
             )
         }
         (None, _) => (
@@ -301,7 +297,7 @@ pub(crate) async fn apply<H: Hooks>(
     outputs: &[Output],
 ) -> Next {
     use futures_lite::FutureExt;
-    use write::{AbortRaised, is, written};
+    use write::{AbortRaised, failed_write, is, written};
 
     let applied = outputs.iter().fold(
         Applied {
@@ -464,3 +460,6 @@ fn ended<H: Hooks>(
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

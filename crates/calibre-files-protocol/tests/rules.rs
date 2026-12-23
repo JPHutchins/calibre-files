@@ -1119,7 +1119,7 @@ fn a_cancel_after_a_decline_keeps_the_decline() {
 #[case::awaiting_send_ok_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: Some(Opcode::SendBook) })]
 #[case::awaiting_send_ok_deadline(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::Tick, SessionError::ReplyTimeout { awaiting: Opcode::SendBook })]
 #[case::streaming_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: None })]
-#[case::streaming_write_failed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::StreamFailed, SessionError::StreamFailed)]
+#[case::streaming_read_failed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::StreamFailed, SessionError::StreamFailed)]
 fn losing_the_reader_mid_book_after_a_cancel_ends_cancelled(
     #[case] run: Run,
     #[case] lost: Input<'static>,

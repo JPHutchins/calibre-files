@@ -5,11 +5,12 @@
 
 mod common;
 
+use std::path::Path;
 use std::rc::Rc;
 
 use calibre_files_core::{
-    Admission, BookOutcome, Cancel, ConfirmDevice, Confirmation, Core, EventKind, Milliseconds,
-    ReportReason, SessionId, StartSend, Stopped,
+    Admission, BookOutcome, Cancel, ConfirmDevice, Confirmation, Core, EventKind, IoKind,
+    Milliseconds, ReportReason, SessionId, SessionReport, StartSend, Stopped, Trace,
 };
 use calibre_files_protocol::{DeclineReason, Fate, Password};
 use calibre_files_test_support::{Chunked, Ending, ReaderError, ReaderScript, WireError, session};
@@ -391,6 +392,85 @@ fn an_abort_mid_book_drops_the_link_and_marks_it_possibly_partial() {
         ]
     );
     assert_eq!(received, Err(ReaderError::Wire(WireError::Truncated)));
+}
+
+/// Its file is as it was until the session listens.
+fn sent_after(change: impl FnOnce(&Path), chunked: Chunked) -> SessionReport {
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Long - Ann.txt", &LONG_BOOK)]);
+    let core = Core::with_hooks(chunked);
+    let observer = core.observe();
+    async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: options(Admission::Open),
+        }),
+        async {
+            let port = listening(&observer).await;
+            change(&dir.path().join("Long - Ann.txt"));
+            drop(session(connect(port).await, &ReaderScript::default()).await);
+        },
+    ))
+    .0
+    .unwrap()
+}
+
+fn cut_to(path: &Path, length: u64) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(length)
+        .unwrap();
+}
+
+fn failed_to_read_it(report: &SessionReport, traces: &[Trace], expected: IoKind) {
+    use calibre_files_core::{CoreTrace, SessionError};
+
+    assert_eq!(
+        report.reason,
+        ReportReason::Failed(SessionError::StreamFailed)
+    );
+    assert_eq!(outcomes(report), [BookOutcome::Sent(Fate::PossiblyPartial)]);
+    assert!(
+        traces
+            .iter()
+            .any(|trace| matches!(trace, Trace::Core(CoreTrace::Io { kind }) if *kind == expected)),
+        "{traces:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::is_shorter(|path: &Path| cut_to(path, 300), IoKind::UnexpectedEof)]
+#[case::is_a_folder(|path: &Path| {
+    std::fs::remove_file(path).unwrap();
+    std::fs::create_dir(path).unwrap();
+}, if cfg!(windows) { IoKind::PermissionDenied } else { IoKind::Other })]
+#[case::is_gone(|path: &Path| std::fs::remove_file(path).unwrap(), IoKind::NotFound)]
+fn a_book_whose_file_changed_before_it_was_sent_failed_to_be_read(
+    #[case] change: fn(&Path),
+    #[case] expected: IoKind,
+) {
+    let chunked = Chunked::new(SMALL_READS);
+    let traces = chunked.traces();
+    failed_to_read_it(&sent_after(change, chunked), &traces.borrow(), expected);
+}
+
+#[test]
+fn a_book_whose_file_shrinks_while_it_is_sent_failed_to_be_read() {
+    let chunked = Chunked::new(SMALL_READS);
+    let (hooks, traces) = (chunked.hooks(), chunked.traces());
+    failed_to_read_it(
+        &sent_after(
+            |path| {
+                let path = path.to_owned();
+                hooks.arm(2, Box::new(move || cut_to(&path, 512)));
+            },
+            chunked,
+        ),
+        &traces.borrow(),
+        IoKind::UnexpectedEof,
+    );
 }
 
 #[test]

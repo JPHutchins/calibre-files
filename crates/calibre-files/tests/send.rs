@@ -51,6 +51,53 @@ fn two_books_with_yes_are_delivered_in_order() {
 }
 
 #[test]
+fn a_reader_that_leaves_during_a_book_is_named_as_the_reason() {
+    use calibre_files_test_support::session;
+
+    const MORE_THAN_THE_SOCKET_BUFFERS_HOLD: u64 = 32 * 1024 * 1024;
+
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::File::create(folder.path().join("Hobbit - Tolkien.txt"))
+        .unwrap()
+        .set_len(MORE_THAN_THE_SOCKET_BUFFERS_HOLD)
+        .unwrap();
+    let port = common::unused_port();
+    let child = common::command(folder.path(), None)
+        .args(["send", "--yes", "--no-discovery"])
+        .args(["--port", &port.to_string(), "Hobbit - Tolkien.txt"])
+        .spawn()
+        .unwrap();
+    async_io::block_on(async {
+        session(
+            common::connect_once_listening(port).await,
+            &ReaderScript {
+                stalls_on_book: Some(Duration::from_millis(100)),
+                ..ReaderScript::default()
+            },
+        )
+        .await
+    })
+    .unwrap();
+    let child: Child = child.wait_with_output().unwrap().into();
+    assert_eq!(child.code, Some(6), "{child:?}");
+    assert!(
+        child.stdout.ends_with(&[
+            "1/1, Hobbit - Tolkien.txt may be incomplete on the reader.".to_owned(),
+            "The connection failed: the reader closed the connection.".to_owned(),
+            "Delivered 0 of 1 book(s).".to_owned(),
+        ]),
+        "{child:?}"
+    );
+    assert_eq!(
+        child.stderr,
+        [
+            "calibre-files: The reader may still be waiting for the rest of Hobbit - Tolkien.txt: \
+             disconnect it in KOReader. Sending it again the same way replaces the partial file."
+        ]
+    );
+}
+
+#[test]
 fn a_script_leaves_the_readers_different_version_and_sends_the_rest() {
     let (child, received) = sent_to_reader(
         &["--yes"],
