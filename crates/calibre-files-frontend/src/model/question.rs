@@ -94,7 +94,7 @@ impl Model {
 
         use calibre_files_core::DeviceText;
 
-        use crate::view::Reader;
+        use crate::view::{BookState, Reader};
 
         let (from, device) = match &self.view.reader {
             Reader::Connected { from, identity } => (*from, identity.name.clone()),
@@ -103,7 +103,12 @@ impl Model {
             }
         };
         Question::Send {
-            books: self.view.books.len(),
+            books: self
+                .view
+                .books
+                .iter()
+                .filter(|book| !matches!(book.state, BookState::Finished { .. }))
+                .count(),
             device,
             from,
         }

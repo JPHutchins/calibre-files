@@ -585,6 +585,7 @@ fn colours_of(notice: &Notice) -> Vec<Color> {
 #[rstest]
 #[case::kept(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::Sent(Fate::LeftOut { why: LeftOut::DifferentOnReader }) }, Color::Yellow)]
 #[case::unknown(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::Sent(Fate::LeftOut { why: LeftOut::ListUnread(ListFault::Late) }) }, Color::Yellow)]
+#[case::same_name(Notice::Finished { book: numbered(1, 2, DUNE), outcome: BookOutcome::SameNameAs(BookIndex(0)) }, Color::Yellow)]
 #[case::kept_unasked(Notice::KeptUnasked { book: numbered(0, 1, DUNE), why: LeftOut::DifferentOnReader }, Color::Yellow)]
 #[case::refused(Notice::Finished { book: numbered(0, 1, DUNE), outcome: BookOutcome::TooLarge }, Color::Red)]
 fn a_left_out_book_is_told_as_no_error(#[case] notice: Notice, #[case] colour: Color) {
@@ -647,4 +648,30 @@ fn different_versions_are_asked_about_below_the_books() {
     assert!(row_with(&rows, &["different version of 1 book(s): Dune"]));
     assert!(row_with(&rows, &["Replace them?"]));
     assert!(row_with(&rows, &["[y/N]"]));
+}
+
+#[test]
+fn a_book_with_the_name_of_another_says_which_and_doesnt_move_the_rows() {
+    let same_name = BookState::Finished {
+        outcome: BookOutcome::SameNameAs(BookIndex(9_998)),
+        length: None,
+    };
+    let books: Vec<(&str, BookState)> = (1..=50)
+        .map(|place| {
+            (
+                DUNE,
+                match place {
+                    3 | 50 => same_name.clone(),
+                    _ => BookState::Waiting,
+                },
+            )
+        })
+        .collect();
+    let rows = text(
+        &view(connected(), Confirming::NotAsked, &books),
+        &[],
+        (50, 24),
+    );
+    assert!(row_with(&rows, &["1/50  Dune", "waiting"]));
+    assert!(row_with(&rows, &["3/50  Dune", "same name as 9999"]));
 }

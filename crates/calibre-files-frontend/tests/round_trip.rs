@@ -442,6 +442,7 @@ fn every_nested_notice_case_reads_back() {
         BookOutcome::NoExtension,
         BookOutcome::TooLarge,
         BookOutcome::Unnameable,
+        BookOutcome::SameNameAs(BookIndex(0)),
     ])
     .map(|outcome| Notice::Finished {
         book: numbered(),

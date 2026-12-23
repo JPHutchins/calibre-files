@@ -96,6 +96,7 @@ pub enum FateName {
     NoExtension,
     TooLarge,
     Unnameable,
+    SameNameAs,
 }
 
 impl From<&SessionReport> for Verdict {
@@ -135,6 +136,7 @@ impl From<&SessionReport> for Verdict {
                         BookOutcome::NoExtension => FateName::NoExtension,
                         BookOutcome::TooLarge => FateName::TooLarge,
                         BookOutcome::Unnameable => FateName::Unnameable,
+                        BookOutcome::SameNameAs(_) => FateName::SameNameAs,
                     },
                 })
                 .collect(),

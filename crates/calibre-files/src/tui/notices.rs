@@ -53,7 +53,7 @@ fn colour(notice: &Notice) -> Color {
         | Notice::NobodyAnswered
         | Notice::KeptUnasked { .. }
         | Notice::Finished {
-            outcome: BookOutcome::Sent(Fate::LeftOut { .. }),
+            outcome: BookOutcome::Sent(Fate::LeftOut { .. }) | BookOutcome::SameNameAs(_),
             ..
         }
         | Notice::StoppedRespondingAfterEvery

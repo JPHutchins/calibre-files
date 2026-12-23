@@ -78,6 +78,26 @@ fn a_script_leaves_the_readers_different_version_and_sends_the_rest() {
 }
 
 #[rstest::rstest]
+#[case::asking(&["--yes"])]
+#[case::replacing(&["--yes", "--replace"])]
+fn of_two_books_with_one_name_the_first_is_sent(#[case] flags: &[&str]) {
+    let (child, received) = sent_to_reader(
+        flags,
+        &["Dune - Herbert.txt", "DUNE - herbert.txt"],
+        &ReaderScript::default(),
+    );
+    assert_eq!(child.code, Some(1), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    let told = |start: &str| child.stdout.iter().position(|line| line.starts_with(start));
+    assert!(
+        told("Skipped 2/2, DUNE - herbert.txt: it would get the same name on the reader as 1/2.")
+            < told("Listening on port"),
+        "{child:?}"
+    );
+    assert!(told("Skipped 2/2").is_some(), "{child:?}");
+}
+
+#[rstest::rstest]
 #[case::by_flag(&["--yes", "--replace"], "version = 1\n")]
 #[case::by_config(&["--yes"], "version = 1\nreplace = true\n")]
 fn a_script_that_replaces_sends_every_book_without_asking_for_the_list(

@@ -132,7 +132,7 @@ pub fn weight(kind: &EventKind) -> Weight {
             length: length.get(),
         },
         EventKind::BookFinished {
-            outcome: BookOutcome::Sent(Fate::LeftOut { .. }),
+            outcome: BookOutcome::Sent(Fate::LeftOut { .. }) | BookOutcome::SameNameAs(_),
             ..
         } => Weight::Summary,
         EventKind::AttemptEnded {

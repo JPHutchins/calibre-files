@@ -110,6 +110,7 @@ pub enum Outcome {
     NoExtension,
     TooLarge,
     Unnameable,
+    SameNameAs(u32),
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

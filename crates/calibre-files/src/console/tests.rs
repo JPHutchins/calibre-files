@@ -333,6 +333,29 @@ fn quiet_asks_and_says_what_came_of_a_different_version() {
 }
 
 #[test]
+fn quiet_says_which_book_has_the_same_name() {
+    let same_name = || {
+        event(EventKind::BookFinished {
+            index: BookIndex(1),
+            outcome: BookOutcome::SameNameAs(BookIndex(0)),
+        })
+    };
+    assert_eq!(
+        run(settings(Format::Human, Verbosity::Quiet), [same_name()]),
+        [out(
+            "Skipped 2/2, Dune - Herbert.epub: it would get the same name on the reader as 1/2."
+        )]
+    );
+    assert_eq!(
+        run(settings(Format::Json, Verbosity::Quiet), [same_name()]),
+        [out(
+            "{\"event\":{\"session\":7,\"kind\":{\"BookFinished\":{\"index\":1,\"outcome\":\
+             {\"SameNameAs\":0}}}}}"
+        )]
+    );
+}
+
+#[test]
 fn a_book_that_the_question_only_counts_is_a_warning_even_when_quiet() {
     use calibre_files_frontend::{Notice, Numbered, Output};
 

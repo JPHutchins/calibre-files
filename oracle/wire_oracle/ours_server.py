@@ -109,6 +109,7 @@ class Fate(StrEnum):
 	NO_EXTENSION = "NoExtension"
 	TOO_LARGE = "TooLarge"
 	UNNAMEABLE = "Unnameable"
+	SAME_NAME_AS = "SameNameAs"
 
 
 class BookVerdict(Model, frozen=True):

@@ -227,6 +227,26 @@ fn a_stop_closes_the_question() {
 }
 
 #[test]
+fn a_book_left_out_before_the_reader_came_is_not_counted_in_the_confirmation() {
+    let asked = last(
+        3,
+        [
+            event(EventKind::BookFinished {
+                index: BookIndex(1),
+                outcome: BookOutcome::SameNameAs(BookIndex(0)),
+            }),
+            event(EventKind::ConfirmationRequested {
+                remaining: Milliseconds(120_000),
+            }),
+        ],
+    );
+    assert!(matches!(
+        asked.as_slice(),
+        [Output::Ask(Question::Send { books: 2, .. })]
+    ));
+}
+
+#[test]
 fn a_question_that_nobody_answered_in_time_says_so_and_takes_no_answer() {
     let (model, outputs) = run(
         1,

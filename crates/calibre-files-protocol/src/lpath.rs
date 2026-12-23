@@ -142,6 +142,19 @@ impl Lpath {
         &self.0
     }
 
+    /// The storage of many readers doesn't tell `A.epub` from `a.epub`.
+    ///
+    /// ```
+    /// # use calibre_files_protocol::Lpath;
+    /// let named = |name| Lpath::new(name).unwrap();
+    /// assert!(named("Dune - Herbert.epub").is_same_file_as(&named("DUNE - herbert.epub")));
+    /// assert!(!named("Dune - Herbert.epub").is_same_file_as(&named("Dune - Herbert.mobi")));
+    /// ```
+    #[must_use]
+    pub fn is_same_file_as(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+
     fn check(candidate: &str) -> Result<(), LpathError> {
         (!candidate.is_empty())
             .then_some(())

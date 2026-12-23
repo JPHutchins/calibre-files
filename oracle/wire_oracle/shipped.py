@@ -141,6 +141,7 @@ type SentFate = Literal["Delivered", "SkippedUnacceptedExtension", "PossiblyPart
 class Sent(Model, frozen=True):
 	sent: SentFate | UnsetType = field(name="Sent", default=UNSET)
 	unreadable: str | UnsetType = field(name="Unreadable", default=UNSET)
+	same_name_as: int | UnsetType = field(name="SameNameAs", default=UNSET)
 
 
 type Outcome = Literal["NoExtension", "TooLarge", "Unnameable"] | Sent
@@ -301,6 +302,8 @@ def fate_of(outcome: Outcome) -> Fate:
 			return Fate.REFUSED
 		case Sent(sent=str() as sent):
 			return Fate(sent)
+		case Sent(same_name_as=int()):
+			return Fate.SAME_NAME_AS
 		case Sent():
 			return Fate.UNREADABLE
 

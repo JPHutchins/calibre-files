@@ -194,6 +194,16 @@ fn finished(formatter: &mut Formatter<'_>, book: &Numbered, outcome: &BookOutcom
         BookOutcome::Unnameable => {
             write!(formatter, "{book} couldn't be given a name on the reader.")
         }
+        BookOutcome::SameNameAs(first) => write!(
+            formatter,
+            "Skipped {book}: it would get the same name on the reader as {first}.",
+            first = Numbered {
+                index: *first,
+                of: book.of,
+                file: None
+            }
+            .short()
+        ),
     }
 }
 

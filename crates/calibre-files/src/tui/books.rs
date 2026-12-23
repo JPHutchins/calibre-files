@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+use std::borrow::Cow;
+
 use calibre_files_core::{BookOutcome, Fate, LeftOut};
 use calibre_files_frontend::{Book, BookState, OnReader, file_name, percent, size};
 use ratatui::Frame;
@@ -51,7 +53,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: P
     }
 }
 
-/// Keeps the book under way, or else the next one, in the middle of `rows` rows.
+/// Keeps the book under way, or else the next one, in the middle of `rows` rows. A book left out for
+/// its name is finished before the first one is sent.
 fn first_shown(books: &[Book], rows: usize) -> usize {
     centred(
         books
@@ -60,13 +63,25 @@ fn first_shown(books: &[Book], rows: usize) -> usize {
             .or_else(|| {
                 books
                     .iter()
-                    .rposition(|book| matches!(book.state, BookState::Finished { .. }))
+                    .rposition(|book| took_its_turn(&book.state))
                     .map(|last| last.saturating_add(1))
             })
             .unwrap_or_default(),
         books.len(),
         rows,
     )
+}
+
+fn took_its_turn(state: &BookState) -> bool {
+    match state {
+        BookState::Waiting
+        | BookState::Sending { .. }
+        | BookState::Finished {
+            outcome: BookOutcome::SameNameAs(_),
+            ..
+        } => false,
+        BookState::Finished { .. } => true,
+    }
 }
 
 /// The first row to show, so that `kept` is as near the middle as the ends of the list allow.
@@ -116,8 +131,12 @@ fn waiting(on_reader: Option<OnReader>) -> &'static str {
     }
 }
 
-fn ended(outcome: &BookOutcome, on_reader: Option<OnReader>) -> (&'static str, Color) {
-    match outcome {
+fn ended(outcome: &BookOutcome, on_reader: Option<OnReader>) -> (Cow<'static, str>, Color) {
+    let (word, colour) = match outcome {
+        BookOutcome::SameNameAs(first) => {
+            let place = u64::from(first.0).saturating_add(1);
+            return (format!("same name as {place}").into(), Color::Yellow);
+        }
         BookOutcome::Sent(Fate::Delivered) if on_reader == Some(OnReader::Same) => {
             ("delivered again", Color::Green)
         }
@@ -136,5 +155,6 @@ fn ended(outcome: &BookOutcome, on_reader: Option<OnReader>) -> (&'static str, C
         BookOutcome::NoExtension => ("no file extension", Color::Red),
         BookOutcome::TooLarge => ("too large", Color::Red),
         BookOutcome::Unnameable => ("can't be named", Color::Red),
-    }
+    };
+    (word.into(), colour)
 }

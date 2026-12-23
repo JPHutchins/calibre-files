@@ -233,7 +233,7 @@ fn channel(notice: &Notice) -> Channel {
             ..
         } => Channel::Told(Weight::Milestone),
         Notice::Finished {
-            outcome: BookOutcome::Sent(Fate::LeftOut { .. }),
+            outcome: BookOutcome::Sent(Fate::LeftOut { .. }) | BookOutcome::SameNameAs(_),
             ..
         }
         | Notice::KeptUnasked { .. }

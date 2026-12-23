@@ -50,6 +50,7 @@ pub enum CoreTrace {
     MetadataCut { field: MetadataField, chars: usize },
     AuthorsDropped { kept: usize, given: usize },
     SeriesIndexOutOfBounds,
+    SameName { book: BookIndex, first: BookIndex },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -113,7 +114,8 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::WriteTimedOut
             | CoreTrace::MetadataCut { .. }
             | CoreTrace::AuthorsDropped { .. }
-            | CoreTrace::SeriesIndexOutOfBounds => Verbosity::Debug,
+            | CoreTrace::SeriesIndexOutOfBounds
+            | CoreTrace::SameName { .. } => Verbosity::Debug,
             CoreTrace::Listening { .. }
             | CoreTrace::DiscoveryBound { .. }
             | CoreTrace::DiscoveryUnavailable

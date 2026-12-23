@@ -204,6 +204,10 @@ pub enum Notice {
     ///     said(BookOutcome::Unnameable),
     ///     "2/2, Dune.epub couldn't be given a name on the reader."
     /// );
+    /// assert_eq!(
+    ///     said(BookOutcome::SameNameAs(BookIndex(0))),
+    ///     "Skipped 2/2, Dune.epub: it would get the same name on the reader as 1/2."
+    /// );
     /// ```
     Finished {
         book: Numbered,
