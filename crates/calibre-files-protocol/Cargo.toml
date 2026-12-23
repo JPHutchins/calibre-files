@@ -13,14 +13,13 @@ publish = false
 [dependencies]
 serde.workspace = true
 serde_ignored = "0.1.14"
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip", "raw_value"] }
 sha1 = "0.11"
 unicode-normalization.workspace = true
 
 [dev-dependencies]
 proptest = "1.12"
 rstest.workspace = true
-serde_json = { version = "1.0.154", features = ["raw_value"] }
 serde-transcode = "1.2"
 stats_alloc = "0.1.10"
 

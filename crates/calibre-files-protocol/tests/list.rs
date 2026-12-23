@@ -93,6 +93,7 @@ fn no_book_is_sent_until_the_whole_list_has_arrived() {
 #[case::different_in_another_case(&[listed("A.ePub", THEIRS)], &[], &[0])]
 #[case::uuid_null(&[listed("a.epub", "null")], &[], &[0])]
 #[case::uuid_not_text(&[listed("a.epub", "7")], &[], &[0])]
+#[case::uuid_too_large_a_number(&[listed("a.epub", "1e999")], &[], &[0])]
 #[case::uuid_missing(&[r#"[0,{"lpath":"a.epub"}]"#.to_owned()], &[], &[0])]
 #[case::twice_the_same(&[listed("a.epub", OURS), listed("A.epub", OURS)], &[0], &[])]
 #[case::the_same_then_different(&[listed("a.epub", OURS), listed("a.epub", THEIRS)], &[], &[0])]
@@ -122,6 +123,7 @@ fn a_book_is_compared_by_its_name_and_then_its_uuid(
 #[case::missing(r#"[0,{"uuid":"x"}]"#)]
 #[case::null(r#"[0,{"lpath":null,"uuid":"x"}]"#)]
 #[case::not_text(r#"[0,{"lpath":{"a":[1]},"uuid":"x"}]"#)]
+#[case::too_large_a_number(r#"[0,{"lpath":1e999,"uuid":"x"}]"#)]
 #[case::empty(r#"[0,{"lpath":"","uuid":"x"}]"#)]
 fn an_entry_that_names_no_file_is_passed_over_and_counted(#[case] unnamed: &str) {
     let run = listing(asking_nobody(&["a.epub"]), 2)
@@ -333,6 +335,7 @@ fn a_count_that_cant_be_read_breaks_the_list(#[case] reply: &str) {
 #[rstest]
 #[case::refused(&error("no"))]
 #[case::not_an_entry(r#"[0,"a.epub"]"#)]
+#[case::half_a_character(&listed(r"\ud800.epub", OURS))]
 #[case::another_message("[5,{}]")]
 #[case::not_json("[0,{]")]
 fn an_entry_that_cant_be_read_breaks_the_list(#[case] entry: &str) {
