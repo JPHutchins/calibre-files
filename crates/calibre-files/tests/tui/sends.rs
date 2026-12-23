@@ -13,7 +13,7 @@ use calibre_files_test_support::{ReaderScript, Received, Trickle, session};
 use rstest::rstest;
 use tempfile::TempDir;
 
-use crate::common::{self, connect_once_listening};
+use crate::common::{self, connect_once_listening, unused_port};
 use crate::pty::{ENTER, Ended, Terminal};
 
 /// The part of the question that is drawn in one piece.
@@ -24,27 +24,6 @@ pub struct Send {
     pub terminal: Terminal,
     pub port: u16,
     pub folder: TempDir,
-}
-
-/// A port for this test alone, below those the OS hands out: with this many sends at once, one of
-/// those can go to another test's connection before the send listens on it.
-pub fn unused_port() -> u16 {
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static TAKEN: AtomicU32 = AtomicU32::new(0);
-    const PORTS: core::ops::Range<u32> = 10_000..32_000;
-
-    core::iter::repeat_with(|| {
-        std::process::id()
-            .wrapping_mul(64)
-            .wrapping_add(TAKEN.fetch_add(1, Ordering::Relaxed))
-            .checked_rem(u32::try_from(PORTS.len()).unwrap())
-            .and_then(|offset| PORTS.start.checked_add(offset))
-            .and_then(|port| u16::try_from(port).ok())
-            .unwrap()
-    })
-    .find(|port| std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, *port)).is_ok())
-    .unwrap()
 }
 
 /// As at a person's terminal, unless `environment` says otherwise.

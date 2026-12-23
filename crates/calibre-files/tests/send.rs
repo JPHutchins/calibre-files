@@ -186,7 +186,7 @@ fn an_interrupt_while_a_book_is_read_ends_the_send_before_it_listens() {
     common::write_endless(&folder.path().join("Long - Ann.txt"));
     let mut child = common::command(folder.path(), None)
         .args(["send", "--yes", "--no-discovery", "--format", "json"])
-        .args(["--port", &common::free_port().to_string()])
+        .args(["--port", &common::unused_port().to_string()])
         .arg("Long - Ann.txt")
         .spawn()
         .unwrap();

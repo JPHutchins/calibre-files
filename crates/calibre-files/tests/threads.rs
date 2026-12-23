@@ -39,7 +39,7 @@ fn threads(pid: u32) -> Vec<(u64, String)> {
 fn a_send_runs_on_the_main_thread_the_reactor_and_one_helper() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("Long - Book.txt"), BOOK).unwrap();
-    let port = common::free_port();
+    let port = common::unused_port();
     let mut child = common::command(folder.path(), None)
         .args([
             "send",

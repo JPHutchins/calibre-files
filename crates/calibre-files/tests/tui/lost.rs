@@ -12,7 +12,8 @@ const IGNORING: &str = r#"trap "" HUP; exec "$@""#;
 
 fn send(book: &str) -> (Command, tempfile::TempDir) {
     use crate::common;
-    use crate::sends::{in_a_shell, unused_port};
+    use crate::common::unused_port;
+    use crate::sends::in_a_shell;
 
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("Dune - Herbert.txt"), "text").unwrap();
