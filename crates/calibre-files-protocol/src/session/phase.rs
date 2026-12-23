@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::{BookIndex, DeclineReason, EndReason, Millis};
+use super::{
+    BookIndex, DeclineReason, EndReason, KEEPALIVE_INTERVAL, Millis, REPLY_DEADLINE,
+    ReplacementQuestion,
+};
 use crate::trace::Phase as PhaseName;
 use crate::{BookLength, Opcode};
 
@@ -14,25 +17,26 @@ pub(super) enum Phase {
     AwaitingDeviceInformation {
         deadline: Millis,
     },
-    Confirming {
+    Asking {
+        about: About,
         until: Millis,
         keepalive: Keepalive,
     },
-    /// Accepted while a keepalive's reply was still owed: the list or the books come once it
-    /// arrives.
+    /// The session goes on after a question once the keepalive's reply that is still owed arrives.
     Draining {
         deadline: Millis,
     },
     AwaitingBookCount {
-        /// Never past `whole`.
-        deadline: Millis,
-        whole: Millis,
+        limits: Limits,
     },
     ReadingList {
-        /// Never past `whole`.
-        deadline: Millis,
-        whole: Millis,
+        limits: Limits,
         left: u32,
+    },
+    /// A keepalive's reply ends the list that was given up, or that a stop interrupted: then come
+    /// the books, or the eject.
+    DrainingList {
+        limits: Limits,
     },
     AwaitingSendOk {
         deadline: Millis,
@@ -59,7 +63,7 @@ pub(super) enum Ending {
     Completed,
     Declined(DeclineReason),
     Cancelled,
-    /// The reader's list couldn't be read, so no book was sent.
+    /// The reader's list couldn't be read, and nobody said to send anyway.
     AllLeftOut,
 }
 
@@ -79,8 +83,6 @@ pub(super) enum Owed {
     InitializationInfo(StaleReply),
     DeviceInformation,
     Keepalive,
-    /// A keepalive's reply, behind what is left of the list.
-    RestOfList,
 }
 
 /// At most one keepalive is ever outstanding: the next is due only after the last one's reply.
@@ -88,6 +90,54 @@ pub(super) enum Owed {
 pub(super) enum Keepalive {
     Due(Millis),
     Owed(Millis),
+    /// Its reply is owed behind what is left of the list, whose next message is due by then.
+    BehindTheList(Millis),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum About {
+    Reader,
+    List(ReplacementQuestion),
+}
+
+/// For the list's next message, and for all that is left of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Limits {
+    next: Millis,
+    whole: Millis,
+}
+
+impl Limits {
+    pub(super) fn new(now: Millis, whole: Millis) -> Self {
+        Self {
+            next: now,
+            whole: now.after(whole),
+        }
+        .heard(now)
+    }
+
+    pub(super) fn heard(self, now: Millis) -> Self {
+        Self {
+            next: now.after(REPLY_DEADLINE).min(self.whole),
+            ..self
+        }
+    }
+
+    /// As long as any other reply may take, and never longer than before.
+    pub(super) fn closing(self, now: Millis) -> Self {
+        let whole = now.after(REPLY_DEADLINE).min(self.whole);
+        Self { next: whole, whole }
+    }
+}
+
+impl Keepalive {
+    pub(super) fn next(now: Millis) -> Self {
+        Self::Due(now.after(KEEPALIVE_INTERVAL))
+    }
+
+    pub(super) fn behind_the_list(now: Millis) -> Self {
+        Self::BehindTheList(now.after(REPLY_DEADLINE))
+    }
 }
 
 impl Phase {
@@ -96,17 +146,18 @@ impl Phase {
             Self::AwaitingInitializationInfo { deadline, .. }
             | Self::AwaitingDeviceInformation { deadline }
             | Self::Draining { deadline }
-            | Self::AwaitingBookCount { deadline, .. }
-            | Self::ReadingList { deadline, .. }
             | Self::AwaitingSendOk { deadline, .. }
             | Self::AwaitingFreeSpace { deadline, .. }
             | Self::AwaitingEjectReply { deadline, .. }
             | Self::Closing { deadline, .. }
-            | Self::Confirming {
-                keepalive: Keepalive::Owed(deadline),
+            | Self::Asking {
+                keepalive: Keepalive::Owed(deadline) | Keepalive::BehindTheList(deadline),
                 ..
             } => Some(deadline),
-            Self::Confirming {
+            Self::AwaitingBookCount { limits }
+            | Self::ReadingList { limits, .. }
+            | Self::DrainingList { limits } => Some(limits.next),
+            Self::Asking {
                 keepalive: Keepalive::Due(_),
                 ..
             }
@@ -120,8 +171,9 @@ impl Phase {
             Self::AwaitingInitializationInfo { .. } => Some(Opcode::GetInitializationInfo),
             Self::AwaitingDeviceInformation { .. } => Some(Opcode::GetDeviceInformation),
             Self::Draining { .. }
-            | Self::Confirming {
-                keepalive: Keepalive::Owed(_),
+            | Self::DrainingList { .. }
+            | Self::Asking {
+                keepalive: Keepalive::Owed(_) | Keepalive::BehindTheList(_),
                 ..
             }
             | Self::AwaitingEjectReply { .. } => Some(Opcode::Noop),
@@ -129,7 +181,7 @@ impl Phase {
             Self::AwaitingSendOk { .. } => Some(Opcode::SendBook),
             Self::AwaitingFreeSpace { .. } => Some(Opcode::FreeSpace),
             Self::Closing { owed, .. } => Some(owed.opcode()),
-            Self::Confirming {
+            Self::Asking {
                 keepalive: Keepalive::Due(_),
                 ..
             }
@@ -145,6 +197,11 @@ impl Phase {
             Self::Draining { .. }
                 | Self::AwaitingBookCount { .. }
                 | Self::ReadingList { .. }
+                | Self::Asking {
+                    about: About::List(_),
+                    ..
+                }
+                | Self::DrainingList { .. }
                 | Self::AwaitingSendOk { .. }
                 | Self::Streaming
                 | Self::AwaitingFreeSpace { .. }
@@ -158,10 +215,11 @@ impl Phase {
         match self {
             Self::AwaitingInitializationInfo { .. }
             | Self::AwaitingDeviceInformation { .. }
-            | Self::Confirming { .. }
             | Self::Draining { .. }
             | Self::AwaitingBookCount { .. }
             | Self::ReadingList { .. }
+            | Self::Asking { .. }
+            | Self::DrainingList { .. }
             | Self::Closing { .. } => Some(NoBookBytes(())),
             Self::AwaitingSendOk { .. }
             | Self::Streaming
@@ -177,10 +235,11 @@ impl Phase {
             self,
             Self::AwaitingBookCount { .. }
                 | Self::ReadingList { .. }
-                | Self::Closing {
-                    owed: Owed::RestOfList,
+                | Self::Asking {
+                    keepalive: Keepalive::BehindTheList(_),
                     ..
                 }
+                | Self::DrainingList { .. }
         )
     }
 
@@ -188,10 +247,18 @@ impl Phase {
         match self {
             Self::AwaitingInitializationInfo { .. } => PhaseName::AwaitingInitializationInfo,
             Self::AwaitingDeviceInformation { .. } => PhaseName::AwaitingDeviceInformation,
-            Self::Confirming { .. } => PhaseName::Confirming,
+            Self::Asking {
+                about: About::Reader,
+                ..
+            } => PhaseName::Confirming,
             Self::Draining { .. } => PhaseName::Draining,
             Self::AwaitingBookCount { .. } => PhaseName::AwaitingBookCount,
             Self::ReadingList { .. } => PhaseName::ReadingList,
+            Self::Asking {
+                about: About::List(_),
+                ..
+            } => PhaseName::Asking,
+            Self::DrainingList { .. } => PhaseName::DrainingList,
             Self::AwaitingSendOk { .. } => PhaseName::AwaitingSendOk,
             Self::Streaming => PhaseName::Streaming,
             Self::AwaitingFreeSpace { .. } => PhaseName::AwaitingFreeSpace,
@@ -207,7 +274,7 @@ impl Owed {
         match self {
             Self::InitializationInfo(_) => Opcode::GetInitializationInfo,
             Self::DeviceInformation => Opcode::GetDeviceInformation,
-            Self::Keepalive | Self::RestOfList => Opcode::Noop,
+            Self::Keepalive => Opcode::Noop,
         }
     }
 }

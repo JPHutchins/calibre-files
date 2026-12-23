@@ -6,9 +6,9 @@ use core::num::NonZeroU16;
 use calibre_files_protocol::{
     Answer, Authentication, Authors, BookCountReply, BookLength, BookUuid, Books, Challenge,
     Confirmation, Decision, DeviceInformationReply, Empty, Frame, FrameDecoder, FreeSpaceReply,
-    InitializationInfoReply, Input, ListedBook, Lpath, Millis, Opcode, OutgoingBook, Output,
-    Password, Plan, Replacement, Session, Timestamp, WireMetadata, WireText, announcement,
-    decode_answer, decode_unprompted, parse_hello,
+    InitializationInfoReply, Input, ListFault, ListedBook, Lpath, Millis, Opcode, OutgoingBook,
+    Output, Password, Plan, Replacement, ReplacementQuestion, Session, Timestamp, WireMetadata,
+    WireText, announcement, decode_answer, decode_unprompted, parse_hello,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -186,10 +186,12 @@ fn plan(setup: u8, books: usize) -> Plan {
                 timeout: Millis(120_000),
             }
         },
-        replacement: if setup & 0b1_0000 == 0 {
-            Replacement::Always
-        } else {
-            Replacement::Never
+        replacement: match setup >> 4 & 0b11 {
+            0 => Replacement::Always,
+            1 => Replacement::Never,
+            _ => Replacement::Ask {
+                timeout: Millis(120_000),
+            },
         },
     }
 }
@@ -220,6 +222,7 @@ enum Step {
     Tick,
     Confirm(Decision),
     Extend,
+    Answer(ReplacementQuestion, Decision),
     BookStreamed,
     StreamFailed,
     PeerClosed,
@@ -234,6 +237,10 @@ impl Step {
             Self::Tick => Input::Tick,
             Self::Confirm(decision) => Input::Confirm(*decision),
             Self::Extend => Input::ExtendConfirmation { by: Millis(1_000) },
+            Self::Answer(question, decision) => Input::AnswerReplacement {
+                question: *question,
+                decision: *decision,
+            },
             Self::BookStreamed => Input::BookStreamed,
             Self::StreamFailed => Input::StreamFailed,
             Self::PeerClosed => Input::PeerClosed,
@@ -244,7 +251,7 @@ impl Step {
 }
 
 /// Each step is a selector byte, a time-advance byte (in 100 ms), and for `Received` a length
-/// byte and that many bytes, or for a whole reply a byte that chooses it.
+/// byte and that many bytes, or for an answer or a whole reply a byte that chooses it.
 fn inputs(script: &[u8]) -> impl Iterator<Item = (u64, Step)> + '_ {
     core::iter::successors(Some((script, None)), |(rest, _)| {
         next_step(rest).map(|(rest, step)| (rest, Some(step)))
@@ -274,10 +281,33 @@ fn whole_reply(choice: u8) -> Box<[u8]> {
         .into()
 }
 
+fn question(choice: u8) -> ReplacementQuestion {
+    match choice & 0b11 {
+        0 => ReplacementQuestion::Replace,
+        1 => ReplacementQuestion::SendAnyway {
+            fault: ListFault::TooLong,
+        },
+        2 => ReplacementQuestion::SendAnyway {
+            fault: ListFault::Broken,
+        },
+        _ => ReplacementQuestion::SendAnyway {
+            fault: ListFault::Late,
+        },
+    }
+}
+
+fn decision(choice: u8) -> Decision {
+    if choice & 0b100 == 0 {
+        Decision::Accept
+    } else {
+        Decision::Decline
+    }
+}
+
 fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
     let (&[selector, advance], rest) = script.split_first_chunk::<2>()?;
     let advance = u64::from(advance) * 100;
-    match selector % 11 {
+    match selector % 12 {
         0 => {
             let (&length, rest) = rest.split_first()?;
             let (bytes, rest) = rest.split_at(usize::from(length).min(rest.len()));
@@ -292,6 +322,13 @@ fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
         7 => Some((rest, (advance, Step::PeerClosed))),
         8 => Some((rest, (advance, Step::Cancel))),
         9 => Some((rest, (advance, Step::Abort))),
+        10 => {
+            let (&choice, rest) = rest.split_first()?;
+            Some((
+                rest,
+                (advance, Step::Answer(question(choice), decision(choice))),
+            ))
+        }
         _ => {
             let (&choice, rest) = rest.split_first()?;
             Some((rest, (advance, Step::Received(whole_reply(choice)))))

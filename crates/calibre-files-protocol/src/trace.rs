@@ -49,6 +49,8 @@ pub enum ProtocolTrace {
         /// Of what was read, each name once.
         unknown: IgnoredFields,
     },
+    /// The end of what was left of a list, whose messages aren't traced either.
+    ListDrained,
     ClientNoop,
     StaleReplyDiscarded,
     /// A cancel that arrived once every book was through; the session closes as it would have.
@@ -68,6 +70,8 @@ pub enum Phase {
     Draining,
     AwaitingBookCount,
     ReadingList,
+    Asking,
+    DrainingList,
     AwaitingSendOk,
     Streaming,
     AwaitingFreeSpace,

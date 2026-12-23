@@ -4,12 +4,12 @@
 use serde::de::DeserializeOwned;
 
 use super::list::List;
-pub(super) use super::phase::{Ending, Keepalive, Owed, Phase, StaleReply};
+pub(super) use super::phase::{About, Ending, Keepalive, Limits, Owed, Phase, StaleReply};
 pub(super) use super::transition::Transition;
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
-    HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, LeftOut, ListFault, Millis, Output,
-    Plan, REPLY_DEADLINE, SessionEnd, SessionError,
+    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, REPLY_DEADLINE,
+    ReplacementAnswer, ReplacementQuestion, SessionEnd, SessionError,
 };
 use crate::messages::Request;
 use crate::{
@@ -26,8 +26,8 @@ pub struct Session {
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
     pub(super) list: List,
-    /// The books that aren't sent because of what `list` says, or doesn't.
-    pub(super) left_out: Option<LeftOut>,
+    /// The question that `list` led to, open or settled.
+    pub(super) asked: Option<ReplacementQuestion>,
     /// Set by a graceful cancel, a decline, or leaving every book out for a list that couldn't be
     /// read; every clean close ends with it.
     pub(super) ending: Ending,
@@ -50,8 +50,8 @@ impl Session {
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
-            list: List::NotAsked,
-            left_out: None,
+            list: List::NotRead,
+            asked: None,
             ending: Ending::Completed,
         })
         .send(&Request::GetInitializationInfo { password_challenge })
@@ -64,7 +64,7 @@ impl Session {
         match (self.phase, input) {
             (Phase::Ended, _) => Transition::idle(self),
             (_, Input::Received(bytes)) => self.received(now, bytes).and(|session| {
-                if session.phase.hears_the_list() {
+                if session.phase.hears_the_list() || session.asked.is_some() {
                     session.tick(now)
                 } else {
                     Transition::idle(session)
@@ -74,27 +74,41 @@ impl Session {
             (_, Input::PeerClosed) => self.peer_closed(),
             (_, Input::Cancel) => self.cancel(now),
             (_, Input::Abort) => self.end(EndReason::Aborted),
-            (Phase::Confirming { keepalive, .. }, Input::Confirm(Decision::Accept)) => {
-                match keepalive {
-                    Keepalive::Due(_) => self.list_or_books(now),
-                    Keepalive::Owed(deadline) => {
-                        Transition::idle(self).enter(Phase::Draining { deadline })
-                    }
-                }
-            }
-            (Phase::Confirming { .. }, Input::Confirm(Decision::Decline)) => {
-                self.close(now, Ending::Declined(DeclineReason::User))
-            }
-            (Phase::Confirming { until, keepalive }, Input::ExtendConfirmation { by }) => {
+            (
+                Phase::Asking {
+                    about: About::Reader,
+                    keepalive,
+                    ..
+                },
+                Input::Confirm(Decision::Accept),
+            ) => self.go_on(now, keepalive),
+            (
+                Phase::Asking {
+                    about: About::Reader,
+                    ..
+                },
+                Input::Confirm(Decision::Decline),
+            ) => self.close(now, Ending::Declined(DeclineReason::User)),
+            (
+                Phase::Asking {
+                    about,
+                    until,
+                    keepalive,
+                },
+                Input::ExtendConfirmation { by },
+            ) => self.ask(about, until.after(by), keepalive),
+            (
+                Phase::Asking {
+                    about: About::List(asked),
+                    keepalive,
+                    ..
+                },
+                Input::AnswerReplacement { question, decision },
+            ) if asked == question => self.settle(now, asked, keepalive, decision.into()),
+            (_, Input::AnswerReplacement { question, .. }) if self.asked == Some(question) => {
                 Transition::idle(self)
-                    .enter(Phase::Confirming {
-                        until: until.after(by),
-                        keepalive,
-                    })
-                    .push(Output::AwaitingConfirmation {
-                        until: until.after(by),
-                    })
             }
+            (_, Input::AnswerReplacement { .. }) => self.out_of_order(InputKind::AnswerReplacement),
             (Phase::Streaming, Input::BookStreamed) => self.streamed(now),
             (Phase::Streaming, Input::StreamFailed) => self.lost(SessionError::StreamFailed),
             (phase, Input::Confirm(_) | Input::ExtendConfirmation { .. })
@@ -102,6 +116,7 @@ impl Session {
             {
                 Transition::idle(self)
             }
+            (_, Input::ExtendConfirmation { .. }) if self.asked.is_some() => Transition::idle(self),
             (_, Input::Confirm(_)) => self.out_of_order(InputKind::Confirm),
             (_, Input::ExtendConfirmation { .. }) => {
                 self.out_of_order(InputKind::ExtendConfirmation)
@@ -156,14 +171,16 @@ impl Session {
             (false, Phase::AwaitingDeviceInformation { .. }) => self.device_information(now, frame),
             (
                 false,
-                Phase::Confirming {
+                Phase::Asking {
+                    about,
                     until,
                     keepalive: Keepalive::Owed(_),
                 },
             ) => self.keepalive_reply(frame, |session| {
-                Transition::idle(session).enter(Phase::Confirming {
+                Transition::idle(session).enter(Phase::Asking {
+                    about,
                     until,
-                    keepalive: Keepalive::Due(now.after(KEEPALIVE_INTERVAL)),
+                    keepalive: Keepalive::next(now),
                 })
             }),
             (false, Phase::Draining { .. }) => {
@@ -179,12 +196,13 @@ impl Session {
             }
             (
                 false,
-                Phase::Confirming {
-                    keepalive: Keepalive::Due(_),
+                Phase::Asking {
+                    keepalive: Keepalive::Due(_) | Keepalive::BehindTheList(_),
                     ..
                 }
                 | Phase::AwaitingBookCount { .. }
                 | Phase::ReadingList { .. }
+                | Phase::DrainingList { .. }
                 | Phase::Streaming
                 | Phase::Ended,
             ) => self.fail(SessionError::UnexpectedFrame { opcode }),
@@ -225,24 +243,39 @@ impl Session {
 
     fn tick(self, now: Millis) -> Transition {
         match self.phase {
-            Phase::Confirming { until, .. } if now >= until => {
-                self.close(now, Ending::Declined(DeclineReason::Timeout))
-            }
-            Phase::Confirming {
+            Phase::Asking {
+                about: About::Reader,
+                until,
+                ..
+            } if now >= until => self.close(now, Ending::Declined(DeclineReason::Timeout)),
+            Phase::Asking {
+                about: About::List(asked),
+                until,
+                keepalive,
+            } if now >= until => self
+                .settle(now, asked, keepalive, ReplacementAnswer::Unanswered)
+                .and(|session| session.tick(now)),
+            Phase::Asking {
+                about,
                 until,
                 keepalive: Keepalive::Due(at),
             } if now >= at => {
                 Transition::idle(self)
                     .send(&Request::Keepalive)
-                    .enter(Phase::Confirming {
+                    .enter(Phase::Asking {
+                        about,
                         until,
                         keepalive: Keepalive::Owed(now.after(REPLY_DEADLINE)),
                     })
             }
-            Phase::AwaitingBookCount { deadline, .. } | Phase::ReadingList { deadline, .. }
-                if now >= deadline =>
+            Phase::AwaitingBookCount { .. } | Phase::ReadingList { .. }
+                if self
+                    .phase
+                    .deadline()
+                    .is_some_and(|deadline| now >= deadline) =>
             {
                 self.give_up(now, ListFault::Late)
+                    .and(|session| session.tick(now))
             }
             phase => match (phase.deadline(), phase.awaiting()) {
                 (Some(deadline), Some(awaiting)) if now >= deadline => self.reply_timeout(awaiting),
@@ -304,9 +337,10 @@ impl Session {
 
     pub(super) fn wake(&self) -> Option<Millis> {
         match self.phase {
-            Phase::Confirming {
+            Phase::Asking {
                 until,
-                keepalive: Keepalive::Due(at) | Keepalive::Owed(at),
+                keepalive: Keepalive::Due(at) | Keepalive::Owed(at) | Keepalive::BehindTheList(at),
+                ..
             } => Some(until.min(at)),
             phase => phase.deadline(),
         }

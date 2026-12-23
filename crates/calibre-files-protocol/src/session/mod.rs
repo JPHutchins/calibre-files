@@ -8,6 +8,7 @@ mod handshake;
 mod list;
 mod machine;
 mod phase;
+mod question;
 mod transition;
 
 use serde::{Deserialize, Serialize};
@@ -25,10 +26,11 @@ pub(crate) use phase::NoBookBytes;
 pub struct Millis(pub u64);
 
 pub const REPLY_DEADLINE: Millis = Millis(10_000);
-/// From a keepalive's reply to the next keepalive, while the user confirms.
+/// From a keepalive's reply to the next keepalive, while the user is asked.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
-/// For the reader's whole list of books; each of its messages also has [`REPLY_DEADLINE`].
+/// For reading the reader's whole list of books, and again for what is left of a given-up one once
+/// the user says to send anyway; each message also has [`REPLY_DEADLINE`].
 pub const LIST_DEADLINE: Millis = Millis(120_000);
 pub const MAX_LISTED: u32 = 100_000;
 
@@ -86,6 +88,8 @@ pub enum Confirmation {
 pub enum Replacement {
     /// Without asking the reader which books it has.
     Always,
+    /// Without an answer in time, as for `Never`.
+    Ask { timeout: Millis },
     /// Such a book is left out, and so is every book when the reader's list can't be read.
     Never,
 }
@@ -96,8 +100,13 @@ pub enum Input<'bytes> {
     /// The executor's clock reached a [`Output::Timer`] instant, or later.
     Tick,
     Confirm(Decision),
+    /// Extends whichever question is open.
     ExtendConfirmation {
         by: Millis,
+    },
+    AnswerReplacement {
+        question: ReplacementQuestion,
+        decision: Decision,
     },
     /// The executor has written all of the book's bytes that [`Output::Stream`] asked for.
     BookStreamed,
@@ -130,9 +139,30 @@ pub enum Output {
         until: Millis,
     },
     OnReader(OnReader),
+    AwaitingReplacement {
+        question: ReplacementQuestion,
+        until: Millis,
+    },
+    ReplacementSettled(ReplacementAnswer),
     Outcome(BookOutcome),
     Trace(ProtocolTrace),
     End(SessionEnd),
+}
+
+/// An answer names its question, so that it can't settle another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReplacementQuestion {
+    /// Every book in [`OnReader::different`].
+    Replace,
+    /// It isn't known which books that would replace.
+    SendAnyway { fault: ListFault },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReplacementAnswer {
+    Accepted,
+    Declined,
+    Unanswered,
 }
 
 /// As the device describes itself.
@@ -254,8 +284,18 @@ pub enum SessionError {
 pub enum InputKind {
     Confirm,
     ExtendConfirmation,
+    AnswerReplacement,
     BookStreamed,
     StreamFailed,
+}
+
+impl From<Decision> for ReplacementAnswer {
+    fn from(decision: Decision) -> Self {
+        match decision {
+            Decision::Accept => Self::Accepted,
+            Decision::Decline => Self::Declined,
+        }
+    }
 }
 
 impl Books {

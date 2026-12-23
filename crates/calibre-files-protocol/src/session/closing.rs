@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use super::handshake::is_empty_ok;
-use super::machine::{Ending, Keepalive, Owed, Phase, Session, StaleReply, Transition};
+use super::machine::{Ending, Keepalive, Limits, Owed, Phase, Session, StaleReply, Transition};
 use super::{Millis, Output, REPLY_DEADLINE, SessionError};
 use crate::messages::{Eject, Request};
 use crate::{
@@ -30,10 +30,11 @@ impl Session {
                 | Phase::AwaitingEjectReply { .. }
                 | Phase::AwaitingInitializationInfo { .. }
                 | Phase::AwaitingDeviceInformation { .. }
-                | Phase::Confirming { .. }
                 | Phase::Draining { .. }
                 | Phase::AwaitingBookCount { .. }
                 | Phase::ReadingList { .. }
+                | Phase::Asking { .. }
+                | Phase::DrainingList { .. }
                 | Phase::Closing { .. }
                 | Phase::Ended,
                 _,
@@ -57,11 +58,11 @@ impl Session {
             ..self
         };
         match closing.phase {
-            Phase::Confirming {
+            Phase::Asking {
                 keepalive: Keepalive::Due(_),
                 ..
             } => closing.eject_before_books(now),
-            Phase::Confirming {
+            Phase::Asking {
                 keepalive: Keepalive::Owed(deadline),
                 ..
             }
@@ -69,6 +70,17 @@ impl Session {
                 deadline,
                 owed: Owed::Keepalive,
             }),
+            Phase::Asking {
+                keepalive: Keepalive::BehindTheList(_),
+                ..
+            } => Transition::idle(closing).enter(Phase::DrainingList {
+                limits: Limits::new(now, REPLY_DEADLINE),
+            }),
+            Phase::DrainingList { limits } => {
+                Transition::idle(closing).enter(Phase::DrainingList {
+                    limits: limits.closing(now),
+                })
+            }
             Phase::AwaitingInitializationInfo {
                 deadline,
                 stale_reply,
@@ -83,7 +95,11 @@ impl Session {
                 })
             }
             Phase::AwaitingBookCount { .. } | Phase::ReadingList { .. } => {
-                closing.close_past_the_list(now)
+                Transition::idle(closing)
+                    .send(&Request::Keepalive)
+                    .enter(Phase::DrainingList {
+                        limits: Limits::new(now, REPLY_DEADLINE),
+                    })
             }
             Phase::AwaitingSendOk { .. }
             | Phase::Streaming
@@ -131,7 +147,6 @@ impl Session {
                 .answer::<DeviceInformationReply>(frame, |session, _| {
                     session.eject_before_books(now)
                 }),
-            Owed::RestOfList => self.list_frame(now, frame),
             Owed::Keepalive => {
                 self.answer::<Empty>(frame, |session, _| session.eject_before_books(now))
             }
@@ -180,16 +195,17 @@ impl Session {
                 | Phase::Streaming
                 | Phase::AwaitingFreeSpace { .. }
                 | Phase::AwaitingEjectReply { .. }
+                | Phase::DrainingList { .. }
                 | Phase::Closing { .. },
                 _,
             ) => self.ending != Ending::Completed,
             (
                 Phase::AwaitingInitializationInfo { .. }
                 | Phase::AwaitingDeviceInformation { .. }
-                | Phase::Confirming { .. }
                 | Phase::Draining { .. }
                 | Phase::AwaitingBookCount { .. }
                 | Phase::ReadingList { .. }
+                | Phase::Asking { .. }
                 | Phase::Ended,
                 _,
             ) => false,

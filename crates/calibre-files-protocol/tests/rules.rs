@@ -14,20 +14,8 @@ use common::calibre::{AnyRequest, Field};
 use common::driver::{
     FREE_SPACE, INITIALIZATION_INFO, OK, Run, error, initialization_info, plan, sent,
 };
+use common::listing::{fates, opcodes};
 use rstest::rstest;
-
-fn opcodes(outputs: &[Output]) -> Vec<Opcode> {
-    sent(outputs).iter().map(AnyRequest::opcode).collect()
-}
-
-fn fates(run: &Run) -> Vec<Fate> {
-    run.end()
-        .unwrap()
-        .outcomes
-        .iter()
-        .map(|outcome| outcome.fate.clone())
-        .collect()
-}
 
 fn is_eject(request: &AnyRequest) -> bool {
     matches!(request, AnyRequest::Noop(args) if args.ejecting == Field::Value(true))

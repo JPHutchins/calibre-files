@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::machine::{Keepalive, Phase, Session, StaleReply, Transition};
+use super::machine::{About, Keepalive, Phase, Session, StaleReply, Transition};
 use super::{
-    Authentication, Confirmation, DeviceIdentity, EndReason, HandshakeFailure, KEEPALIVE_INTERVAL,
-    Millis, Output, REPLY_DEADLINE, SessionError,
+    Authentication, Confirmation, DeviceIdentity, EndReason, HandshakeFailure, Millis, Output,
+    REPLY_DEADLINE, SessionError,
 };
 use crate::messages::Request;
 use crate::{
@@ -84,14 +84,9 @@ impl Session {
                 }))
                 .and(|session| match session.plan.confirmation {
                     Confirmation::Skip => session.list_or_books(now),
-                    Confirmation::Ask { timeout } => Transition::idle(session)
-                        .push(Output::AwaitingConfirmation {
-                            until: now.after(timeout),
-                        })
-                        .enter(Phase::Confirming {
-                            until: now.after(timeout),
-                            keepalive: Keepalive::Due(now.after(KEEPALIVE_INTERVAL)),
-                        }),
+                    Confirmation::Ask { timeout } => {
+                        session.ask(About::Reader, now.after(timeout), Keepalive::next(now))
+                    }
                 }),
         })
     }

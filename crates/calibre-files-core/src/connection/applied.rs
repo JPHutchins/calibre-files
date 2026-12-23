@@ -65,7 +65,9 @@ impl Applied {
                     ..self
                 }
             }
-            Output::OnReader(_) => self,
+            Output::OnReader(_)
+            | Output::AwaitingReplacement { .. }
+            | Output::ReplacementSettled(_) => self,
             Output::Outcome(outcome) => {
                 fixed.emit(EventKind::BookFinished {
                     index: fixed.user_index(outcome.book),

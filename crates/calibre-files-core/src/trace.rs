@@ -93,6 +93,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | ProtocolTrace::StaleReplyDiscarded
             | ProtocolTrace::ListRead { .. }
             | ProtocolTrace::ListGivenUp { .. }
+            | ProtocolTrace::ListDrained
             | ProtocolTrace::CancelAfterBooks
             | ProtocolTrace::ErrorWhileClosing { .. } => Verbosity::Debug,
             ProtocolTrace::PasswordVerified => Verbosity::Info,

@@ -3,37 +3,46 @@
 
 use super::comparison::Comparison;
 use super::handshake::is_empty_ok;
-use super::machine::{Ending, Owed, Phase, Session, Transition};
+use super::machine::{About, Ending, Keepalive, Limits, Phase, Session, Transition};
 use super::{
-    BookIndex, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, OnReader, Output,
-    REPLY_DEADLINE, Replacement,
+    BookIndex, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, Output, Replacement,
+    ReplacementQuestion,
 };
 use crate::messages::{Request, decode_book_count, decode_listed_book};
-use crate::{
-    Answer, BookCountReply, DecodeError, Decoded, Frame, IgnoredFields, Opcode, ProtocolTrace,
-    opcode_of,
-};
+use crate::{Answer, DecodeError, Decoded, Frame, IgnoredFields, Opcode, ProtocolTrace, opcode_of};
 
 /// The reader sends its list in one go and hears nothing until it is through, so no book
 /// and no eject is sent before its end.
 pub(super) enum List {
-    NotAsked,
+    NotRead,
     Reading(Comparison),
-    Compared(OnReader),
-    GivenUp,
+    /// Each book in it is left out.
+    Different(Box<[BookIndex]>),
+    /// Every book is left out.
+    GivenUp(ListFault),
+    /// The user said to send whatever it says.
+    Overruled,
 }
 
 impl Session {
     pub(super) fn list_or_books(self, now: Millis) -> Transition {
         match (self.plan.replacement, &self.list) {
-            (Replacement::Never, List::NotAsked) if self.accepted_books().next().is_some() => {
-                self.ask_for_the_list(now)
+            (Replacement::Ask { .. } | Replacement::Never, List::NotRead)
+                if self.accepted_books().next().is_some() =>
+            {
+                Transition::idle(self).send(&Request::GetBookCount).enter(
+                    Phase::AwaitingBookCount {
+                        limits: Limits::new(now, LIST_DEADLINE),
+                    },
+                )
             }
-            (Replacement::Always, _) | (Replacement::Never, List::NotAsked | List::Compared(_)) => {
-                self.next_book(now)
-            }
-            (Replacement::Never, List::Reading(_) | List::GivenUp) => {
-                self.give_up(now, ListFault::Broken)
+            (Replacement::Always, _)
+            | (
+                Replacement::Ask { .. } | Replacement::Never,
+                List::NotRead | List::Different(_) | List::Overruled,
+            ) => self.next_book(now),
+            (Replacement::Ask { .. } | Replacement::Never, List::Reading(_) | List::GivenUp(_)) => {
+                self.leave_every_book_out(now)
             }
         }
     }
@@ -44,99 +53,115 @@ impl Session {
             .filter(|(_, book)| self.accepts(book))
     }
 
-    fn ask_for_the_list(self, now: Millis) -> Transition {
-        let comparison = Comparison::of(self.accepted_books(), &IgnoredFields::default());
-        let whole = now.after(LIST_DEADLINE);
-        Transition::idle(Self {
-            list: List::Reading(comparison),
-            ..self
-        })
-        .send(&Request::GetBookCount)
-        .enter(Phase::AwaitingBookCount {
-            deadline: now.after(REPLY_DEADLINE),
-            whole,
-        })
-    }
-
     /// The reader's own parting `NOOP` is no part of its list.
     pub(super) fn list_frame(self, now: Millis, frame: &Frame) -> Transition {
         if opcode_of(frame) == Ok(Opcode::Noop.into()) {
             return Transition::idle(self).push(Output::Trace(ProtocolTrace::ClientNoop));
         }
         match self.phase {
-            Phase::AwaitingBookCount { whole, .. } => self.count(now, whole, frame),
-            Phase::ReadingList { whole, left, .. } => self.entry(now, whole, left, frame),
-            Phase::Closing {
-                owed: Owed::RestOfList,
+            Phase::AwaitingBookCount { limits } => self.count(now, limits, frame),
+            Phase::ReadingList { limits, left } => self.entry(now, limits, left, frame),
+            Phase::Asking {
+                about,
+                until,
+                keepalive: Keepalive::BehindTheList(_),
+            } if is_empty_ok(frame) => Transition::idle(self)
+                .push(Output::Trace(ProtocolTrace::ListDrained))
+                .enter(Phase::Asking {
+                    about,
+                    until,
+                    keepalive: Keepalive::next(now),
+                }),
+            Phase::DrainingList { .. } if is_empty_ok(frame) => Transition::idle(self)
+                .push(Output::Trace(ProtocolTrace::ListDrained))
+                .and(|session| match session.ending {
+                    Ending::Completed => session.next_book(now),
+                    Ending::Declined(_) | Ending::Cancelled | Ending::AllLeftOut => {
+                        session.eject_before_books(now)
+                    }
+                }),
+            Phase::Asking {
+                about,
+                until,
+                keepalive: Keepalive::BehindTheList(_),
+            } => Transition::idle(self).enter(Phase::Asking {
+                about,
+                until,
+                keepalive: Keepalive::behind_the_list(now),
+            }),
+            Phase::DrainingList { limits } => Transition::idle(self).enter(Phase::DrainingList {
+                limits: limits.heard(now),
+            }),
+            Phase::Asking {
+                keepalive: Keepalive::Due(_) | Keepalive::Owed(_),
                 ..
-            } if is_empty_ok(frame) => self.eject_before_books(now),
-            Phase::Closing { .. }
+            }
             | Phase::AwaitingInitializationInfo { .. }
             | Phase::AwaitingDeviceInformation { .. }
-            | Phase::Confirming { .. }
             | Phase::Draining { .. }
             | Phase::AwaitingSendOk { .. }
             | Phase::Streaming
             | Phase::AwaitingFreeSpace { .. }
             | Phase::AwaitingEjectReply { .. }
+            | Phase::Closing { .. }
             | Phase::Ended => Transition::idle(self),
         }
     }
 
-    fn count(self, now: Millis, whole: Millis, frame: &Frame) -> Transition {
+    fn count(self, now: Millis, limits: Limits, frame: &Frame) -> Transition {
         let Decoded { message, ignored } = listed(decode_book_count(frame));
-        let named = self.naming(&ignored);
-        match message {
-            Some(BookCountReply { count: 0 }) => named.compared(now),
-            Some(BookCountReply { count }) => match u32::try_from(count) {
-                Ok(left) if left <= MAX_LISTED => named.read_on(now, whole, left),
-                Ok(_) | Err(_) => named.give_up(now, ListFault::TooLong),
-            },
-            None => named.give_up(now, ListFault::Broken),
+        let comparison = Comparison::of(self.accepted_books(), &ignored);
+        match message.map(|reply| u32::try_from(reply.count)) {
+            Some(Ok(left)) if left <= MAX_LISTED => self.read_on(now, limits, left, comparison),
+            Some(_) => self.reading(comparison).give_up(now, ListFault::TooLong),
+            None => self.reading(comparison).give_up(now, ListFault::Broken),
         }
     }
 
-    fn entry(self, now: Millis, whole: Millis, left: u32, frame: &Frame) -> Transition {
+    fn entry(self, now: Millis, limits: Limits, left: u32, frame: &Frame) -> Transition {
         let Decoded { message, ignored } = listed(decode_listed_book(frame));
-        let named = self.naming(&ignored);
-        match message {
-            Some(book) => {
-                let read = named.reading(|comparison| comparison.with(&book));
-                match left.saturating_sub(1) {
-                    0 => read.compared(now),
-                    left => read.read_on(now, whole, left),
-                }
+        match (message, self.list) {
+            (Some(book), List::Reading(comparison)) => Self {
+                list: List::NotRead,
+                ..self
             }
-            None => named.give_up(now, ListFault::Broken),
+            .read_on(
+                now,
+                limits,
+                left.saturating_sub(1),
+                comparison.naming(&ignored).with(&book),
+            ),
+            (None, List::Reading(comparison)) => Self {
+                list: List::Reading(comparison.naming(&ignored)),
+                ..self
+            }
+            .give_up(now, ListFault::Broken),
+            (
+                _,
+                list @ (List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled),
+            ) => Self { list, ..self }.give_up(now, ListFault::Broken),
         }
     }
 
-    fn read_on(self, now: Millis, whole: Millis, left: u32) -> Transition {
-        Transition::idle(self).enter(Phase::ReadingList {
-            deadline: now.after(REPLY_DEADLINE).min(whole),
-            whole,
-            left,
-        })
-    }
-
-    fn naming(self, unknown: &IgnoredFields) -> Self {
-        self.reading(|comparison| comparison.naming(unknown))
-    }
-
-    fn reading(self, step: impl FnOnce(Comparison) -> Comparison) -> Self {
+    fn reading(self, comparison: Comparison) -> Self {
         Self {
-            list: match self.list {
-                List::Reading(comparison) => List::Reading(step(comparison)),
-                list @ (List::NotAsked | List::Compared(_) | List::GivenUp) => list,
-            },
+            list: List::Reading(comparison),
             ..self
         }
     }
 
-    fn compared(self, now: Millis) -> Transition {
-        let List::Reading(comparison) = &self.list else {
-            return self.next_book(now);
-        };
+    fn read_on(self, now: Millis, limits: Limits, left: u32, comparison: Comparison) -> Transition {
+        if left == 0 {
+            self.compared(now, &comparison)
+        } else {
+            Transition::idle(self.reading(comparison)).enter(Phase::ReadingList {
+                limits: limits.heard(now),
+                left,
+            })
+        }
+    }
+
+    fn compared(self, now: Millis, comparison: &Comparison) -> Transition {
         let on_reader = comparison.on_reader();
         let read = ProtocolTrace::ListRead {
             listed: comparison.listed(),
@@ -145,50 +170,60 @@ impl Session {
             different: on_reader.different.len(),
             unknown: comparison.unknown().clone(),
         };
+        let nothing_differs = on_reader.different.is_empty();
         Transition::idle(Self {
-            list: List::Compared(on_reader.clone()),
-            left_out: Some(LeftOut::DifferentOnReader),
+            list: List::Different(on_reader.different.clone()),
             ..self
         })
         .push(Output::Trace(read))
         .push(Output::OnReader(on_reader))
-        .and(|session| session.next_book(now))
+        .and(|session| match session.plan.replacement {
+            Replacement::Ask { timeout } if !nothing_differs => session.ask(
+                About::List(ReplacementQuestion::Replace),
+                now.after(timeout),
+                Keepalive::next(now),
+            ),
+            Replacement::Ask { .. } | Replacement::Always | Replacement::Never => {
+                session.next_book(now)
+            }
+        })
     }
 
     pub(super) fn give_up(self, now: Millis, fault: ListFault) -> Transition {
         let unknown = match &self.list {
             List::Reading(comparison) => comparison.unknown().clone(),
-            List::NotAsked | List::Compared(_) | List::GivenUp => IgnoredFields::default(),
+            List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled => {
+                IgnoredFields::default()
+            }
         };
         Transition::idle(Self {
-            list: List::GivenUp,
-            left_out: Some(LeftOut::ListUnread(fault)),
+            list: List::GivenUp(fault),
             ..self
         })
         .push(Output::Trace(ProtocolTrace::ListGivenUp { fault, unknown }))
-        .and(Self::pass_over_books)
-        .and(|session| session.close(now, Ending::AllLeftOut))
-    }
-
-    /// What is left of the list still arrives: the reply to a keepalive marks its end.
-    pub(super) fn close_past_the_list(self, now: Millis) -> Transition {
-        Transition::idle(self)
-            .send(&Request::Keepalive)
-            .enter(Phase::Closing {
-                deadline: now.after(REPLY_DEADLINE),
-                owed: Owed::RestOfList,
-            })
+        .and(|session| match session.plan.replacement {
+            Replacement::Ask { timeout } => Transition::idle(session)
+                .send(&Request::Keepalive)
+                .and(|session| {
+                    session.ask(
+                        About::List(ReplacementQuestion::SendAnyway { fault }),
+                        now.after(timeout),
+                        Keepalive::behind_the_list(now),
+                    )
+                }),
+            Replacement::Always | Replacement::Never => session.leave_every_book_out(now),
+        })
     }
 
     pub(super) fn left_out(&self, index: usize) -> Option<LeftOut> {
-        self.left_out.filter(|why| match (why, &self.list) {
-            (LeftOut::DifferentOnReader, List::Compared(on_reader)) => on_reader
-                .different
+        match &self.list {
+            List::Different(books) => books
                 .binary_search(&BookIndex::of(index))
-                .is_ok(),
-            (LeftOut::DifferentOnReader, _) => false,
-            (LeftOut::ListUnread(_), _) => true,
-        })
+                .is_ok()
+                .then_some(LeftOut::DifferentOnReader),
+            List::GivenUp(fault) => Some(LeftOut::ListUnread(*fault)),
+            List::NotRead | List::Reading(_) | List::Overruled => None,
+        }
     }
 }
 

@@ -7,37 +7,16 @@ mod common;
 
 use calibre_files_protocol::{
     BookIndex, Books, Confirmation, Decision, EndReason, Fate, FieldName, FrameError,
-    IgnoredFields, Input, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, OnReader, Opcode,
-    Output, Phase, Plan, ProtocolTrace, Replacement, SessionError,
+    IgnoredFields, Input, LIST_DEADLINE, ListFault, MAX_LISTED, Millis, OnReader, Opcode, Output,
+    Phase, Plan, ProtocolTrace, Replacement, SessionError,
 };
 use common::calibre::AnyRequest;
-use common::driver::{FREE_SPACE, OK, Run, book, error, plan, sent, wire};
-use rstest::rstest;
-
-const OURS: &str = r#""07070707-0707-0707-0707-070707070707""#;
-const THEIRS: &str = r#""00000000-0000-0000-0000-000000000001""#;
-const DIFFERENT: Fate = Fate::LeftOut {
-    why: LeftOut::DifferentOnReader,
+use common::driver::{OK, Run, book, error, plan, sent, wire};
+use common::listing::{
+    DIFFERENT, OURS, THEIRS, count, fates, listed, next_timer, on_reader, opcodes,
+    through_the_books, unread,
 };
-
-fn unread(fault: ListFault) -> Fate {
-    Fate::LeftOut {
-        why: LeftOut::ListUnread(fault),
-    }
-}
-
-fn opcodes(outputs: &[Output]) -> Vec<Opcode> {
-    sent(outputs).iter().map(AnyRequest::opcode).collect()
-}
-
-fn fates(run: &Run) -> Vec<Fate> {
-    run.end()
-        .unwrap()
-        .outcomes
-        .iter()
-        .map(|outcome| outcome.fate.clone())
-        .collect()
-}
+use rstest::rstest;
 
 fn asking_nobody(lpaths: &[&str]) -> Plan {
     Plan {
@@ -46,23 +25,8 @@ fn asking_nobody(lpaths: &[&str]) -> Plan {
     }
 }
 
-fn count(count: u64) -> String {
-    format!(r#"[0,{{"willStream":true,"willScan":true,"count":{count}}}]"#)
-}
-
-fn listed(lpath: &str, uuid: &str) -> String {
-    format!(r#"[0,{{"priKey":1,"uuid":{uuid},"lpath":"{lpath}","last_modified":null}}]"#)
-}
-
 fn listing(plan: Plan, books: u64) -> Run {
     Run::start(plan).handshake().reply(30, &count(books))
-}
-
-fn on_reader(run: &Run) -> Option<&OnReader> {
-    run.outputs().find_map(|output| match output {
-        Output::OnReader(on_reader) => Some(on_reader),
-        _ => None,
-    })
 }
 
 fn indices(books: &[u32]) -> Box<[BookIndex]> {
@@ -72,15 +36,6 @@ fn indices(books: &[u32]) -> Box<[BookIndex]> {
 fn traced(run: &Run, wanted: &ProtocolTrace) -> bool {
     run.outputs()
         .any(|output| matches!(output, Output::Trace(trace) if trace == wanted))
-}
-
-fn through_the_books(run: Run, books: usize) -> Run {
-    (0..books)
-        .fold(run, |run, _| {
-            run.reply(50, OK).handle(50, Input::BookStreamed)
-        })
-        .reply(60, FREE_SPACE)
-        .reply(70, OK)
 }
 
 #[test]
@@ -422,14 +377,7 @@ fn a_list_not_through_in_two_minutes_is_late_however_fast_its_entries_come() {
         .reply(119_000, &listed("b.epub", OURS))
         .reply(120_019, &listed("b.epub", OURS));
     assert_eq!(opcodes(nearly.last()), []);
-    let last_timer = nearly
-        .outputs()
-        .filter_map(|output| match output {
-            Output::Timer(at) => Some(*at),
-            _ => None,
-        })
-        .last();
-    assert_eq!(last_timer, Some(Millis(120_020)));
+    assert_eq!(next_timer(&nearly), Some(Millis(120_020)));
     assert!(given_up(
         &nearly.reply(120_020, &listed("b.epub", OURS)),
         ListFault::Late
