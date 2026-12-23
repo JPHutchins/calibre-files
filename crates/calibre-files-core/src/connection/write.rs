@@ -184,6 +184,18 @@ pub(crate) async fn written(
     .await
 }
 
+/// Otherwise a small message can wait until the reader has acknowledged what was sent before it.
+pub(crate) fn without_delay<H: Hooks>(core: &crate::Core<H>, link: &Async<TcpStream>) {
+    use crate::run::io_kind;
+    use crate::trace::CoreTrace;
+
+    if let Err(error) = link.get_ref().set_nodelay(true) {
+        core.trace_core(CoreTrace::Io {
+            kind: io_kind(&error),
+        });
+    }
+}
+
 pub(crate) fn failed_write<H: Hooks>(core: &crate::Core<H>, error: &io::Error) -> Health {
     use crate::run::io_kind;
     use crate::trace::CoreTrace;

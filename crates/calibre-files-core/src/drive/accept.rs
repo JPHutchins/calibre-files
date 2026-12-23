@@ -174,7 +174,13 @@ pub(super) async fn accepted<H: Hooks>(
         (None, Next::Continue(state)) => {
             fixed.core.trace_core(CoreTrace::Accepted { from });
             let (session, outputs) = Session::start(fixed.plan(), fixed.now());
-            connection::apply(fixed, state, Connection::new(link, from, session), &outputs).await
+            connection::apply(
+                fixed,
+                state,
+                Connection::new(fixed.core, link, from, session),
+                &outputs,
+            )
+            .await
         }
     }
 }

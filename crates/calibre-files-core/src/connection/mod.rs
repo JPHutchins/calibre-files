@@ -15,6 +15,7 @@ use calibre_files_protocol::{
     SessionEnd,
 };
 
+use crate::Core;
 use crate::api::DeadlineKind;
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
@@ -108,7 +109,13 @@ impl Connection {
 }
 
 impl Connection {
-    pub(crate) fn new(link: Async<TcpStream>, from: Ipv4Addr, session: Session) -> Self {
+    pub(crate) fn new<H: Hooks>(
+        core: &Core<H>,
+        link: Async<TcpStream>,
+        from: Ipv4Addr,
+        session: Session,
+    ) -> Self {
+        write::without_delay(core, &link);
         Self {
             link,
             from,
