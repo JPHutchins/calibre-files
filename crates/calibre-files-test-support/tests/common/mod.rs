@@ -9,8 +9,8 @@ use std::path::Path;
 
 use async_io::Async;
 use calibre_files_core::{
-    Admission, BookFile, Core, Discovery, Event, EventKind, Hooks, Observer, SendOptions,
-    SessionReport, SourcePolicy, StartSend, StartSendError,
+    Admission, BookFile, BookOutcome, Core, Discovery, Event, EventKind, Hooks, Observer, Replace,
+    SendOptions, SessionReport, SourcePolicy, StartSend, StartSendError,
 };
 use calibre_files_test_support::{CONNECT_TIMEOUT, ReaderError, ReaderScript, Received, session};
 use futures_lite::future;
@@ -34,7 +34,16 @@ pub fn options(admission: Admission) -> SendOptions {
         admission,
         sources: SourcePolicy::default(),
         discovery: Discovery::Off,
+        replace: Replace::Always,
     }
+}
+
+pub fn outcomes(report: &SessionReport) -> Vec<BookOutcome> {
+    report
+        .books
+        .iter()
+        .map(|book| book.outcome.clone())
+        .collect()
 }
 
 pub async fn listening(observer: &Observer<Event>) -> u16 {

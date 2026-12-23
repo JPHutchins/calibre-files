@@ -4,44 +4,18 @@
 use core::net::Ipv4Addr;
 use std::io;
 use std::net::UdpSocket;
-use std::time::Duration;
 
 use async_io::Async;
 use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, StreamExt, stream};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 
+use crate::script::{ListFault, ReaderScript, Trickle};
 use crate::wire::{
     self, DeviceInfo, DeviceInformationReply, ExtensionPathLengths, FromServer,
     InitializationInfoReply, NoopArgs, Reply, SentMetadata, WireError, decode, read_frame,
     write_reply,
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReaderScript {
-    pub device_name: Box<str>,
-    pub version: Box<str>,
-    pub password: Option<Box<str>>,
-    pub accepted_extensions: Box<[Box<str>]>,
-    /// By lpath.
-    pub refused: Box<[Box<str>]>,
-    /// The empty `OK` a reconnecting KOReader still owes.
-    pub opens_with_stale_reply: bool,
-    /// Answers `SEND_BOOK`, then holds the link without reading the book.
-    pub stalls_on_book: Option<Duration>,
-    /// Answers `SEND_BOOK`, waits, then reads the book.
-    pub pauses_on_book: Option<Duration>,
-    pub trickles_on_book: Option<Trickle>,
-    /// Leaves the eject unanswered this long, then closes.
-    pub holds_eject: Option<Duration>,
-}
-
-/// `gap` comes before each piece.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trickle {
-    pub piece: usize,
-    pub gap: Duration,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReceivedBook {
@@ -73,6 +47,7 @@ pub enum Heard {
         answer: Box<str>,
     },
     DeviceInformation,
+    BookCount,
     SendBook,
     FreeSpace,
     Noop,
@@ -91,28 +66,6 @@ enum Step {
     Book(ReceivedBook),
     Message(Box<str>),
     End(Ending),
-}
-
-impl Default for ReaderScript {
-    fn default() -> Self {
-        use calibre_files_frontend::KOREADER_EXTENSIONS;
-
-        Self {
-            device_name: "KOReader (Linux)".into(),
-            version: "v2026.07.1".into(),
-            password: None,
-            accepted_extensions: KOREADER_EXTENSIONS
-                .iter()
-                .map(|&extension| extension.into())
-                .collect(),
-            refused: Box::new([]),
-            opens_with_stale_reply: false,
-            stalls_on_book: None,
-            pauses_on_book: None,
-            trickles_on_book: None,
-            holds_eject: None,
-        }
-    }
 }
 
 impl From<WireError> for ReaderError {
@@ -227,6 +180,7 @@ async fn next<S: AsyncRead + AsyncWrite + Unpin>(
             answer: password_hash(script, arguments.password_challenge.as_deref()).into(),
         },
         FromServer::GetDeviceInformation => Heard::DeviceInformation,
+        FromServer::GetBookCount(_) => Heard::BookCount,
         FromServer::SendBook(_) => Heard::SendBook,
         FromServer::FreeSpace => Heard::FreeSpace,
         FromServer::Noop(NoopArgs { ejecting: false }) => Heard::Noop,
@@ -265,6 +219,7 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
             )
             .await
         }
+        FromServer::GetBookCount(_) => send_list(link, script).await,
         FromServer::SendBook(book) if script.refused.contains(&book.lpath) => {
             answered(
                 link,
@@ -314,6 +269,30 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
         }
         FromServer::DisplayMessage(message) => Ok(Step::Message(message.message)),
     }
+}
+
+async fn send_list<S: AsyncWrite + Unpin>(
+    link: &mut S,
+    script: &ReaderScript,
+) -> Result<Step, ReaderError> {
+    let count = match script.list_fault {
+        Some(ListFault::CountsTo(count)) => count,
+        _ => u64::try_from(script.listed.len()).unwrap_or(u64::MAX),
+    };
+    write_reply(link, &Reply::BookCount { count }).await?;
+    match script.list_fault {
+        Some(ListFault::OpensWithError) => {
+            write_reply(link, &Reply::Error { message: "broken" }).await?;
+        }
+        Some(ListFault::Pauses(pause)) => {
+            async_io::Timer::after(pause).await;
+        }
+        Some(ListFault::CountsTo(_)) | None => {}
+    }
+    for listed in &script.listed {
+        write_reply(link, &Reply::Listed(listed)).await?;
+    }
+    Ok(Step::Answered)
 }
 
 async fn answered<S: AsyncWrite + Unpin>(

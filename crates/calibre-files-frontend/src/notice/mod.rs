@@ -153,6 +153,7 @@ pub enum Notice {
     },
     /// ```
     /// # use calibre_files_core::{BookFile, BookIndex, BookOutcome, DeviceText, Fate, IoKind};
+    /// # use calibre_files_core::{LeftOut, ListFault};
     /// # use calibre_files_frontend::{Notice, Numbered};
     /// # use calibre_files_protocol::PeerText;
     /// let book = Numbered { index: BookIndex(1), of: 2, file: Some(BookFile("/b/Dune.epub".into())) };
@@ -166,6 +167,14 @@ pub enum Notice {
     /// assert_eq!(
     ///     said(BookOutcome::Sent(Fate::SkippedUnacceptedExtension)),
     ///     "Skipped 2/2, Dune.epub: the reader doesn't accept its format."
+    /// );
+    /// assert_eq!(
+    ///     said(BookOutcome::Sent(Fate::LeftOut { why: LeftOut::DifferentOnReader })),
+    ///     "Skipped 2/2, Dune.epub: the reader keeps its different version."
+    /// );
+    /// assert_eq!(
+    ///     said(BookOutcome::Sent(Fate::LeftOut { why: LeftOut::ListUnread(ListFault::Late) })),
+    ///     "Skipped 2/2, Dune.epub: it isn't known whether the reader has a different version."
     /// );
     /// assert_eq!(
     ///     said(BookOutcome::Sent(Fate::PossiblyPartial)),

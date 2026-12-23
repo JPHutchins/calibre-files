@@ -7,7 +7,7 @@ use core::fmt::{self, Formatter};
 
 use calibre_files_core::{
     Address, AttemptFailure, BookOutcome, DiscoveryStatus, Fate, HandshakeFailure, InputProblem,
-    ProblemKind, SessionError, StartFailure, StartSendError,
+    LeftOut, ProblemKind, SessionError, StartFailure, StartSendError,
 };
 
 use super::name::file_name;
@@ -150,6 +150,18 @@ fn finished(formatter: &mut Formatter<'_>, book: &Numbered, outcome: &BookOutcom
         BookOutcome::Sent(Fate::SkippedUnacceptedExtension) => write!(
             formatter,
             "Skipped {book}: the reader doesn't accept its format."
+        ),
+        BookOutcome::Sent(Fate::LeftOut {
+            why: LeftOut::DifferentOnReader,
+        }) => write!(
+            formatter,
+            "Skipped {book}: the reader keeps its different version."
+        ),
+        BookOutcome::Sent(Fate::LeftOut {
+            why: LeftOut::ListUnread(_),
+        }) => write!(
+            formatter,
+            "Skipped {book}: it isn't known whether the reader has a different version."
         ),
         BookOutcome::Sent(Fate::PossiblyPartial) => {
             write!(formatter, "{book} may be incomplete on the reader.")

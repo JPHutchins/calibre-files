@@ -193,6 +193,9 @@ impl Model {
             }],
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
+            | EventKind::BooksCompared { .. }
+            | EventKind::ReplacementRequested { .. }
+            | EventKind::ReplacementSettled { .. }
             | EventKind::SessionEnded { .. } => Vec::new(),
             EventKind::BookStarted { index, length, .. } => vec![Notice::Sending {
                 book: self.numbered(*index),
@@ -281,7 +284,11 @@ impl Model {
                     .collect(),
                 ..view
             }),
-            EventKind::SessionCreated { .. } | EventKind::ConfirmationRequested { .. } => self,
+            EventKind::SessionCreated { .. }
+            | EventKind::ConfirmationRequested { .. }
+            | EventKind::BooksCompared { .. }
+            | EventKind::ReplacementRequested { .. }
+            | EventKind::ReplacementSettled { .. } => self,
         }
     }
 
@@ -307,6 +314,9 @@ impl Model {
             | EventKind::DeviceConnected { .. }
             | EventKind::AttemptEnded { .. }
             | EventKind::ConfirmationRequested { .. }
+            | EventKind::BooksCompared { .. }
+            | EventKind::ReplacementRequested { .. }
+            | EventKind::ReplacementSettled { .. }
             | EventKind::BookStarted { .. }
             | EventKind::Progress { .. }
             | EventKind::BookFinished { .. } => (self, Vec::new()),

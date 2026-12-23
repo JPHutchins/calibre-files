@@ -193,6 +193,7 @@ fn scenario_json(book: &Path) -> Result<String, String> {
                     also: [],
                 },
                 discovery: "Answer",
+                replace: "Always",
             },
         },
         answer: None,
@@ -222,10 +223,24 @@ struct GateOptions {
     admission: &'static str,
     sources: GateSources,
     discovery: &'static str,
+    replace: &'static str,
 }
 
 #[derive(Serialize)]
 struct GateSources {
     local: bool,
     also: [(); 0],
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_server_can_read_the_gates_scenario() {
+        use std::path::Path;
+
+        use calibre_files_test_support::Scenario;
+
+        let written = super::scenario_json(Path::new("book.txt")).unwrap();
+        assert!(serde_json::from_str::<Scenario>(&written).is_ok());
+    }
 }

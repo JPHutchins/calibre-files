@@ -9,7 +9,9 @@ pub mod run;
 use core::fmt;
 use std::path::PathBuf;
 
-use calibre_files_core::{Admission, BookFile, Discovery, Milliseconds, SendOptions, SourcePolicy};
+use calibre_files_core::{
+    Admission, BookFile, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+};
 use calibre_files_frontend::Place;
 use calibre_files_protocol::Password;
 
@@ -79,6 +81,7 @@ pub fn plan(
             } else {
                 Discovery::Off
             },
+            replace: Replace::Always,
         },
         settings: Settings {
             format: args.format,
@@ -167,7 +170,7 @@ mod tests {
     use core::cell::RefCell;
     use std::io;
 
-    use calibre_files_core::{Admission, Discovery, Milliseconds};
+    use calibre_files_core::{Admission, Discovery, Milliseconds, Replace};
     use clap::Parser;
     use rstest::rstest;
 
@@ -283,6 +286,18 @@ mod tests {
             matches!(&store, MemoryStore::Holding(held) if held.borrow().is_none()),
             "stored"
         );
+    }
+
+    #[rstest]
+    #[case::confirmed(&[], TERMINAL)]
+    #[case::open(&["--yes"], PIPE)]
+    #[case::password(&["--password"], PIPE)]
+    fn a_send_replaces_without_asking_for_the_readers_list(
+        #[case] flags: &[&str],
+        #[case] asking: Asking,
+    ) {
+        let planned = planned(flags, &ConfigV1::default(), &MemoryStore::Absent, asking);
+        assert_eq!(planned.unwrap().options.replace, Replace::Always);
     }
 
     #[test]

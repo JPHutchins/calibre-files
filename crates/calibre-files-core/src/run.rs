@@ -115,6 +115,7 @@ pub(crate) async fn session<H: Hooks>(
         plan_to_user,
         authentication,
         confirmation,
+        replacement: options.replace.into(),
         control: &control,
         abort,
         helper: &helper,

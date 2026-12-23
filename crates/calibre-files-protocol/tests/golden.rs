@@ -8,8 +8,8 @@ mod common;
 use std::path::PathBuf;
 
 use calibre_files_protocol::{
-    Answer, DeviceInformationReply, Empty, FreeSpaceReply, InitializationInfoReply, Opcode,
-    decode_unprompted,
+    self as protocol, Answer, DeviceInformationReply, Empty, FreeSpaceReply,
+    InitializationInfoReply, Opcode, decode_unprompted,
 };
 use common::calibre::{AnyRequest, BookCountReply, BookIdReply, KeptMetadata, answer};
 use common::{
@@ -30,6 +30,16 @@ fn round_trip<T: Serialize>(message: &RawValue, decoded: &T) {
 fn replay_answer<T: DeserializeOwned + Serialize>(message: &RawValue) {
     let decoded: Answer<T> = answer(&frame(&minified(message))).unwrap();
     round_trip(message, &decoded);
+}
+
+fn kept<T: DeserializeOwned>(message: &RawValue) -> Option<T> {
+    match protocol::decode_answer(&frame(&minified(message)))
+        .unwrap()
+        .message
+    {
+        Answer::Ok(kept) => Some(kept),
+        Answer::Error(_) => None,
+    }
 }
 
 fn replay(event: Event) {
@@ -56,8 +66,27 @@ fn replay(event: Event) {
             }
             AnswerKind::Empty | AnswerKind::StaleReply => replay_answer::<Empty>(&message),
             AnswerKind::FreeSpace => replay_answer::<FreeSpaceReply>(&message),
-            AnswerKind::BookCount => replay_answer::<BookCountReply>(&message),
-            AnswerKind::BookId => replay_answer::<BookIdReply>(&message),
+            AnswerKind::BookCount => {
+                replay_answer::<BookCountReply>(&message);
+                assert_eq!(
+                    kept::<protocol::BookCountReply>(&message),
+                    kept::<BookCountReply>(&message)
+                        .map(|BookCountReply { count, .. }| count.into())
+                        .map(|count| protocol::BookCountReply { count })
+                );
+            }
+            AnswerKind::BookId => {
+                replay_answer::<BookIdReply>(&message);
+                assert_eq!(
+                    kept::<protocol::ListedBook>(&message),
+                    kept::<BookIdReply>(&message).map(|BookIdReply { lpath, uuid, .. }| {
+                        protocol::ListedBook {
+                            lpath: lpath.as_deref().map(Into::into),
+                            uuid: uuid.as_deref().map(Into::into),
+                        }
+                    })
+                );
+            }
             AnswerKind::BookMetadata => replay_answer::<KeptMetadata>(&message),
         },
     }

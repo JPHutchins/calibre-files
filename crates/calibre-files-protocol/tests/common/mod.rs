@@ -5,6 +5,7 @@
 
 pub mod calibre;
 pub mod driver;
+pub mod listing;
 
 use std::path::Path;
 

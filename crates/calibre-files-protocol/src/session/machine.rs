@@ -3,11 +3,13 @@
 
 use serde::de::DeserializeOwned;
 
-pub(super) use super::phase::{Ending, Keepalive, Owed, Phase, StaleReply};
+use super::list::List;
+pub(super) use super::phase::{About, Ending, Keepalive, Limits, Owed, Phase, StaleReply};
+pub(super) use super::transition::Transition;
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
-    HandshakeFailure, Input, InputKind, KEEPALIVE_INTERVAL, Millis, Output, Plan, REPLY_DEADLINE,
-    SessionEnd, SessionError,
+    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, REPLY_DEADLINE,
+    ReplacementAnswer, ReplacementQuestion, SessionEnd, SessionError,
 };
 use crate::messages::Request;
 use crate::{
@@ -23,13 +25,12 @@ pub struct Session {
     pub(super) fates: Box<[Fate]>,
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
-    /// Set by a graceful cancel or a decline; every clean close ends with it.
+    pub(super) list: List,
+    /// The question that `list` led to, open or settled.
+    pub(super) asked: Option<ReplacementQuestion>,
+    /// Set by a graceful cancel, a decline, or leaving every book out for a list that couldn't be
+    /// read; every clean close ends with it.
     pub(super) ending: Ending,
-}
-
-pub(super) struct Transition {
-    pub(super) session: Session,
-    pub(super) outputs: Vec<Output>,
 }
 
 impl Session {
@@ -49,6 +50,8 @@ impl Session {
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
+            list: List::NotRead,
+            asked: None,
             ending: Ending::Completed,
         })
         .send(&Request::GetInitializationInfo { password_challenge })
@@ -60,32 +63,52 @@ impl Session {
         let before = self.wake();
         match (self.phase, input) {
             (Phase::Ended, _) => Transition::idle(self),
-            (_, Input::Received(bytes)) => self.received(now, bytes),
+            (_, Input::Received(bytes)) => self.received(now, bytes).and(|session| {
+                if session.phase.hears_the_list() || session.asked.is_some() {
+                    session.tick(now)
+                } else {
+                    Transition::idle(session)
+                }
+            }),
             (_, Input::Tick) => self.tick(now),
             (_, Input::PeerClosed) => self.peer_closed(),
             (_, Input::Cancel) => self.cancel(now),
             (_, Input::Abort) => self.end(EndReason::Aborted),
-            (Phase::Confirming { keepalive, .. }, Input::Confirm(Decision::Accept)) => {
-                match keepalive {
-                    Keepalive::Due(_) => self.next_book(now),
-                    Keepalive::Owed(deadline) => {
-                        Transition::idle(self).enter(Phase::Draining { deadline })
-                    }
-                }
-            }
-            (Phase::Confirming { .. }, Input::Confirm(Decision::Decline)) => {
-                self.close(now, Ending::Declined(DeclineReason::User))
-            }
-            (Phase::Confirming { until, keepalive }, Input::ExtendConfirmation { by }) => {
+            (
+                Phase::Asking {
+                    about: About::Reader,
+                    keepalive,
+                    ..
+                },
+                Input::Confirm(Decision::Accept),
+            ) => self.go_on(now, keepalive),
+            (
+                Phase::Asking {
+                    about: About::Reader,
+                    ..
+                },
+                Input::Confirm(Decision::Decline),
+            ) => self.close(now, Ending::Declined(DeclineReason::User)),
+            (
+                Phase::Asking {
+                    about,
+                    until,
+                    keepalive,
+                },
+                Input::ExtendConfirmation { by },
+            ) => self.ask(about, until.after(by), keepalive),
+            (
+                Phase::Asking {
+                    about: About::List(asked),
+                    keepalive,
+                    ..
+                },
+                Input::AnswerReplacement { question, decision },
+            ) if asked == question => self.settle(now, asked, keepalive, decision.into()),
+            (_, Input::AnswerReplacement { question, .. }) if self.asked == Some(question) => {
                 Transition::idle(self)
-                    .enter(Phase::Confirming {
-                        until: until.after(by),
-                        keepalive,
-                    })
-                    .push(Output::AwaitingConfirmation {
-                        until: until.after(by),
-                    })
             }
+            (_, Input::AnswerReplacement { .. }) => self.out_of_order(InputKind::AnswerReplacement),
             (Phase::Streaming, Input::BookStreamed) => self.streamed(now),
             (Phase::Streaming, Input::StreamFailed) => self.lost(SessionError::StreamFailed),
             (phase, Input::Confirm(_) | Input::ExtendConfirmation { .. })
@@ -93,6 +116,7 @@ impl Session {
             {
                 Transition::idle(self)
             }
+            (_, Input::ExtendConfirmation { .. }) if self.asked.is_some() => Transition::idle(self),
             (_, Input::Confirm(_)) => self.out_of_order(InputKind::Confirm),
             (_, Input::ExtendConfirmation { .. }) => {
                 self.out_of_order(InputKind::ExtendConfirmation)
@@ -118,6 +142,7 @@ impl Session {
 
     fn frame(self, now: Millis, frame: &Frame) -> Transition {
         match opcode_of(frame) {
+            _ if self.phase.hears_the_list() => self.list_frame(now, frame),
             Err(error) => self.decode_failed(error),
             Ok(opcode) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::FrameReceived {
@@ -146,18 +171,20 @@ impl Session {
             (false, Phase::AwaitingDeviceInformation { .. }) => self.device_information(now, frame),
             (
                 false,
-                Phase::Confirming {
+                Phase::Asking {
+                    about,
                     until,
                     keepalive: Keepalive::Owed(_),
                 },
             ) => self.keepalive_reply(frame, |session| {
-                Transition::idle(session).enter(Phase::Confirming {
+                Transition::idle(session).enter(Phase::Asking {
+                    about,
                     until,
-                    keepalive: Keepalive::Due(now.after(KEEPALIVE_INTERVAL)),
+                    keepalive: Keepalive::next(now),
                 })
             }),
             (false, Phase::Draining { .. }) => {
-                self.keepalive_reply(frame, |session| session.next_book(now))
+                self.keepalive_reply(frame, |session| session.list_or_books(now))
             }
             (false, Phase::AwaitingSendOk { book, length, .. }) => {
                 self.send_ok(now, frame, book, length)
@@ -169,10 +196,13 @@ impl Session {
             }
             (
                 false,
-                Phase::Confirming {
-                    keepalive: Keepalive::Due(_),
+                Phase::Asking {
+                    keepalive: Keepalive::Due(_) | Keepalive::BehindTheList(_),
                     ..
                 }
+                | Phase::AwaitingBookCount { .. }
+                | Phase::ReadingList { .. }
+                | Phase::DrainingList { .. }
                 | Phase::Streaming
                 | Phase::Ended,
             ) => self.fail(SessionError::UnexpectedFrame { opcode }),
@@ -213,19 +243,39 @@ impl Session {
 
     fn tick(self, now: Millis) -> Transition {
         match self.phase {
-            Phase::Confirming { until, .. } if now >= until => {
-                self.close(now, Ending::Declined(DeclineReason::Timeout))
-            }
-            Phase::Confirming {
+            Phase::Asking {
+                about: About::Reader,
+                until,
+                ..
+            } if now >= until => self.close(now, Ending::Declined(DeclineReason::Timeout)),
+            Phase::Asking {
+                about: About::List(asked),
+                until,
+                keepalive,
+            } if now >= until => self
+                .settle(now, asked, keepalive, ReplacementAnswer::Unanswered)
+                .and(|session| session.tick(now)),
+            Phase::Asking {
+                about,
                 until,
                 keepalive: Keepalive::Due(at),
             } if now >= at => {
                 Transition::idle(self)
                     .send(&Request::Keepalive)
-                    .enter(Phase::Confirming {
+                    .enter(Phase::Asking {
+                        about,
                         until,
                         keepalive: Keepalive::Owed(now.after(REPLY_DEADLINE)),
                     })
+            }
+            Phase::AwaitingBookCount { .. } | Phase::ReadingList { .. }
+                if self
+                    .phase
+                    .deadline()
+                    .is_some_and(|deadline| now >= deadline) =>
+            {
+                self.give_up(now, ListFault::Late)
+                    .and(|session| session.tick(now))
             }
             phase => match (phase.deadline(), phase.awaiting()) {
                 (Some(deadline), Some(awaiting)) if now >= deadline => self.reply_timeout(awaiting),
@@ -285,97 +335,14 @@ impl Session {
             .push(Output::End(SessionEnd { reason, outcomes }))
     }
 
-    fn wake(&self) -> Option<Millis> {
+    pub(super) fn wake(&self) -> Option<Millis> {
         match self.phase {
-            Phase::Confirming {
+            Phase::Asking {
                 until,
-                keepalive: Keepalive::Due(at) | Keepalive::Owed(at),
+                keepalive: Keepalive::Due(at) | Keepalive::Owed(at) | Keepalive::BehindTheList(at),
+                ..
             } => Some(until.min(at)),
             phase => phase.deadline(),
         }
-    }
-}
-
-impl Transition {
-    pub(super) fn idle(session: Session) -> Self {
-        Self {
-            session,
-            outputs: Vec::new(),
-        }
-    }
-
-    pub(super) fn and(self, step: impl FnOnce(Session) -> Self) -> Self {
-        if self.session.phase == Phase::Ended {
-            self
-        } else {
-            let next = step(self.session);
-            Self {
-                session: next.session,
-                outputs: self.outputs.into_iter().chain(next.outputs).collect(),
-            }
-        }
-    }
-
-    pub(super) fn push(self, output: Output) -> Self {
-        self.extend([output])
-    }
-
-    pub(super) fn extend(self, outputs: impl IntoIterator<Item = Output>) -> Self {
-        Self {
-            session: self.session,
-            outputs: self.outputs.into_iter().chain(outputs).collect(),
-        }
-    }
-
-    pub(super) fn enter(self, phase: Phase) -> Self {
-        let from = self.session.phase.name();
-        Self {
-            session: Session {
-                phase,
-                ..self.session
-            },
-            outputs: self.outputs,
-        }
-        .extend((from != phase.name()).then_some(Output::Trace(
-            ProtocolTrace::PhaseChanged {
-                from,
-                to: phase.name(),
-            },
-        )))
-    }
-
-    pub(super) fn send(self, request: &Request) -> Self {
-        self.and(|session| match request.encode() {
-            Ok(frame) => Transition::idle(session)
-                .push(Output::Trace(ProtocolTrace::FrameSent {
-                    opcode: request.opcode(),
-                    length: frame.body().len(),
-                }))
-                .push(Output::Send(frame)),
-            Err(_) => session.fail(SessionError::Encoding {
-                opcode: request.opcode(),
-            }),
-        })
-    }
-
-    fn unknown_fields(self, opcode: u8, ignored: crate::IgnoredFields) -> Self {
-        if ignored.is_empty() {
-            self
-        } else {
-            self.push(Output::Trace(ProtocolTrace::UnknownFields {
-                opcode,
-                names: ignored.names,
-                count: ignored.count,
-            }))
-        }
-    }
-
-    fn finish(self, before: Option<Millis>) -> (Session, Box<[Output]>) {
-        let wake = self.session.wake();
-        let timer = wake.filter(|&at| Some(at) != before).map(Output::Timer);
-        (
-            self.session,
-            self.outputs.into_iter().chain(timer).collect(),
-        )
     }
 }

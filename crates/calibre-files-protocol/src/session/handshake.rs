@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::machine::{Keepalive, Phase, Session, StaleReply, Transition};
+use super::machine::{About, Keepalive, Phase, Session, StaleReply, Transition};
 use super::{
-    Authentication, Confirmation, DeviceIdentity, EndReason, HandshakeFailure, KEEPALIVE_INTERVAL,
-    Millis, Output, REPLY_DEADLINE, SessionError,
+    Authentication, Confirmation, DeviceIdentity, EndReason, HandshakeFailure, Millis, Output,
+    REPLY_DEADLINE, SessionError,
 };
 use crate::messages::Request;
 use crate::{
@@ -21,7 +21,7 @@ impl Session {
         deadline: Millis,
         stale_reply: StaleReply,
     ) -> Transition {
-        match (is_stale_reply(frame), stale_reply) {
+        match (is_empty_ok(frame), stale_reply) {
             (true, StaleReply::Allowed) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::StaleReplyDiscarded))
                 .enter(Phase::AwaitingInitializationInfo {
@@ -83,22 +83,17 @@ impl Session {
                     device_version: (&reply.device_version).into(),
                 }))
                 .and(|session| match session.plan.confirmation {
-                    Confirmation::Skip => session.next_book(now),
-                    Confirmation::Ask { timeout } => Transition::idle(session)
-                        .push(Output::AwaitingConfirmation {
-                            until: now.after(timeout),
-                        })
-                        .enter(Phase::Confirming {
-                            until: now.after(timeout),
-                            keepalive: Keepalive::Due(now.after(KEEPALIVE_INTERVAL)),
-                        }),
+                    Confirmation::Skip => session.list_or_books(now),
+                    Confirmation::Ask { timeout } => {
+                        session.ask(About::Reader, now.after(timeout), Keepalive::next(now))
+                    }
                 }),
         })
     }
 }
 
 /// An empty `OK` is never an initialization reply, always one owed elsewhere.
-pub(super) fn is_stale_reply(frame: &Frame) -> bool {
+pub(super) fn is_empty_ok(frame: &Frame) -> bool {
     decode_answer::<Empty>(frame)
         .is_ok_and(|decoded| decoded.ignored.is_empty() && decoded.message == Answer::Ok(Empty {}))
 }

@@ -2,15 +2,20 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use async_channel::Sender;
-use calibre_files_protocol::Millis;
+use calibre_files_protocol::{Millis, ReplacementAnswer, ReplacementQuestion};
 
-use crate::api::{ConfirmError, Confirmation, Deadline, ExtendError, Stopped};
+use crate::api::{AnswerError, ConfirmError, Confirmation, Deadline, ExtendError, Stopped};
 use crate::trace::{CoreTrace, RefusedRequest};
 
 pub(crate) enum Control {
     Confirm {
         accept: bool,
         reply: Sender<Result<Confirmation, ConfirmError>>,
+    },
+    AnswerReplacement {
+        question: ReplacementQuestion,
+        accept: bool,
+        reply: Sender<Result<ReplacementAnswer, AnswerError>>,
     },
     Cancel {
         reply: Sender<Stopped>,
@@ -28,6 +33,12 @@ impl Control {
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
                 CoreTrace::RequestRefused {
                     request: RefusedRequest::Confirm,
+                }
+            }
+            Self::AnswerReplacement { reply, .. } => {
+                respond(&reply, Err(AnswerError::NotAsked));
+                CoreTrace::RequestRefused {
+                    request: RefusedRequest::AnswerReplacement,
                 }
             }
             Self::Cancel { reply } => {

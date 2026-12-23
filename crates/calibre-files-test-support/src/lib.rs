@@ -10,18 +10,18 @@ mod fifo;
 mod hook;
 mod reader;
 mod scenario;
+mod script;
 mod wire;
 
 #[cfg(target_os = "linux")]
 pub use fifo::Fifo;
 pub use hook::{Chunked, Reads};
-pub use reader::{
-    Ending, Heard, ReaderError, ReaderScript, Received, ReceivedBook, Trickle, discover, session,
-};
+pub use reader::{Ending, Heard, ReaderError, Received, ReceivedBook, discover, session};
 pub use scenario::{
     Action, Answer, BookVerdict, FateName, Reason, SMALL_READS, Scenario, Stop, Verdict, announce,
     run,
 };
+pub use script::{ListFault, Listed, ReaderScript, Trickle};
 pub use wire::{JsonCategory, SentMetadata, WireError};
 
 /// calibre's default port for its wireless device server.

@@ -363,7 +363,7 @@ mod tests {
     use async_channel::{Receiver, Sender};
     use async_io::Async;
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, SendOptions,
+        Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, Replace, SendOptions,
         SourcePolicy,
     };
     use calibre_files_frontend::{Action, Answer, Frontend, Output, Timer, View};
@@ -480,6 +480,7 @@ mod tests {
                     },
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
+                    replace: Replace::Always,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -552,6 +553,7 @@ mod tests {
                     admission: Admission::Open,
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
+                    replace: Replace::Always,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -591,6 +593,7 @@ mod tests {
                     admission: Admission::Open,
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
+                    replace: Replace::Always,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -659,6 +662,7 @@ mod tests {
                 admission: Admission::Open,
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
+                replace: Replace::Always,
             };
             let core = Core::new();
             let mut reading = core.request(StartSend {
@@ -796,6 +800,7 @@ mod tests {
                 admission: Admission::Open,
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
+                replace: Replace::Always,
             },
             &Pressing {
                 presses,
@@ -915,6 +920,7 @@ mod tests {
                 admission: Admission::Open,
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
+                replace: Replace::Always,
             },
             &Pressing {
                 presses: &[],
@@ -1059,6 +1065,7 @@ mod tests {
                     admission: Admission::Open,
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
+                    replace: Replace::Always,
                 },
                 &Afterwards {
                     presses,

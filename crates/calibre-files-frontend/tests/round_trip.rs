@@ -12,8 +12,9 @@ use calibre_files_book::Text;
 use calibre_files_core::{
     Address, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome, BookReport, Cancel,
     ConfirmDevice, ConnectedDevice, DeviceIdentity, DeviceText, DiscoveryStatus, Event, EventKind,
-    Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind,
-    ReportReason, SessionError, SessionId, SessionReport, StartFailure, StartSendError,
+    Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind, LeftOut, ListFault, Milliseconds,
+    ProblemKind, ReplacementAnswer, ReplacementQuestion, ReportReason, SessionError, SessionId,
+    SessionReport, StartFailure, StartSendError,
 };
 use calibre_files_frontend::{
     Action, Answer, Book, BookState, Confirming, CoreRequest, EndReason, Ending, Input, Listening,
@@ -130,6 +131,23 @@ fn kinds() -> Vec<EventKind> {
         },
         EventKind::ConfirmationRequested {
             remaining: Milliseconds(120_000),
+        },
+        EventKind::BooksCompared {
+            same: Box::new([BookIndex(0)]),
+            different: Box::new([BookIndex(1), BookIndex(2)]),
+        },
+        EventKind::ReplacementRequested {
+            question: ReplacementQuestion::Replace,
+            remaining: Milliseconds(120_000),
+        },
+        EventKind::ReplacementRequested {
+            question: ReplacementQuestion::SendAnyway {
+                fault: ListFault::TooLong,
+            },
+            remaining: Milliseconds(120_000),
+        },
+        EventKind::ReplacementSettled {
+            answer: ReplacementAnswer::Unanswered,
         },
         EventKind::BookStarted {
             index: BookIndex(0),
@@ -390,6 +408,12 @@ fn every_nested_notice_case_reads_back() {
             message: text("no"),
         },
         Fate::SkippedUnacceptedExtension,
+        Fate::LeftOut {
+            why: LeftOut::DifferentOnReader,
+        },
+        Fate::LeftOut {
+            why: LeftOut::ListUnread(ListFault::Late),
+        },
         Fate::PossiblyPartial,
         Fate::NotSent,
     ]

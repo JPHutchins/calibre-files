@@ -3,9 +3,13 @@
 
 mod books;
 mod closing;
+mod comparison;
 mod handshake;
+mod list;
 mod machine;
 mod phase;
+mod question;
+mod transition;
 
 use serde::{Deserialize, Serialize};
 
@@ -22,15 +26,20 @@ pub(crate) use phase::NoBookBytes;
 pub struct Millis(pub u64);
 
 pub const REPLY_DEADLINE: Millis = Millis(10_000);
-/// From a keepalive's reply to the next keepalive, while the user confirms.
+/// From a keepalive's reply to the next keepalive, while the user is asked.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
+/// For reading the reader's whole list of books, and again for what is left of a given-up one once
+/// the user says to send anyway; each message also has [`REPLY_DEADLINE`].
+pub const LIST_DEADLINE: Millis = Millis(120_000);
+pub const MAX_LISTED: u32 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub books: Books,
     pub authentication: Authentication,
     pub confirmation: Confirmation,
+    pub replacement: Replacement,
 }
 
 /// ```
@@ -74,14 +83,30 @@ pub enum Confirmation {
     Ask { timeout: Millis },
 }
 
+/// Of a book on the reader's own list, under the same name with other contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    /// Without asking the reader which books it has.
+    Always,
+    /// Without an answer in time, as for `Never`.
+    Ask { timeout: Millis },
+    /// Such a book is left out, and so is every book when the reader's list can't be read.
+    Never,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input<'bytes> {
     Received(&'bytes [u8]),
     /// The executor's clock reached a [`Output::Timer`] instant, or later.
     Tick,
     Confirm(Decision),
+    /// Extends whichever question is open.
     ExtendConfirmation {
         by: Millis,
+    },
+    AnswerReplacement {
+        question: ReplacementQuestion,
+        decision: Decision,
     },
     /// The executor has written all of the book's bytes that [`Output::Stream`] asked for.
     BookStreamed,
@@ -113,9 +138,31 @@ pub enum Output {
     AwaitingConfirmation {
         until: Millis,
     },
+    OnReader(OnReader),
+    AwaitingReplacement {
+        question: ReplacementQuestion,
+        until: Millis,
+    },
+    ReplacementSettled(ReplacementAnswer),
     Outcome(BookOutcome),
     Trace(ProtocolTrace),
     End(SessionEnd),
+}
+
+/// An answer names its question, so that it can't settle another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReplacementQuestion {
+    /// Every book in [`OnReader::different`].
+    Replace,
+    /// It isn't known which books that would replace.
+    SendAnyway { fault: ListFault },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReplacementAnswer {
+    Accepted,
+    Declined,
+    Unanswered,
 }
 
 /// As the device describes itself.
@@ -124,6 +171,14 @@ pub struct DeviceIdentity {
     pub name: DeviceText,
     pub app_version: DeviceText,
     pub device_version: DeviceText,
+}
+
+/// The books to be sent that the reader has by its own list, in order. A book of a format that it
+/// doesn't accept isn't compared.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OnReader {
+    pub same: Box<[BookIndex]>,
+    pub different: Box<[BookIndex]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -140,9 +195,27 @@ pub enum Fate {
         message: DeviceText,
     },
     SkippedUnacceptedExtension,
+    LeftOut {
+        why: LeftOut,
+    },
     /// The reader may hold some of its bytes; re-sending replaces them.
     PossiblyPartial,
     NotSent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LeftOut {
+    DifferentOnReader,
+    /// It isn't known which books the reader has.
+    ListUnread(ListFault),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ListFault {
+    TooLong,
+    /// A message that can't be read as part of a list, or an error in its place.
+    Broken,
+    Late,
 }
 
 /// `outcomes` has exactly one entry per planned book, in order.
@@ -211,8 +284,18 @@ pub enum SessionError {
 pub enum InputKind {
     Confirm,
     ExtendConfirmation,
+    AnswerReplacement,
     BookStreamed,
     StreamFailed,
+}
+
+impl From<Decision> for ReplacementAnswer {
+    fn from(decision: Decision) -> Self {
+        match decision {
+            Decision::Accept => Self::Accepted,
+            Decision::Decline => Self::Declined,
+        }
+    }
 }
 
 impl Books {

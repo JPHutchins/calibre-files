@@ -22,6 +22,7 @@ proptest = "1.12"
 rstest.workspace = true
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 serde-transcode = "1.2"
+stats_alloc = "0.1.10"
 
 [lints]
 workspace = true

@@ -110,6 +110,9 @@ pub fn weight(kind: &EventKind) -> Weight {
         | EventKind::DeviceDiscovered { .. }
         | EventKind::DeviceConnected { .. }
         | EventKind::ConfirmationRequested { .. }
+        | EventKind::BooksCompared { .. }
+        | EventKind::ReplacementRequested { .. }
+        | EventKind::ReplacementSettled { .. }
         | EventKind::BookStarted { .. }
         | EventKind::AttemptEnded {
             reason: AttemptFailure::ReaderLeft,

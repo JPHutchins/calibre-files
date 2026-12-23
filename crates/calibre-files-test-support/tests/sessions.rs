@@ -13,7 +13,9 @@ use calibre_files_core::{
 };
 use calibre_files_protocol::{DeclineReason, Fate, Password};
 use calibre_files_test_support::{Chunked, Ending, ReaderError, ReaderScript, WireError, session};
-use common::{TEXT_BOOK, connect, events, listening, options, send_to_reader, until, write_books};
+use common::{
+    TEXT_BOOK, connect, events, listening, options, outcomes, send_to_reader, until, write_books,
+};
 use futures_lite::future;
 use sha2::{Digest, Sha256};
 
@@ -23,14 +25,6 @@ const SMALL_READS: usize = 256;
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
-}
-
-fn fates(report: &calibre_files_core::SessionReport) -> Vec<BookOutcome> {
-    report
-        .books
-        .iter()
-        .map(|book| book.outcome.clone())
-        .collect()
 }
 
 #[test]
@@ -47,7 +41,7 @@ fn one_book_is_delivered_and_the_reader_ejected() {
     );
     let (report, received) = (report.unwrap(), received.unwrap());
     assert_eq!(report.reason, ReportReason::Completed);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::Delivered)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(Fate::Delivered)]);
     assert_eq!(received.ending, Ending::Ejected);
     assert_eq!(received.books.len(), 1);
     assert_eq!(received.books[0].sha256, sha256(TEXT_BOOK));
@@ -84,7 +78,7 @@ fn two_books_go_in_order_with_an_unreadable_one_reported_between() {
     let (report, received) = (report.unwrap(), received.unwrap());
     assert_eq!(report.reason, ReportReason::Completed);
     assert_eq!(
-        fates(&report),
+        outcomes(&report),
         [
             BookOutcome::Sent(Fate::Delivered),
             BookOutcome::Unreadable(calibre_files_core::IoKind::NotFound),
@@ -125,7 +119,7 @@ fn a_refused_book_is_skipped_and_the_session_continues() {
     let (report, received) = (report.unwrap(), received.unwrap());
     assert_eq!(report.reason, ReportReason::Completed);
     assert!(matches!(
-        fates(&report)[..],
+        outcomes(&report)[..],
         [
             BookOutcome::Sent(Fate::Refused { .. }),
             BookOutcome::Sent(Fate::Delivered)
@@ -187,7 +181,7 @@ fn a_wrong_password_is_told_and_counted_and_the_session_keeps_waiting() {
     let report = report.unwrap();
     assert_eq!(report.reason, ReportReason::NoDevice);
     assert_eq!(report.attempts, 1);
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::NotSent)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(Fate::NotSent)]);
     let received = received.unwrap();
     assert_eq!(&*received.messages, [Box::<str>::from("Invalid password")]);
     assert_eq!(received.ending, Ending::Closed);
@@ -258,7 +252,7 @@ fn a_declined_device_is_ejected_with_nothing_sent() {
     let (report, received, confirmation) = confirmed_session(false);
     assert_eq!(confirmation, Confirmation::Rejected);
     assert_eq!(report.reason, ReportReason::Declined(DeclineReason::User));
-    assert_eq!(fates(&report), [BookOutcome::Sent(Fate::NotSent)]);
+    assert_eq!(outcomes(&report), [BookOutcome::Sent(Fate::NotSent)]);
     assert!(received.books.is_empty());
     assert_eq!(received.ending, Ending::Ejected);
 }
@@ -373,7 +367,7 @@ fn a_cancel_mid_book_finishes_it_then_closes_through_the_barrier() {
     let (report, received) = stopped_mid_book(1, 3);
     assert_eq!(report.reason, ReportReason::Cancelled);
     assert_eq!(
-        fates(&report),
+        outcomes(&report),
         [
             BookOutcome::Sent(Fate::Delivered),
             BookOutcome::Sent(Fate::NotSent)
@@ -390,7 +384,7 @@ fn an_abort_mid_book_drops_the_link_and_marks_it_possibly_partial() {
     let (report, received) = stopped_mid_book(2, 3);
     assert_eq!(report.reason, ReportReason::Aborted);
     assert_eq!(
-        fates(&report),
+        outcomes(&report),
         [
             BookOutcome::Sent(Fate::PossiblyPartial),
             BookOutcome::Sent(Fate::NotSent)
@@ -417,7 +411,7 @@ fn an_empty_book_is_delivered_and_the_next_one_too() {
     let (report, received) = (report.unwrap(), received.unwrap());
     assert_eq!(report.reason, ReportReason::Completed);
     assert_eq!(
-        fates(&report),
+        outcomes(&report),
         [
             BookOutcome::Sent(Fate::Delivered),
             BookOutcome::Sent(Fate::Delivered)

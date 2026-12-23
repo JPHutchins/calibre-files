@@ -178,6 +178,7 @@ def scenario(run: Run, paths: tuple[Path, ...]) -> Scenario:
 				admission=run.admission,
 				sources=Sources(local=run.local_sources),
 				discovery="Answer" if run.discovery else "Off",
+				replace="Always",
 			),
 		),
 		answer=run.answer,

@@ -55,6 +55,7 @@ pub enum CoreTrace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum RefusedRequest {
     Confirm,
+    AnswerReplacement,
     Extend,
 }
 
@@ -91,6 +92,9 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | ProtocolTrace::UnknownFields { .. }
             | ProtocolTrace::ExtensionNotAccepted { .. }
             | ProtocolTrace::StaleReplyDiscarded
+            | ProtocolTrace::ListRead { .. }
+            | ProtocolTrace::ListGivenUp { .. }
+            | ProtocolTrace::ListDrained
             | ProtocolTrace::CancelAfterBooks
             | ProtocolTrace::ErrorWhileClosing { .. } => Verbosity::Debug,
             ProtocolTrace::PasswordVerified => Verbosity::Info,
