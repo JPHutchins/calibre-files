@@ -7,6 +7,7 @@
 use core::fmt::Display;
 use core::pin::Pin;
 use core::time::Duration;
+use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
 use async_executor::LocalExecutor;
@@ -21,27 +22,19 @@ use futures_lite::{Stream, StreamExt, future, stream};
 
 use super::Plan;
 use super::confirm::{Asker, Press};
+use super::early::{AnswersAboutBooks, UNREAD};
 use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
 
-/// A press meant for a question that the end took away mustn't close the end unread.
-const UNREAD: Duration = Duration::from_secs(1);
-
 enum Heard {
     Input(Input),
-    Dismiss,
-    Redraw,
+    Press(Press),
 }
 
-impl From<Press> for Heard {
-    fn from(press: Press) -> Self {
-        match press {
-            Press::Action(action) => Self::Input(Input::Action(action)),
-            Press::Dismiss => Self::Dismiss,
-            Press::Redraw => Self::Redraw,
-        }
-    }
+struct Underway {
+    model: Model,
+    answers_about_books: AnswersAboutBooks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,52 +163,75 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         let (inputs, received) = async_channel::unbounded::<Heard>();
         if let Some(signals) = interrupts {
             self.forward(
-                signals.map(|_| Heard::from(Press::Action(Action::Stop))),
+                signals.map(|_| Heard::Press(Press::Action(Action::Stop))),
                 &inputs,
             );
         }
-        self.forward(self.asker.presses().map(Heard::from), &inputs);
+        self.forward(self.asker.presses().map(Heard::Press), &inputs);
         self.check(books.clone(), &inputs);
         let mut received = core::pin::pin!(received);
         let halted = received
             .as_mut()
             .map(Ok)
-            .try_fold(unchecked, |model, heard| {
-                let checked = matches!(heard, Heard::Input(Input::Checked));
-                let (model, outputs) = match heard {
-                    Heard::Input(input) => model.step(input),
-                    Heard::Dismiss => model.step(Input::Action(Action::Answer(Answer::No))),
-                    Heard::Redraw => (model, Vec::new()),
-                };
-                let presented = frontend
-                    .present(&outputs, model.view())
-                    .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
-                for output in &outputs {
-                    self.perform(output, &inputs);
-                }
-                let ending = outputs.into_iter().find_map(|output| match output {
-                    Output::Ended(ending) => Some(ending),
-                    Output::Observed(_)
-                    | Output::Notice(_)
-                    | Output::Ask(_)
-                    | Output::Request(_)
-                    | Output::Start(_) => None,
-                });
-                match (ending, presented) {
-                    (Some(ending), presented) => Err(Halt::Ended(Box::new(Ended {
-                        ending,
+            .try_fold(
+                Underway {
+                    model: unchecked,
+                    answers_about_books: AnswersAboutBooks::default(),
+                },
+                |underway, heard| {
+                    let checked = matches!(heard, Heard::Input(Input::Checked));
+                    let too_soon =
+                        matches!(heard, Heard::Press(press) if underway.answers_about_books.ignore(press));
+                    let Underway {
                         model,
-                        shown: presented.is_ok(),
-                    }))),
-                    (None, Err(error)) => Err(Halt::Failed(error)),
-                    (None, Ok(())) => {
-                        if checked {
-                            self.start(books.clone(), options.clone(), observer, &inputs);
+                        answers_about_books,
+                    } = underway;
+                    let (model, outputs) = match heard {
+                        Heard::Press(press) if too_soon => {
+                            tracing::debug!(?press, "too soon to be an answer to this question");
+                            (model, Vec::new())
                         }
-                        Ok(model)
+                        Heard::Input(input) => model.step(input),
+                        Heard::Press(Press::Action(action)) => model.step(Input::Action(action)),
+                        Heard::Press(Press::Dismiss) => {
+                            model.step(Input::Action(Action::Answer(Answer::No)))
+                        }
+                        Heard::Press(Press::Redraw) => (model, Vec::new()),
+                    };
+                    let presented = frontend
+                        .present(&outputs, model.view())
+                        .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
+                    let answers_about_books = answers_about_books.after(&outputs, too_soon);
+                    for output in &outputs {
+                        self.perform(output, &inputs);
                     }
-                }
-            })
+                    let ending = outputs.into_iter().find_map(|output| match output {
+                        Output::Ended(ending) => Some(ending),
+                        Output::Observed(_)
+                        | Output::Notice(_)
+                        | Output::Ask(_)
+                        | Output::Request(_)
+                        | Output::Start(_) => None,
+                    });
+                    match (ending, presented) {
+                        (Some(ending), presented) => Err(Halt::Ended(Box::new(Ended {
+                            ending,
+                            model,
+                            shown: presented.is_ok(),
+                        }))),
+                        (None, Err(error)) => Err(Halt::Failed(error)),
+                        (None, Ok(())) => {
+                            if checked {
+                                self.start(books.clone(), options.clone(), observer, &inputs);
+                            }
+                            Ok(Underway {
+                                model,
+                                answers_about_books,
+                            })
+                        }
+                    }
+                },
+            )
             .await;
         match halted {
             Err(Halt::Ended(ended)) => {
@@ -337,19 +353,19 @@ async fn closed<F: Frontend<Error: Display>>(
     view: &View,
     frontend: &mut F,
 ) -> Option<Closed> {
-    use std::time::Instant;
-
     let shown = Instant::now();
     received
         .find_map(|heard| match heard {
-            Heard::Input(Input::Action(Action::Stop)) => Some(Closed::Stopped),
-            Heard::Dismiss => (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed),
-            Heard::Redraw => frontend
+            Heard::Press(Press::Action(Action::Stop)) => Some(Closed::Stopped),
+            Heard::Press(Press::Dismiss) => {
+                (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed)
+            }
+            Heard::Press(Press::Redraw) => frontend
                 .present(&[], view)
                 .inspect_err(|error| tracing::error!(%error, "the end can't be shown any more"))
                 .err()
                 .map(|_| Closed::Undrawn),
-            Heard::Input(_) => None,
+            Heard::Input(_) | Heard::Press(Press::Action(Action::Answer(_))) => None,
         })
         .await
 }
@@ -375,7 +391,7 @@ mod tests {
     use futures_lite::{Stream, stream};
     use rstest::rstest;
 
-    use super::{Failed, Plan, after, run_with};
+    use super::{Failed, Plan, UNREAD, after, run_with};
     use crate::cli::Format;
     use crate::console::sink::Sink;
     use crate::console::{Console, Settings, Verbosity};
@@ -969,10 +985,10 @@ mod tests {
         );
     }
 
-    /// Presses each once the time before it has passed since the end, or since the last one.
+    /// Presses each once the time before it has passed since the moment, or since the last one.
     struct Afterwards {
         presses: &'static [(Duration, Press)],
-        ended: Receiver<()>,
+        moment: Receiver<()>,
     }
 
     impl Asker for Afterwards {
@@ -983,7 +999,7 @@ mod tests {
         fn presses(&self) -> impl Stream<Item = Press> {
             use futures_lite::StreamExt;
 
-            stream::once_future(self.ended.recv())
+            stream::once_future(self.moment.recv())
                 .flat_map(|_| stream::iter(self.presses.iter().copied()))
                 .then(|(after, press)| async move {
                     async_io::Timer::after(after).await;
@@ -1070,7 +1086,7 @@ mod tests {
                 },
                 &Afterwards {
                     presses,
-                    ended: once_it_ended,
+                    moment: once_it_ended,
                 },
                 &mut frontend,
                 hint_after,
@@ -1106,7 +1122,7 @@ mod tests {
         assert_eq!(
             stayed(
                 &[
-                    (super::UNREAD, Press::Redraw),
+                    (UNREAD, Press::Redraw),
                     (AT_ONCE, Press::Dismiss),
                     (AT_ONCE, Press::Redraw),
                 ],
@@ -1146,6 +1162,147 @@ mod tests {
                 Duration::from_millis(400),
             ),
             (Ok(Exit::NoDevice), vec![vec![]])
+        );
+    }
+
+    /// Starts the reader once the session listens.
+    struct Asking {
+        script: Option<ReaderScript>,
+        asked: Sender<()>,
+        reader: Option<std::thread::JoinHandle<Received>>,
+    }
+
+    impl Frontend for Asking {
+        type Error = Stage;
+
+        fn setup(&mut self) -> Result<(), Stage> {
+            Ok(())
+        }
+
+        fn present(&mut self, outputs: &[Output], view: &View) -> Result<(), Stage> {
+            if let Some(port) = view.listening.as_ref().map(|listening| listening.port)
+                && let Some(script) = self.script.take()
+            {
+                self.reader = Some(std::thread::spawn(move || {
+                    async_io::block_on(async {
+                        let link = Async::<TcpStream>::connect((Ipv4Addr::LOCALHOST, port))
+                            .await
+                            .unwrap();
+                        session(link, &script).await.unwrap()
+                    })
+                }));
+            }
+            if outputs
+                .iter()
+                .any(|output| matches!(output, Output::Ask(_)))
+            {
+                self.asked.try_send(()).unwrap();
+            }
+            Ok(())
+        }
+
+        fn teardown(&mut self) -> Result<(), Stage> {
+            Ok(())
+        }
+    }
+
+    /// How a send of one book ends, and how many books reached the reader.
+    fn pressed(
+        presses: &'static [(Duration, Press)],
+        admission: Admission,
+        script: ReaderScript,
+    ) -> (Exit, usize) {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Hobbit - Tolkien.txt");
+        std::fs::write(&book, b"A small book.\n").unwrap();
+        let (asked, once_asked) = async_channel::bounded(1);
+        let mut frontend = Asking {
+            script: Some(script),
+            asked,
+            reader: None,
+        };
+        let exit = run_with(
+            &Core::new(),
+            Box::new([BookFile(book.to_str().unwrap().into())]),
+            SendOptions {
+                port: 0,
+                connect_timeout: Milliseconds(10_000),
+                admission,
+                sources: SourcePolicy::default(),
+                discovery: Discovery::Off,
+                replace: Replace::Ask {
+                    timeout: Milliseconds(10_000),
+                },
+            },
+            &Afterwards {
+                presses,
+                moment: once_asked,
+            },
+            &mut frontend,
+            after(Timer::FirewallHint),
+        );
+        let received = frontend.reader.unwrap().join().unwrap();
+        (exit.unwrap(), received.books.len())
+    }
+
+    fn another_version() -> ReaderScript {
+        use calibre_files_test_support::Listed;
+
+        ReaderScript {
+            listed: Box::new([Listed {
+                uuid: "00000000-0000-0000-0000-000000000001".into(),
+                lpath: "Hobbit - Tolkien.txt".into(),
+            }]),
+            ..ReaderScript::default()
+        }
+    }
+
+    fn unread_list() -> ReaderScript {
+        use calibre_files_test_support::ListFault;
+
+        ReaderScript {
+            list_fault: Some(ListFault::OpensWithError),
+            ..another_version()
+        }
+    }
+
+    const YES: Press = Press::Action(Action::Answer(Answer::Yes));
+    const NO: Press = Press::Action(Action::Answer(Answer::No));
+    const HELD_YES: (Duration, Press) = (Duration::from_millis(200), YES);
+    const HELD_PAST_THE_FIRST_SECOND: &[(Duration, Press)] = &[
+        HELD_YES,
+        HELD_YES,
+        HELD_YES,
+        HELD_YES,
+        HELD_YES,
+        HELD_YES,
+        HELD_YES,
+        (UNREAD, NO),
+    ];
+
+    #[rstest]
+    #[case::a_yes(&[(AT_ONCE, YES), (UNREAD, NO)], (Exit::Partial, 0))]
+    #[case::a_no(&[(AT_ONCE, NO), (UNREAD, YES)], (Exit::Success, 1))]
+    #[case::a_dismissal(&[(AT_ONCE, Press::Dismiss), (UNREAD, YES)], (Exit::Success, 1))]
+    #[case::only_a_dismissal_afterwards(&[(UNREAD, Press::Dismiss)], (Exit::Partial, 0))]
+    #[case::a_held_key(HELD_PAST_THE_FIRST_SECOND, (Exit::Partial, 0))]
+    #[case::but_a_stop_counts(&[(AT_ONCE, STOP)], (Exit::Stopped, 0))]
+    fn a_question_about_the_readers_books_takes_no_answer_before_it_can_be_read(
+        #[case] presses: &'static [(Duration, Press)],
+        #[case] ends: (Exit, usize),
+        #[values(another_version(), unread_list())] script: ReaderScript,
+    ) {
+        assert_eq!(pressed(presses, Admission::Open, script), ends);
+    }
+
+    #[test]
+    fn the_confirmation_takes_an_answer_at_once() {
+        let admission = Admission::Confirm {
+            timeout: Milliseconds(10_000),
+        };
+        assert_eq!(
+            pressed(&[(AT_ONCE, YES)], admission, ReaderScript::default()),
+            (Exit::Success, 1)
         );
     }
 }

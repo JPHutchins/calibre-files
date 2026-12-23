@@ -10,8 +10,8 @@ use calibre_files_core::{
     DiscoveryStatus, Fate, LeftOut, ListFault,
 };
 use calibre_files_frontend::{
-    Answer, Book, BookState, Confirming, EndReason, Listening, Notice, Numbered, Question, Reader,
-    Run, View,
+    Answer, Book, BookState, Confirming, EndReason, Listening, Notice, Numbered, OnReader,
+    Question, Reader, Run, View,
 };
 use calibre_files_protocol::PeerText;
 use ratatui::Terminal;
@@ -601,4 +601,50 @@ fn without_colour_no_cell_has_any() {
     };
     assert!(coloured(Palette::Colour));
     assert!(!coloured(Palette::Plain));
+}
+
+#[rstest]
+#[case::new(BookState::Waiting, None, " waiting ")]
+#[case::same(BookState::Waiting, Some(OnReader::Same), " already there ")]
+#[case::different(BookState::Waiting, Some(OnReader::Different), " other version there")]
+#[case::sent(finished(Fate::Delivered, None), None, " delivered  ")]
+#[case::sent_again(
+    finished(Fate::Delivered, None),
+    Some(OnReader::Same),
+    " delivered again "
+)]
+#[case::replaced(
+    finished(Fate::Delivered, None),
+    Some(OnReader::Different),
+    " delivered  "
+)]
+fn a_book_shows_whether_the_reader_has_it(
+    #[case] state: BookState,
+    #[case] on_reader: Option<OnReader>,
+    #[case] word: &str,
+    #[values((80, 16), (50, 16))] size: (u16, u16),
+) {
+    let mut view = view(connected(), Confirming::NotAsked, &[(DUNE, state)]);
+    view.books[0].on_reader = on_reader;
+    let rows = text(&view, &[], size);
+    assert!(row_with(&rows, &["1/1 Dune - Herbert.epub", word]));
+}
+
+#[test]
+fn different_versions_are_asked_about_below_the_books() {
+    let view = View {
+        replacement: Confirming::Asking(Question::Replace {
+            books: Box::new([BookFile(DUNE.into())]),
+        }),
+        ..view(
+            connected(),
+            Confirming::Answered(Answer::Yes),
+            &[(DUNE, BookState::Waiting), (HOBBIT, BookState::Waiting)],
+        )
+    };
+    let rows = text(&view, &[], (80, 16));
+    assert!(row_with(&rows, &["1/2 Dune - Herbert.epub"]));
+    assert!(row_with(&rows, &["different version of 1 book(s): Dune"]));
+    assert!(row_with(&rows, &["Replace them?"]));
+    assert!(row_with(&rows, &["[y/N]"]));
 }

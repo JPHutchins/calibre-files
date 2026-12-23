@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use calibre_files_core::{BookOutcome, Fate, LeftOut};
-use calibre_files_frontend::{Book, BookState, file_name, percent, size};
+use calibre_files_frontend::{Book, BookState, OnReader, file_name, percent, size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Color;
@@ -14,7 +14,7 @@ use super::wrap::columns;
 const BAR: u16 = 17;
 /// The bar and its percentage.
 const STATE: u16 = BAR + 5;
-/// The longest of [`ended`]'s words.
+/// The longest of [`waiting`]'s and [`ended`]'s words.
 const WORDS: u16 = 19;
 const SIZE: u16 = 9;
 const ROOM_FOR_A_BAR: u16 = 60;
@@ -44,7 +44,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, books: &[Book], palette: P
         .areas(row);
         frame.render_widget(place(index.saturating_add(1)), place_area);
         frame.render_widget(file_name(&book.file), name_area);
-        frame.render_widget(state(&book.state, roomy, palette), state_area);
+        frame.render_widget(state(book, roomy, palette), state_area);
         if let Some(length) = book.state.length() {
             frame.render_widget(Line::from(size(length.get())).right_aligned(), size_area);
         }
@@ -74,9 +74,9 @@ pub(super) fn centred(kept: usize, all: usize, rows: usize) -> usize {
     kept.saturating_sub(rows / 2).min(all.saturating_sub(rows))
 }
 
-fn state(state: &BookState, roomy: bool, palette: Palette) -> Line<'static> {
-    match state {
-        BookState::Waiting => Line::from("waiting"),
+fn state(book: &Book, roomy: bool, palette: Palette) -> Line<'static> {
+    match &book.state {
+        BookState::Waiting => Line::from(waiting(book.on_reader)),
         BookState::Sending { sent, length } => {
             let percent = percent(*sent, length.get());
             Line::styled(
@@ -89,7 +89,7 @@ fn state(state: &BookState, roomy: bool, palette: Palette) -> Line<'static> {
             )
         }
         BookState::Finished { outcome, .. } => {
-            let (word, colour) = ended(outcome);
+            let (word, colour) = ended(outcome, book.on_reader);
             Line::styled(word, palette.style(colour))
         }
     }
@@ -108,8 +108,19 @@ fn bar(percent: u64) -> String {
     )
 }
 
-fn ended(outcome: &BookOutcome) -> (&'static str, Color) {
+fn waiting(on_reader: Option<OnReader>) -> &'static str {
+    match on_reader {
+        None => "waiting",
+        Some(OnReader::Same) => "already there",
+        Some(OnReader::Different) => "other version there",
+    }
+}
+
+fn ended(outcome: &BookOutcome, on_reader: Option<OnReader>) -> (&'static str, Color) {
     match outcome {
+        BookOutcome::Sent(Fate::Delivered) if on_reader == Some(OnReader::Same) => {
+            ("delivered again", Color::Green)
+        }
         BookOutcome::Sent(Fate::Delivered) => ("delivered", Color::Green),
         BookOutcome::Sent(Fate::PossiblyPartial) => ("may be incomplete", Color::Yellow),
         BookOutcome::Sent(Fate::LeftOut {

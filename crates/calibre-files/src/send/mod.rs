@@ -4,6 +4,7 @@
 //! Everything that can be refused is refused before anything listens.
 
 pub mod confirm;
+mod early;
 pub mod run;
 
 use core::fmt;
