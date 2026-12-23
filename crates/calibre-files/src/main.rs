@@ -72,6 +72,7 @@ fn send(args: &SendArgs) -> Exit {
         &Terminal,
         Asking {
             stdin_is_a_terminal: io::stdin().is_terminal(),
+            about_books: ui::can_ask_about_books(ui, environment("CI").as_deref()),
         },
     ) {
         Err(refusal) => {

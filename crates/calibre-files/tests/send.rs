@@ -51,6 +51,52 @@ fn two_books_with_yes_are_delivered_in_order() {
 }
 
 #[test]
+fn a_script_leaves_the_readers_different_version_and_sends_the_rest() {
+    let (child, received) = sent_to_reader(
+        &["--yes"],
+        &["Hobbit - Tolkien.txt", "Dune - Herbert.txt"],
+        &common::with_another_version("Hobbit - Tolkien.txt"),
+    );
+    assert_eq!(child.code, Some(1), "{child:?}");
+    assert_eq!(
+        received
+            .books
+            .iter()
+            .map(|book| &*book.metadata.title)
+            .collect::<Vec<_>>(),
+        ["Dune"]
+    );
+    assert!(child.stderr.is_empty(), "{child:?}");
+    assert!(
+        child.stdout.contains(
+            &"Skipped 1/2, Hobbit - Tolkien.txt: the reader has a different version. \
+              --replace sends it anyway."
+                .to_owned()
+        ),
+        "{child:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::by_flag(&["--yes", "--replace"], "version = 1\n")]
+#[case::by_config(&["--yes"], "version = 1\nreplace = true\n")]
+fn a_script_that_replaces_sends_every_book_without_asking_for_the_list(
+    #[case] flags: &[&str],
+    #[case] config: &str,
+) {
+    use calibre_files_test_support::Heard;
+
+    let (child, received) = common::sent_with_config(
+        flags,
+        config,
+        &common::with_another_version("Hobbit - Tolkien.txt"),
+    );
+    assert_eq!(child.code, Some(0), "{child:?}");
+    assert_eq!(received.books.len(), 1);
+    assert!(!received.heard.contains(&Heard::BookCount), "{received:?}");
+}
+
+#[test]
 fn without_a_terminal_or_yes_it_refuses_before_listening() {
     let child = Child::run(&["send", "--port", "9", "Hobbit - Tolkien.txt"], None);
     assert_eq!(child.code, Some(2), "{child:?}");
@@ -94,6 +140,10 @@ fn json_lines_are_the_typed_events_then_one_summary() {
             .map(|event| &event.kind),
         Some(mirror::Kind::Listening { .. })
     ));
+    assert!(events.iter().flat_map(|line| &line.event).any(|event| matches!(
+        &event.kind,
+        mirror::Kind::BooksCompared { same, different } if same.is_empty() && different.is_empty()
+    )));
     assert!(matches!(
         events.last().and_then(|line| line.event.as_ref()).map(|event| &event.kind),
         Some(mirror::Kind::SessionEnded { report }) if matches!(report.reason, mirror::Reason::Completed)

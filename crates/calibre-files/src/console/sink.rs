@@ -3,10 +3,12 @@
 
 use std::io::{self, Write};
 
+use super::typed;
+
 pub trait Sink {
     fn out(&self, line: &str);
     fn err(&self, line: &str);
-    /// Left open on its line for the answer.
+    /// Left open on its line for the answer, which is only what is typed from now on.
     fn ask(&self, question: &str);
 }
 
@@ -24,6 +26,7 @@ impl Sink for Std {
     }
 
     fn ask(&self, question: &str) {
+        typed::discard();
         let mut stderr = io::stderr().lock();
         drop(write!(stderr, "{question}").and_then(|()| stderr.flush()));
     }

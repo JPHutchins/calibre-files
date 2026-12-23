@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use async_io::Async;
-use calibre_files_test_support::{ReaderScript, Received, session};
+use calibre_files_test_support::{Listed, ReaderScript, Received, session};
 
 const LISTENING_WITHIN: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
@@ -129,6 +129,17 @@ pub fn sent_in(
         async_io::block_on(async { session(connect_once_listening(port).await, script).await })
             .unwrap();
     (child.wait_with_output().unwrap().into(), received)
+}
+
+/// No book has the UUID that the reader lists `lpath` with.
+pub fn with_another_version(lpath: &str) -> ReaderScript {
+    ReaderScript {
+        listed: Box::new([Listed {
+            uuid: "00000000-0000-0000-0000-000000000001".into(),
+            lpath: lpath.into(),
+        }]),
+        ..ReaderScript::default()
+    }
 }
 
 pub fn free_port() -> u16 {

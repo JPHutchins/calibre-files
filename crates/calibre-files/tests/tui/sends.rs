@@ -67,7 +67,7 @@ fn send_in(
     )
 }
 
-fn send_by(
+pub fn send_by(
     launched: impl FnOnce(Command) -> Command,
     (rows, columns): (u16, u16),
     book_bytes: usize,
@@ -468,11 +468,11 @@ fn the_tui_that_was_asked_for_is_drawn_once_the_terminal_has_a_size() {
 }
 
 /// A shell with job control starts a job of its own, and waits for it.
-const JOB: &str = r#"set -m; "$@" & wait $!"#;
+pub const JOB: &str = r#"set -m; "$@" & wait $!"#;
 /// `timeout` moves to a process group of its own; the shell keeps the terminal's foreground.
-const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
+pub const TIMEOUT: &str = r#"timeout 60 "$@"; exit $?"#;
 /// The shell's own process group, which is the foreground one.
-const CHILD: &str = r#""$@"; exit $?"#;
+pub const CHILD: &str = r#""$@"; exit $?"#;
 
 pub fn in_a_shell(script: &str, program: &Command) -> Command {
     let mut shell = Command::new("bash");

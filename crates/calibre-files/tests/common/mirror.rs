@@ -47,6 +47,17 @@ pub enum Kind {
     ConfirmationRequested {
         remaining: u64,
     },
+    BooksCompared {
+        same: Vec<u32>,
+        different: Vec<u32>,
+    },
+    ReplacementRequested {
+        question: ReplacementQuestion,
+        remaining: u64,
+    },
+    ReplacementSettled {
+        answer: ReplacementAnswer,
+    },
     BookStarted {
         index: u32,
         lpath: String,
@@ -107,8 +118,39 @@ pub enum Fate {
     Delivered,
     Refused { message: String },
     SkippedUnacceptedExtension,
+    LeftOut { why: LeftOut },
     PossiblyPartial,
     NotSent,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum LeftOut {
+    DifferentOnReader,
+    ListUnread(ListFault),
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ListFault {
+    TooLong,
+    Broken,
+    Late,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ReplacementQuestion {
+    Replace,
+    SendAnyway { fault: ListFault },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ReplacementAnswer {
+    Accepted,
+    Declined,
+    Unanswered,
 }
 
 #[derive(Debug, Deserialize)]

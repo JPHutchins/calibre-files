@@ -79,6 +79,31 @@ class ConfirmationArgs(Model, frozen=True):
 	remaining: int
 
 
+type ListFault = Literal["TooLong", "Broken", "Late"]
+
+
+class SendAnywayArgs(Model, frozen=True):
+	fault: ListFault
+
+
+class SendAnyway(Model, frozen=True):
+	send_anyway: SendAnywayArgs = field(name="SendAnyway")
+
+
+class ComparedArgs(Model, frozen=True):
+	same: tuple[int, ...]
+	different: tuple[int, ...]
+
+
+class ReplacementRequestedArgs(Model, frozen=True):
+	question: Literal["Replace"] | SendAnyway
+	remaining: int
+
+
+class ReplacementSettledArgs(Model, frozen=True):
+	answer: Literal["Accepted", "Declined", "Unanswered"]
+
+
 class ProgressArgs(Model, frozen=True):
 	index: int
 	sent: int
@@ -95,11 +120,22 @@ class RefusedArgs(Model, frozen=True):
 	message: str
 
 
-class Refused(Model, frozen=True):
-	refused: RefusedArgs = field(name="Refused")
+class ListUnread(Model, frozen=True):
+	list_unread: ListFault = field(name="ListUnread")
 
 
-type SentFate = Literal["Delivered", "SkippedUnacceptedExtension", "PossiblyPartial", "NotSent"] | Refused
+class LeftOutArgs(Model, frozen=True):
+	why: Literal["DifferentOnReader"] | ListUnread
+
+
+class NamedFate(Model, frozen=True):
+	"""Exactly one field set."""
+
+	refused: RefusedArgs | UnsetType = field(name="Refused", default=UNSET)
+	left_out: LeftOutArgs | UnsetType = field(name="LeftOut", default=UNSET)
+
+
+type SentFate = Literal["Delivered", "SkippedUnacceptedExtension", "PossiblyPartial", "NotSent"] | NamedFate
 
 
 class Sent(Model, frozen=True):
@@ -161,6 +197,11 @@ class Kind(Model, frozen=True):
 	created: SessionCreatedArgs | UnsetType = field(name="SessionCreated", default=UNSET)
 	listening: ListeningArgs | UnsetType = field(name="Listening", default=UNSET)
 	confirmation_requested: ConfirmationArgs | UnsetType = field(name="ConfirmationRequested", default=UNSET)
+	compared: ComparedArgs | UnsetType = field(name="BooksCompared", default=UNSET)
+	replacement_requested: ReplacementRequestedArgs | UnsetType = field(
+		name="ReplacementRequested", default=UNSET
+	)
+	replacement_settled: ReplacementSettledArgs | UnsetType = field(name="ReplacementSettled", default=UNSET)
 	progress: ProgressArgs | UnsetType = field(name="Progress", default=UNSET)
 	discovered: DiscoveredArgs | UnsetType = field(name="DeviceDiscovered", default=UNSET)
 	connected: ConnectedArgs | UnsetType = field(name="DeviceConnected", default=UNSET)
@@ -254,7 +295,9 @@ def fate_of(outcome: Outcome) -> Fate:
 	match outcome:
 		case str():
 			return Fate(outcome)
-		case Sent(sent=Refused()):
+		case Sent(sent=NamedFate(left_out=LeftOutArgs())):
+			return Fate.LEFT_OUT
+		case Sent(sent=NamedFate()):
 			return Fate.REFUSED
 		case Sent(sent=str() as sent):
 			return Fate(sent)

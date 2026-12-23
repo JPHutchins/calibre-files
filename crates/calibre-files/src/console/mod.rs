@@ -5,6 +5,7 @@ pub mod human;
 pub mod json;
 pub mod progress;
 pub mod sink;
+mod typed;
 
 use core::convert::Infallible;
 use std::time::Instant;

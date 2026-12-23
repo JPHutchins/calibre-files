@@ -188,7 +188,7 @@ mod tests {
     fn the_defaults() {
         assert_eq!(
             ConfigV1::default(),
-            parse("version = 1\nconfirm = true\ndiscovery = true\nport = 9090\nconnect_timeout_secs = 120\nconfirmation_timeout_secs = 120\n")
+            parse("version = 1\nconfirm = true\nreplace = false\ndiscovery = true\nport = 9090\nconnect_timeout_secs = 120\nconfirmation_timeout_secs = 120\n")
                 .unwrap()
                 .config
         );
@@ -197,10 +197,11 @@ mod tests {
     #[test]
     fn every_key_is_read() {
         assert_eq!(
-            parse("version = 1\nconfirm = false\ndiscovery = false\nport = 9191\nconnect_timeout_secs = 30\nconfirmation_timeout_secs = 45\n").unwrap(),
+            parse("version = 1\nconfirm = false\nreplace = true\ndiscovery = false\nport = 9191\nconnect_timeout_secs = 30\nconfirmation_timeout_secs = 45\n").unwrap(),
             Loaded {
                 config: ConfigV1 {
                     confirm: false,
+                    replace: true,
                     discovery: false,
                     port: NonZeroU16::new(9191).unwrap(),
                     connect_timeout_secs: Seconds::try_from(30).unwrap(),

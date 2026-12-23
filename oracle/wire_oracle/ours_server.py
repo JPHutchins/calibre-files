@@ -102,6 +102,7 @@ class Fate(StrEnum):
 	DELIVERED = "Delivered"
 	REFUSED = "Refused"
 	SKIPPED_UNACCEPTED_EXTENSION = "SkippedUnacceptedExtension"
+	LEFT_OUT = "LeftOut"
 	POSSIBLY_PARTIAL = "PossiblyPartial"
 	NOT_SENT = "NotSent"
 	UNREADABLE = "Unreadable"

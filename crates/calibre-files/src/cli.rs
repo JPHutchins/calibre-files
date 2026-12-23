@@ -120,6 +120,9 @@ pub struct SendArgs {
     /// Send without asking to confirm the reader.
     #[arg(long, short = 'y')]
     pub yes: bool,
+    /// Replace the reader's different versions of these books without asking.
+    #[arg(long)]
+    pub replace: bool,
     /// Ask for the wireless password now, for this send only.
     #[arg(long)]
     pub password: bool,
@@ -131,7 +134,7 @@ pub struct SendArgs {
     /// How long to wait for a reader to connect.
     #[arg(long, value_name = "SECONDS")]
     pub timeout: Option<Seconds>,
-    /// How long to wait for the answer to the confirmation.
+    /// How long to wait for the answer to each question.
     #[arg(long, value_name = "SECONDS")]
     pub confirmation_timeout: Option<Seconds>,
     /// A live screen or printed lines [default: the TUI at a terminal, the console elsewhere].
@@ -207,6 +210,7 @@ mod tests {
             "calibre-files",
             "send",
             "--yes",
+            "--replace",
             "--no-discovery",
             "--port",
             "9191",
@@ -224,7 +228,7 @@ mod tests {
         .unwrap() else {
             panic!("not a send")
         };
-        assert!(send.yes && send.no_discovery && !send.password);
+        assert!(send.yes && send.replace && send.no_discovery && !send.password);
         assert_eq!(send.port.map(u16::from), Some(9191));
         assert_eq!(send.timeout.map(u64::from), Some(30));
         assert_eq!(send.confirmation_timeout.map(u64::from), Some(45));
