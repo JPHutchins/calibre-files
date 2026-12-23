@@ -4,7 +4,7 @@ import shlex
 from pathlib import Path
 lazy from collections.abc import Iterable
 
-from camas import Claude, Config, Parallel, Pipe, Sequential, Task
+from camas import Claude, Config, Parallel, Pipe, Sequential, Task, by_suffix
 
 from wire_oracle.fixture import Variant
 from wire_oracle.ours import RECORDED, held_runs
@@ -19,6 +19,7 @@ OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours
 SHIPPED = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.shipped"
 REPLACE = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.replacing"
 TARGET = Path(__file__).parent.parent / "target"
+PYTHON = by_suffix((".py",))
 
 
 def oracle(command: str, mutates: bool = False) -> Task:
@@ -48,12 +49,12 @@ def ours(names: Iterable[str]) -> tuple[Task, ...]:
 	return tuple(Task(f"{OURS} check {name} --variant {variant}") for name in names for variant in VARIANTS)
 
 
-fix = Task("uv run ruff check --fix --exit-zero {paths}", paths=".", mutates=True) + Task(
-	"uv run ruff format {paths}", paths=".", mutates=True
+fix = Task("uv run ruff check --fix --exit-zero {paths}", paths=PYTHON, mutates=True) + Task(
+	"uv run ruff format {paths}", paths=PYTHON, mutates=True
 )
 check = (
-	Task("uv run ruff format --check {paths}", paths=".")
-	| Task("uv run ruff check {paths}", paths=".")
+	Task("uv run ruff format --check {paths}", paths=PYTHON)
+	| Task("uv run ruff check {paths}", paths=PYTHON)
 	| Task("uv run mypy")
 	| Task("uv run pytest -q")
 )
