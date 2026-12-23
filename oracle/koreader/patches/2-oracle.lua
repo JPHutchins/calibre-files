@@ -4,8 +4,10 @@
 -- Drives KOReader's calibre client headless for the calibre-files wire oracle.
 -- ORACLE_CONNECTS: connection attempts before quitting.
 -- ORACLE_SEARCH: newline-separated calibre search queries, run after the last attempt.
+-- ORACLE_LIST_DELAY_S: how long KOReader is busy before it answers a request for its books.
 
 local Event = require("ui/event")
+local FFIUtil = require("ffi/util")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
@@ -13,6 +15,7 @@ local userpatch = require("userpatch")
 
 local connects = tonumber(os.getenv("ORACLE_CONNECTS") or "1")
 local searches = os.getenv("ORACLE_SEARCH") or ""
+local list_delay = tonumber(os.getenv("ORACLE_LIST_DELAY_S") or "0")
 local attempts = 0
 local wireless_patched = false
 
@@ -73,6 +76,13 @@ userpatch.registerPatchPluginFunc("calibre", function()
             disconnect(self, ...)
             if was_connected then
                 attempt_ended()
+            end
+        end
+        if list_delay > 0 then
+            local get_book_count = CalibreWireless.getBookCount
+            CalibreWireless.getBookCount = function(self, ...)
+                FFIUtil.sleep(list_delay)
+                return get_book_count(self, ...)
             end
         end
     end

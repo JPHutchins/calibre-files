@@ -26,6 +26,7 @@ class KoreaderConfig(NamedTuple):
 	searches: tuple[str, ...] = ()
 	timeout_s: float = 90.0
 	discover: bool = False
+	list_delay_s: int = 0
 
 
 class WirelessUrl(Model, frozen=True):
@@ -134,8 +135,11 @@ def prepare(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
 
 
 async def run_koreader(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
+	return await run_prepared(prepare(config, workdir), config, workdir)
+
+
+async def run_prepared(prepared: KoreaderRun, config: KoreaderConfig, workdir: Path) -> KoreaderRun:
 	"""The log survives even a run that is killed after `timeout_s`."""
-	prepared = prepare(config, workdir)
 	with (workdir / "koreader.log").open("wb") as log:
 		process = await asyncio.create_subprocess_exec(
 			str(koreader_root(config.variant) / "bin" / "koreader"),
@@ -146,6 +150,7 @@ async def run_koreader(config: KoreaderConfig, workdir: Path) -> KoreaderRun:
 				SDL_VIDEODRIVER="dummy",
 				ORACLE_CONNECTS=str(config.connects),
 				ORACLE_SEARCH="\n".join(config.searches),
+				ORACLE_LIST_DELAY_S=str(config.list_delay_s),
 			),
 			stdin=asyncio.subprocess.DEVNULL,
 			stdout=log,

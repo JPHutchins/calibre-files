@@ -246,7 +246,7 @@ def environment(workdir: Path) -> frozendict[str, str]:
 	"""
 	return frozendict(
 		(
-			*((name, value) for name, value in os.environ.items() if name != "RUST_LOG"),
+			*((name, value) for name, value in os.environ.items() if name not in {"RUST_LOG", "CI"}),
 			("XDG_CONFIG_HOME", str(workdir / "settings")),
 			("DBUS_SESSION_BUS_ADDRESS", f"unix:path={workdir / 'no-bus'}"),
 		)
