@@ -28,8 +28,8 @@ pub struct Session {
     pub(super) list: List,
     /// The question that `list` led to, open or settled.
     pub(super) asked: Option<ReplacementQuestion>,
-    /// Set by a graceful cancel, a decline, or leaving every book out for a list that couldn't be
-    /// read; every clean close ends with it.
+    /// Set by a graceful cancel, by declining the reader, or by leaving every book out for a list
+    /// that couldn't be read; every clean close ends with it.
     pub(super) ending: Ending,
 }
 
