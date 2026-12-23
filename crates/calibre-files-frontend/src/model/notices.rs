@@ -58,7 +58,7 @@ impl Model {
                 question: ReplacementQuestion::Replace,
                 ..
             } => {
-                if self.view.replacement == Confirming::NotAsked {
+                if self.asks_about_the_readers_books() {
                     self.too_many_to_name()
                 } else {
                     Vec::new()

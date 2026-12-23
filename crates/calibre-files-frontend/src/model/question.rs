@@ -15,6 +15,10 @@ impl Model {
         )
     }
 
+    pub(super) fn asks_about_the_readers_books(&self) -> bool {
+        self.stops == 0 && self.view.replacement == Confirming::NotAsked
+    }
+
     pub(super) fn answered(self, question: &Question, answer: Answer) -> (Self, Vec<Output>) {
         use calibre_files_core::{AnswerReplacement, ConfirmDevice};
 

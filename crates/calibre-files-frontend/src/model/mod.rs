@@ -208,7 +208,7 @@ impl Model {
                 self.asked(question)
             }
             EventKind::ReplacementRequested { question, .. }
-                if self.view.replacement == Confirming::NotAsked =>
+                if self.asks_about_the_readers_books() =>
             {
                 let question = self.replacement(*question);
                 self.asked(question)

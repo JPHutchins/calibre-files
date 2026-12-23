@@ -351,3 +351,23 @@ fn the_end_closes_the_question() {
     assert_eq!(model.view().asking(), None);
     assert_eq!(model.view().replacement, Confirming::Unanswered);
 }
+
+#[rstest]
+fn a_question_that_arrives_after_a_stop_isnt_asked(
+    #[values(
+        ReplacementQuestion::Replace,
+        ReplacementQuestion::SendAnyway { fault: ListFault::Late }
+    )]
+    question: ReplacementQuestion,
+) {
+    let (model, outputs) = run(
+        4,
+        [
+            compared(&[], &[0, 1, 2, 3]),
+            Input::Action(Action::Stop),
+            requested(question),
+        ],
+    );
+    assert_eq!(outputs, []);
+    assert_eq!(model.view().asking(), None);
+}
