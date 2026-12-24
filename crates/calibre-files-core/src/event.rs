@@ -7,12 +7,12 @@ use core::net::Ipv4Addr;
 
 use calibre_files_book::Text;
 use calibre_files_protocol::{
-    BookIndex, BookLength, DeviceIdentity, HandshakeFailure, Lpath, ReplacementAnswer,
-    ReplacementQuestion, SessionError,
+    BookIndex, BookLength, DeviceIdentity, HandshakeFailure, ListFault, Lpath, ReplacementAnswer,
+    ReplacementQuestion, SessionError, Version,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::api::{BookOutcome, Milliseconds, SessionId, SessionReport};
+use crate::api::{BookFile, BookOutcome, Milliseconds, SessionId, SessionReport};
 use crate::observe::Coalesce;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +56,19 @@ pub enum EventKind {
         from: Ipv4Addr,
         why: Departure,
     },
+    /// While the books are being chosen, [`MarkBooks`] can now be asked for.
+    ///
+    /// [`MarkBooks`]: crate::MarkBooks
+    ListRead,
+    /// While the books are being chosen: none can be marked.
+    ListUnread {
+        fault: ListFault,
+    },
+    /// Some of the books in `MarkBooks`, as they are found on the reader's list. One without a
+    /// mark isn't on it, or wouldn't be compared by a send either.
+    BooksMarked {
+        marks: Box<[Mark]>,
+    },
     /// By the reader's own list. A book in neither isn't on it, has a format the reader doesn't
     /// accept, or couldn't be read or named.
     BooksCompared {
@@ -94,6 +107,12 @@ pub enum AttemptFailure {
     /// The reader's only frame was its own parting `NOOP`: a reconnect on its way out.
     ReaderLeft,
     Handshake(HandshakeFailure),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub file: BookFile,
+    pub version: Version,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

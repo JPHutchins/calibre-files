@@ -23,6 +23,7 @@ use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::marking::{Looked, Marking};
 use crate::picked::Picked;
 use crate::prepare::Prepared;
 use crate::ready::Ready;
@@ -33,6 +34,7 @@ mod accept;
 mod chosen;
 mod control;
 mod discover;
+mod marks;
 
 use accept::{accepted, refused};
 use control::on_control;
@@ -56,7 +58,7 @@ pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) replacement: Replacement,
     pub(crate) control: &'a Receiver<Control>,
     pub(crate) abort: &'a Abort,
-    /// Of the books that were chosen, once they are.
+    /// Of the latest marks until the books are chosen, then of those.
     pub(crate) helper: RefCell<Rc<Lease<'a, H>>>,
     pub(crate) start: Instant,
 }
@@ -74,6 +76,7 @@ pub(crate) struct Ended {
 pub(crate) struct Loop {
     /// `None` until they are chosen.
     pub(crate) picked: Option<Picked>,
+    pub(crate) marking: Option<Box<Marking>>,
     pub(crate) connection: Option<Connection>,
     pub(crate) attempts: u8,
     /// `None` until the books are read.
@@ -96,6 +99,7 @@ enum Wake {
     Datagram(io::Result<(Box<[u8]>, SocketAddr)>),
     Tick,
     Read(Prepared),
+    Looked(Looked),
     Link(connection::Activity),
 }
 
@@ -109,6 +113,7 @@ pub(crate) async fn drive<H: Hooks>(
     let first = Loop {
         connect_deadline: picked.is_some().then_some(fixed.connect_timeout),
         picked,
+        marking: None,
         connection: None,
         attempts: 0,
         discovered: Box::new([]),
@@ -152,6 +157,7 @@ async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
         Wake::Datagram(Ok(_)) => Next::Continue(state),
         Wake::Tick => tick(fixed, state).await,
         Wake::Read(book) => chosen::read(fixed, state, book).await,
+        Wake::Looked(looked) => marks::looked(fixed, state, looked),
         Wake::Link(activity) => connection::on_activity(fixed, state, activity).await,
     }
 }
@@ -235,12 +241,19 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
             None => future::pending().await,
         }
     };
+    let marks = async {
+        match &state.marking {
+            Some(marking) => Wake::Looked(marking.looked(fixed).await),
+            None => future::pending().await,
+        }
+    };
     requests
         .or(link)
         .or(ticks)
         .or(accepts)
         .or(datagrams)
         .or(books)
+        .or(marks)
         .await
 }
 
@@ -261,7 +274,7 @@ impl<'a, H: Hooks> Fixed<'a, H> {
         Millis(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
     }
 
-    fn instant(&self, at: Millis) -> Instant {
+    pub(crate) fn instant(&self, at: Millis) -> Instant {
         self.start
             .checked_add(Duration::from_millis(at.0))
             .unwrap_or(self.start)
@@ -333,6 +346,7 @@ impl Loop {
             cancels: self.cancels.iter().cloned().chain([reply]).collect(),
             connection: self.connection.map(Connection::settled),
             picked: self.picked.map(Picked::given_up),
+            marking: None,
             ..self
         }
     }

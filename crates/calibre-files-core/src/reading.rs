@@ -71,7 +71,7 @@ impl SoFar {
         id: SessionId,
         heard: Heard,
     ) -> Result<Self, Reading> {
-        use crate::api::{AnswerError, ConfirmError, SendChosenError};
+        use crate::api::{AnswerError, ConfirmError, MarkError, SendChosenError};
         use crate::picked::accounted;
         use crate::trace::RefusedRequest;
 
@@ -106,6 +106,13 @@ impl SoFar {
                     request: RefusedRequest::SendChosen,
                 });
                 respond(&reply, Err(SendChosenError::AlreadyChosen));
+                Ok(self)
+            }
+            Heard::Asked(Control::MarkBooks { reply, .. }) => {
+                core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::MarkBooks,
+                });
+                respond(&reply, Err(MarkError::ListNotRead));
                 Ok(self)
             }
             Heard::Read(book) => {

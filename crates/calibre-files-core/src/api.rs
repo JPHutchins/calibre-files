@@ -94,6 +94,30 @@ pub enum SendChosenError {
     },
 }
 
+/// Compares books with the reader's list, as a send would, and tells `BooksMarked`. Resolves once
+/// every book was looked at. A later one takes the place of the earlier; an empty one just ends it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkBooks {
+    pub session: SessionId,
+    pub books: Box<[BookFile]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Marked {
+    All,
+    /// For a later request, for the books that were chosen, because the reader is gone, or because
+    /// no thread could be started to read them.
+    GivenUp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum MarkError {
+    UnknownSession,
+    /// Not yet, not at all, or the books are chosen.
+    ListNotRead,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SendOptions {

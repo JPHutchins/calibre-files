@@ -92,7 +92,12 @@ impl Applied {
                 });
                 self
             }
-            Output::ListRead | Output::ListUnread(_) | Output::Outcome(_) => self,
+            Output::ListRead => self.list_read(fixed),
+            Output::ListUnread(fault) => {
+                fixed.emit(EventKind::ListUnread { fault: *fault });
+                self
+            }
+            Output::Outcome(_) => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {
@@ -109,6 +114,17 @@ impl Applied {
                 end: Some(end.clone()),
                 ..self
             },
+        }
+    }
+
+    fn list_read<H: Hooks>(self, fixed: &Fixed<'_, H>) -> Self {
+        fixed.emit(EventKind::ListRead);
+        Self {
+            connection: Connection {
+                has_list: true,
+                ..self.connection
+            },
+            ..self
         }
     }
 

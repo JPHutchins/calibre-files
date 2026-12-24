@@ -37,6 +37,7 @@ pub enum CoreTrace {
     Io { kind: IoKind },
     WriteTimedOut,
     ConnectDeadlinePassed,
+    BooksToMark { books: usize },
     BooksChosen { books: usize },
     CancelReceived,
     AbortReceived,
@@ -60,6 +61,7 @@ pub enum RefusedRequest {
     AnswerReplacement,
     Extend,
     SendChosen,
+    MarkBooks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -105,7 +107,8 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
         Trace::Naming(_) | Trace::Book(_) => Verbosity::Debug,
         Trace::Core(core) => match core {
             CoreTrace::ChunkWritten { .. } | CoreTrace::DatagramIgnored { .. } => Verbosity::Trace,
-            CoreTrace::RequestRefused { .. }
+            CoreTrace::BooksToMark { .. }
+            | CoreTrace::RequestRefused { .. }
             | CoreTrace::AcceptTolerated { .. }
             | CoreTrace::AcceptBackedOff { .. }
             | CoreTrace::DiscoveredUnreported { .. }

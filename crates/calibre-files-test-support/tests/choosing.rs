@@ -7,10 +7,11 @@ mod common;
 
 use calibre_files_core::{
     Admission, BookFile, BookIndex, BookOutcome, Cancel, Chosen, Core, Departure, Event, EventKind,
-    Fate, Listen, Milliseconds, Observer, ReportReason, SendChosen, SendChosenError, SendOptions,
-    SessionError, SessionId, SessionReport,
+    Fate, ListFault, Listen, Mark, MarkBooks, MarkError, Marked, Milliseconds, Observer, Pending,
+    ReportReason, SendChosen, SendChosenError, SendOptions, SessionError, SessionId, SessionReport,
+    Version,
 };
-use calibre_files_test_support::{Ending, ReaderScript, Received, session};
+use calibre_files_test_support::{Ending, Listed, ReaderScript, Received, session};
 use common::{TEXT_BOOK, connect, in_time, listening, options, outcomes, until, write_books};
 use futures_lite::{FutureExt, StreamExt, future, stream};
 use rstest::rstest;
@@ -96,14 +97,35 @@ impl Choosing<'_> {
         session(connect(self.port).await, script).await.unwrap()
     }
 
+    fn mark(&self, books: &[BookFile]) -> Pending<'_, MarkBooks> {
+        self.core.request(MarkBooks {
+            session: SESSION,
+            books: books.into(),
+        })
+    }
+
+    /// The events with marks until `marking` is done, once the reader has told its list.
+    async fn marks(&self, books: &[BookFile]) -> Vec<Box<[Mark]>> {
+        assert_eq!(self.mark(books).await, Ok(Marked::All));
+        stream::repeat(())
+            .then(|()| future::poll_once(self.observer.next()))
+            .map_while(Option::flatten)
+            .filter_map(|event| match event.kind {
+                EventKind::BooksMarked { marks } => Some(marks),
+                _ => None,
+            })
+            .collect()
+            .await
+    }
+
     /// Hangs up once `until` is done.
-    async fn reader_that_leaves(&self, until: impl Future<Output = ()>) {
+    async fn reader_that_leaves<T>(&self, until: impl Future<Output = T>) -> T {
         async {
             self.reader().await;
             panic!("the reader was let go first");
         }
         .or(until)
-        .await;
+        .await
     }
 
     async fn attempts(&self, count: u8) {
@@ -136,6 +158,37 @@ fn gone(kind: &EventKind) -> Option<Departure> {
     match kind {
         EventKind::ReaderGone { why, .. } => Some(why.clone()),
         _ => None,
+    }
+}
+
+fn ended(kind: &EventKind) -> Option<()> {
+    matches!(kind, EventKind::SessionEnded { .. }).then_some(())
+}
+
+fn list_read(kind: &EventKind) -> Option<()> {
+    (*kind == EventKind::ListRead).then_some(())
+}
+
+fn uuid(bytes: &[u8]) -> Box<str> {
+    use calibre_files_book::book_uuid;
+
+    book_uuid(&mut std::io::Cursor::new(bytes))
+        .unwrap()
+        .to_string()
+        .into()
+}
+
+fn listing(books: &[(&str, &[u8])]) -> ReaderScript {
+    ReaderScript {
+        accepted_extensions: Box::new(["txt".into()]),
+        listed: books
+            .iter()
+            .map(|(lpath, bytes)| Listed {
+                uuid: uuid(bytes),
+                lpath: (*lpath).into(),
+            })
+            .collect(),
+        ..ReaderScript::default()
     }
 }
 
@@ -515,6 +568,257 @@ fn a_send_that_started_with_its_books_takes_no_others() {
     });
     assert_eq!(while_read, Err(SendChosenError::AlreadyChosen));
     assert_eq!(while_listening, Err(SendChosenError::AlreadyChosen));
+}
+
+#[test]
+fn a_mark_says_what_a_send_then_finds() {
+    use calibre_files_core::Replace;
+
+    let (_, ((same, different), compared)) = choosing(
+        SendOptions {
+            replace: Replace::Ask {
+                timeout: Milliseconds(10),
+            },
+            ..options(Admission::Open)
+        },
+        async |choosing| {
+            let dir = tempfile::tempdir().unwrap();
+            let books = write_books(
+                dir.path(),
+                &[
+                    ("No Extension", b"same"),
+                    ("Same - Ann.txt", b"same"),
+                    ("Other Case - Ann.txt", b"same"),
+                    ("New - Ann.txt", b"same"),
+                    ("Different - Ann.txt", b"ours"),
+                    ("Twice The Same - Ann.txt", b"same"),
+                    ("Twice - Ann.txt", b"same"),
+                    ("Other Format - Ann.pdf", b"same"),
+                ],
+            );
+            let on_reader = listing(&[
+                ("Same - Ann.txt", b"same"),
+                ("OTHER CASE - ann.TXT", b"same"),
+                ("Different - Ann.txt", b"theirs"),
+                ("Twice The Same - Ann.txt", b"same"),
+                ("Twice The Same - Ann.txt", b"same"),
+                ("Twice - Ann.txt", b"same"),
+                ("Twice - Ann.txt", b"theirs"),
+                ("Other Format - Ann.pdf", b"same"),
+                ("Not Here - Ann.txt", b"same"),
+            ]);
+            future::zip(choosing.reader_with(&on_reader), async {
+                until(&choosing.observer, list_read).await;
+                let marks = choosing.marks(&books).await.concat();
+                let marked = |version| -> Vec<BookIndex> {
+                    marks
+                        .iter()
+                        .filter(|mark| mark.version == version)
+                        .map(|mark| {
+                            BookIndex::of(books.iter().position(|book| *book == mark.file).unwrap())
+                        })
+                        .collect()
+                };
+                assert_eq!(choosing.send(&books).await, Ok(Chosen));
+                (
+                    (marked(Version::Same), marked(Version::Different)),
+                    until(&choosing.observer, |kind| match kind {
+                        EventKind::BooksCompared { same, different } => {
+                            Some((same.to_vec(), different.to_vec()))
+                        }
+                        _ => None,
+                    })
+                    .await,
+                )
+            })
+            .await
+            .1
+        },
+    );
+    assert_eq!(same, [1, 2, 5].map(BookIndex));
+    assert_eq!(different, [4, 6].map(BookIndex));
+    assert_eq!((same, different), compared);
+}
+
+/// 50 ms, less the part of a millisecond that the core's clock leaves out.
+#[test]
+fn events_with_marks_are_49_ms_apart_or_more() {
+    use std::time::Instant;
+
+    let (_, (events, marks, took)) = choosing(options(Admission::Open), async |choosing| {
+        let on_reader = listing(&[("One - Ann.txt", TEXT_BOOK)]);
+        future::zip(choosing.reader_with(&on_reader), async {
+            until(&choosing.observer, list_read).await;
+            let start = Instant::now();
+            let marks = choosing.marks(&vec![choosing.books[0].clone(); 300]).await;
+            let took = start.elapsed();
+            choosing.cancel().await;
+            (marks.len(), marks.concat().len(), took)
+        })
+        .await
+        .1
+    });
+    assert_eq!(marks, 300);
+    assert!(
+        (events as u128) <= took.as_millis() / 49 + 1,
+        "{events} events in {took:?}"
+    );
+}
+
+#[test]
+fn nothing_is_marked_without_a_list_or_once_the_books_are_chosen() {
+    use calibre_files_test_support::ListFault as Fault;
+
+    let (_, ()) = choosing(options(Admission::Open), async |choosing| {
+        let not_read = Err(MarkError::ListNotRead);
+        let books = &choosing.books;
+        assert_eq!(choosing.mark(books).await, not_read);
+        let broken = ReaderScript {
+            list_fault: Some(Fault::OpensWithError),
+            ..listing(&[("One - Ann.txt", TEXT_BOOK)])
+        };
+        async {
+            choosing.reader_with(&broken).await;
+        }
+        .or(async {
+            until(&choosing.observer, |kind| {
+                (*kind
+                    == EventKind::ListUnread {
+                        fault: ListFault::Broken,
+                    })
+                .then_some(())
+            })
+            .await;
+            assert_eq!(choosing.mark(books).await, not_read);
+        })
+        .await;
+        until(&choosing.observer, gone).await;
+        assert_eq!(choosing.mark(books).await, not_read);
+        future::zip(choosing.reader(), async {
+            until(&choosing.observer, list_read).await;
+            assert_eq!(choosing.mark(&[]).await, Ok(Marked::All));
+            assert_eq!(choosing.send(books).await, Ok(Chosen));
+            assert_eq!(choosing.mark(books).await, not_read);
+        })
+        .await;
+        until(&choosing.observer, ended).await;
+        assert_eq!(choosing.mark(books).await, Err(MarkError::UnknownSession));
+    });
+}
+
+/// Longer than any test runs.
+fn endless(dir: &tempfile::TempDir, name: &str) -> BookFile {
+    let path = dir.path().join(name);
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(1 << 40)
+        .unwrap();
+    BookFile(path.to_str().unwrap().into())
+}
+
+#[test]
+fn only_a_book_with_a_name_on_the_list_is_read_to_its_end_and_a_later_request_stops_that() {
+    let (_, (replaced, marks)) = choosing(options(Admission::Open), async |choosing| {
+        let dir = tempfile::tempdir().unwrap();
+        let on_reader = listing(&[("One - Ann.txt", TEXT_BOOK), ("Listed - Ann.txt", b"")]);
+        future::zip(choosing.reader_with(&on_reader), async {
+            until(&choosing.observer, list_read).await;
+            let unlisted = endless(&dir, "Unlisted - Ann.txt");
+            assert_eq!(*choosing.marks(&[unlisted]).await, []);
+            future::zip(choosing.mark(&[endless(&dir, "Listed - Ann.txt")]), async {
+                async_io::Timer::after(core::time::Duration::from_millis(100)).await;
+                let marks = choosing.marks(&choosing.books).await;
+                choosing.cancel().await;
+                marks
+            })
+            .await
+        })
+        .await
+        .1
+    });
+    assert_eq!(replaced, Ok(Marked::GivenUp));
+    assert_eq!(
+        marks
+            .concat()
+            .iter()
+            .map(|mark| mark.version)
+            .collect::<Vec<_>>(),
+        [Version::Same]
+    );
+}
+
+#[cfg(target_os = "linux")]
+mod while_a_marked_book_is_stuck {
+    use calibre_files_test_support::Fifo;
+
+    use super::*;
+
+    async fn once_the_list_is_read(choosing: &Choosing<'_>) -> tempfile::TempDir {
+        until(&choosing.observer, list_read).await;
+        tempfile::tempdir().unwrap()
+    }
+
+    async fn once_stuck() {
+        async_io::Timer::after(core::time::Duration::from_millis(100)).await;
+    }
+
+    #[test]
+    fn the_chosen_books_are_read_and_sent() {
+        let (report, marked) = choosing(options(Admission::Open), async |choosing| {
+            future::zip(choosing.reader(), async {
+                let dir = once_the_list_is_read(&choosing).await;
+                let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                let marking = choosing.mark(&[stuck.book()]);
+                once_stuck().await;
+                assert_eq!(choosing.send(&choosing.books).await, Ok(Chosen));
+                until(&choosing.observer, ended).await;
+                marking.await
+            })
+            .await
+            .1
+        });
+        both_delivered(&report);
+        assert_eq!(marked, Ok(Marked::GivenUp));
+    }
+
+    #[test]
+    fn the_books_of_a_later_request_are_marked() {
+        let (_, (marked, marks)) = choosing(options(Admission::Open), async |choosing| {
+            let on_reader = listing(&[("One - Ann.txt", TEXT_BOOK)]);
+            future::zip(choosing.reader_with(&on_reader), async {
+                let dir = once_the_list_is_read(&choosing).await;
+                let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                let marking = choosing.mark(&[stuck.book()]);
+                once_stuck().await;
+                let marks = choosing.marks(&choosing.books).await;
+                choosing.cancel().await;
+                (marking.await, marks)
+            })
+            .await
+            .1
+        });
+        assert_eq!(marked, Ok(Marked::GivenUp));
+        assert_eq!(marks.concat().len(), 1);
+    }
+
+    #[test]
+    fn a_reader_that_leaves_gives_it_up() {
+        let (_, marked) = choosing(options(Admission::Open), async |choosing| {
+            let (_stuck, marking) = choosing
+                .reader_that_leaves(async {
+                    let dir = once_the_list_is_read(&choosing).await;
+                    let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                    let marking = choosing.mark(&[stuck.book()]);
+                    once_stuck().await;
+                    ((dir, stuck), marking)
+                })
+                .await;
+            let marked = marking.await;
+            choosing.cancel().await;
+            marked
+        });
+        assert_eq!(marked, Ok(Marked::GivenUp));
+    }
 }
 
 #[cfg(target_os = "linux")]

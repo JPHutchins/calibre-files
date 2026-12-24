@@ -11,7 +11,8 @@ use std::net::TcpStream;
 
 use async_io::Async;
 use calibre_files_protocol::{
-    BookIndex, BookLength, Input, Millis, Output, ProtocolTrace, ReplacementQuestion, Session,
+    BookIndex, BookLength, Input, Listed, Lpath, Millis, Output, ProtocolTrace,
+    ReplacementQuestion, Session,
 };
 
 use crate::Core;
@@ -41,6 +42,8 @@ pub(crate) struct Connection {
     pub(crate) timer: Option<Millis>,
     streaming: Option<Streaming>,
     pub(crate) identified: bool,
+    /// The reader's list, while the books are being chosen.
+    pub(crate) has_list: bool,
     pub(crate) confirming: Option<Asked>,
     /// About the reader's list; answered, overtaken or timed out, it is `None` again.
     pub(crate) asking: Option<(ReplacementQuestion, Millis)>,
@@ -105,6 +108,10 @@ impl Connection {
         }
     }
 
+    pub(crate) fn listed(&self, lpath: &Lpath) -> Option<Listed> {
+        self.session.listed(lpath).copied()
+    }
+
     /// The deadline that an extension moves.
     pub(crate) fn asked_until(&self) -> Option<(DeadlineKind, Millis)> {
         self.asking
@@ -132,6 +139,7 @@ impl Connection {
             timer: None,
             streaming: None,
             identified: false,
+            has_list: false,
             confirming: None,
             asking: None,
             stale: false,

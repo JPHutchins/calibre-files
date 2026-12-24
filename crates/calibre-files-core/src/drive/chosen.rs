@@ -37,9 +37,11 @@ pub(super) fn chosen<H: Hooks>(
         .core
         .trace_core(CoreTrace::BooksChosen { books: books.len() });
     respond(reply, Ok(Chosen));
+    drop(state.marking);
     fixed.renew_helper();
     Next::Continue(Loop {
         picked: Some(Picked::being_read(books, &fixed.helper())),
+        marking: None,
         attempts: 0,
         ..state
     })

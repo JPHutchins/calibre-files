@@ -11,8 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use calibre_files_book::{ExtractError, extract};
 use calibre_files_naming::{Extension, Library, name};
 use calibre_files_protocol::{
-    Authors, BookLength, BookUuid, OutgoingBook, Series, SeriesIndex, Timestamp, WireMetadata,
-    WireText,
+    Authors, BookLength, BookUuid, Lpath, OutgoingBook, Series, SeriesIndex, Timestamp,
+    WireMetadata, WireText,
 };
 
 use crate::api::{BookFile, BookOutcome, IoKind};
@@ -29,6 +29,12 @@ pub(crate) struct Prepared {
 /// Whoever wants the books read. Dropping it ends the read of a book before its next chunk.
 #[derive(Default)]
 pub(crate) struct Reader(Arc<AtomicBool>);
+
+impl Reader {
+    pub(crate) fn unwanted(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.0)
+    }
+}
 
 impl Drop for Reader {
     fn drop(&mut self) {
@@ -47,7 +53,7 @@ pub(crate) fn prepare<H: Hooks>(
     file: BookFile,
     reader: &Reader,
 ) -> Preparing {
-    let unwanted = Arc::clone(&reader.0);
+    let unwanted = reader.unwanted();
     Preparing {
         file: file.clone(),
         job: helper.submit(move || prepare_now(file, unwanted)),
@@ -77,35 +83,23 @@ fn prepare_now(file: BookFile, unwanted: Arc<AtomicBool>) -> Prepared {
 }
 
 fn read(path: &Path, unwanted: Arc<AtomicBool>) -> Result<(OutgoingBook, Vec<Trace>), BookOutcome> {
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    let extension = Extension::from_file_name(file_name).ok_or(BookOutcome::NoExtension)?;
-    let unreadable = |error: io::Error| BookOutcome::Unreadable(IoKind::from(error.kind()));
-    let opened = File::open(path).map_err(unreadable)?;
-    let metadata = opened.metadata().map_err(unreadable)?;
-    let length = BookLength::new(metadata.len()).ok_or(BookOutcome::TooLarge)?;
-    let extracted = extract(
-        BufReader::new(WhileWanted {
-            inner: opened,
-            unwanted,
-        }),
+    let Opened {
         file_name,
-    )
-    .map_err(|error| match error {
+        extension,
+        length,
+        last_modified,
+        book,
+    } = Opened::of(path, unwanted)?;
+    let extracted = extract(book, file_name).map_err(|error| match error {
         ExtractError::Unreadable(kind) => BookOutcome::Unreadable(kind.into()),
     })?;
     let named = name(&extracted.metadata, &extension).map_err(|_| BookOutcome::Unnameable)?;
-    let (wire, cuts) = modified(&metadata)
-        .and_then(|last_modified| {
-            wire_metadata(
-                BookUuid::from_bytes(extracted.metadata.uuid.into_bytes()),
-                &named.library,
-                last_modified,
-            )
-        })
-        .ok_or(BookOutcome::Unnameable)?;
+    let (wire, cuts) = wire_metadata(
+        BookUuid::from_bytes(extracted.metadata.uuid.into_bytes()),
+        &named.library,
+        last_modified,
+    )
+    .ok_or(BookOutcome::Unnameable)?;
     Ok((
         OutgoingBook {
             lpath: named.lpath,
@@ -121,6 +115,84 @@ fn read(path: &Path, unwanted: Arc<AtomicBool>) -> Result<(OutgoingBook, Vec<Tra
             .chain(cuts.into_iter().map(Trace::Core))
             .collect(),
     ))
+}
+
+/// The name that a send gives the book at `path`, and its uuid if that took all of it. `None` when
+/// a send would leave it out.
+pub(crate) fn name_now(
+    path: &Path,
+    unwanted: Arc<AtomicBool>,
+) -> Option<(Lpath, Option<BookUuid>)> {
+    use calibre_files_book::{BookMetadata, Described, book_uuid, describe};
+    use calibre_files_naming::name_by_metadata;
+
+    let Opened {
+        file_name,
+        extension,
+        last_modified,
+        mut book,
+        ..
+    } = Opened::of(path, unwanted).ok()?;
+    let Described {
+        file_name, package, ..
+    } = describe(&mut book, file_name);
+    let (named, uuid) =
+        if let Ok(named) = name_by_metadata(&file_name, package.as_ref(), &extension) {
+            (named, None)
+        } else {
+            let uuid = book_uuid(&mut book).ok()?;
+            let metadata = BookMetadata {
+                uuid,
+                file_name,
+                package,
+            };
+            (
+                name(&metadata, &extension).ok()?,
+                Some(BookUuid::from_bytes(uuid.into_bytes())),
+            )
+        };
+    wire_metadata(
+        uuid.unwrap_or(BookUuid::from_bytes([0; 16])),
+        &named.library,
+        last_modified,
+    )
+    .map(|_| (named.lpath, uuid))
+}
+
+pub(crate) fn uuid_now(path: &Path, unwanted: Arc<AtomicBool>) -> Option<BookUuid> {
+    use calibre_files_book::book_uuid;
+
+    book_uuid(&mut Opened::of(path, unwanted).ok()?.book)
+        .ok()
+        .map(|uuid| BookUuid::from_bytes(uuid.into_bytes()))
+}
+
+struct Opened<'path> {
+    file_name: &'path str,
+    extension: Extension,
+    length: BookLength,
+    last_modified: Timestamp,
+    book: BufReader<WhileWanted<File>>,
+}
+
+impl<'path> Opened<'path> {
+    fn of(path: &'path Path, unwanted: Arc<AtomicBool>) -> Result<Self, BookOutcome> {
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let extension = Extension::from_file_name(file_name).ok_or(BookOutcome::NoExtension)?;
+        let unreadable = |error: io::Error| BookOutcome::Unreadable(IoKind::from(error.kind()));
+        let inner = File::open(path).map_err(unreadable)?;
+        let metadata = inner.metadata().map_err(unreadable)?;
+        Ok(Self {
+            file_name,
+            extension,
+            length: BookLength::new(metadata.len()).ok_or(BookOutcome::TooLarge)?,
+            last_modified: modified(&metadata).ok_or(BookOutcome::Unnameable)?,
+            book: BufReader::new(WhileWanted { inner, unwanted }),
+        })
+    }
 }
 
 struct WhileWanted<R> {

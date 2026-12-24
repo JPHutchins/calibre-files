@@ -11,6 +11,7 @@ mod common;
 fn main() {
     linux::two_books_stay_within_the_thread_budget();
     linux::validating_during_a_session_shares_its_helper();
+    linux::marks_and_the_books_chosen_after_them_share_one_helper();
     linux::two_validations_share_one_helper();
     linux::a_stop_soon_ends_the_helper_of_a_long_read();
     println!("thread budget: ok");
@@ -44,13 +45,7 @@ mod linux {
         let reads: Rc<RefCell<Vec<Vec<Task>>>> = Rc::default();
         let ends: RefCell<Vec<Vec<Task>>> = RefCell::default();
         let dir = tempfile::tempdir().unwrap();
-        let books = write_books(
-            dir.path(),
-            &[
-                ("First - Ann.txt", &LONG_BOOK),
-                ("Second - Bea.txt", &LONG_BOOK),
-            ],
-        );
+        let books = two_long_books(dir.path());
         let core = Core::with_hooks(sampling_reads(&reads));
         let observer = core.observe();
         let executor = LocalExecutor::new();
@@ -90,13 +85,7 @@ mod linux {
         let reads: Rc<RefCell<Vec<Vec<Task>>>> = Rc::default();
         let validated: RefCell<Vec<Vec<Task>>> = RefCell::default();
         let dir = tempfile::tempdir().unwrap();
-        let books = write_books(
-            dir.path(),
-            &[
-                ("First - Ann.txt", &LONG_BOOK),
-                ("Second - Bea.txt", &LONG_BOOK),
-            ],
-        );
+        let books = two_long_books(dir.path());
         let core = Core::with_hooks(sampling_reads(&reads));
         let observer = core.observe();
         let done = Cell::new(false);
@@ -134,6 +123,50 @@ mod linux {
             count = samples.len()
         );
         assert_within_budget(&samples, &main);
+    }
+
+    pub fn marks_and_the_books_chosen_after_them_share_one_helper() {
+        use calibre_files_core::{EventKind, Listen, MarkBooks, SendChosen, SessionId};
+        use calibre_files_test_support::session as reader;
+
+        use crate::common::until;
+
+        let session = SessionId(1);
+        let main = main_thread();
+        let reads: Rc<RefCell<Vec<Vec<Task>>>> = Rc::default();
+        let marked: RefCell<Vec<Vec<Task>>> = RefCell::default();
+        let dir = tempfile::tempdir().unwrap();
+        let books = two_long_books(dir.path());
+        let core = Core::with_hooks(sampling_reads(&reads));
+        let observer = core.observe();
+        let choose = async || {
+            until(&observer, |kind| {
+                (*kind == EventKind::ListRead).then_some(())
+            })
+            .await;
+            for books in [books.clone(), books.clone()] {
+                core.request(MarkBooks { session, books }).await.unwrap();
+                marked.borrow_mut().push(threads());
+            }
+            core.request(SendChosen {
+                session,
+                books: books.clone(),
+            })
+            .await
+            .unwrap();
+        };
+        let (report, _) = async_io::block_on(future::zip(
+            core.request(Listen {
+                options: options(Admission::Open),
+            }),
+            async {
+                let link = connect(listening(&observer).await).await;
+                future::zip(reader(link, &ReaderScript::default()), choose()).await
+            },
+        ));
+        assert_eq!(report.unwrap().reason, ReportReason::Completed);
+        assert_reads_name_the_helper(&reads.borrow());
+        assert_within_budget(&merged(&reads, &marked), &main);
     }
 
     pub fn two_validations_share_one_helper() {
@@ -217,6 +250,16 @@ mod linux {
         );
         let after = settled(&main);
         assert!(is_settled(&after, &main), "still reading: {after:?}");
+    }
+
+    fn two_long_books(dir: &std::path::Path) -> Box<[BookFile]> {
+        write_books(
+            dir,
+            &[
+                ("First - Ann.txt", &LONG_BOOK),
+                ("Second - Bea.txt", &LONG_BOOK),
+            ],
+        )
     }
 
     /// How many finished while `listening`.

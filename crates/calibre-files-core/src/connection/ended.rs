@@ -71,6 +71,7 @@ pub(super) fn ended<H: Hooks>(
             Next::Continue(Loop {
                 connection: None,
                 device: None,
+                marking: None,
                 connect_deadline: state.connect_deadline.map(|_| fixed.connect_deadline()),
                 ..state
             })

@@ -195,6 +195,9 @@ impl Model {
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::ReaderGone { .. }
+            | EventKind::ListRead
+            | EventKind::ListUnread { .. }
+            | EventKind::BooksMarked { .. }
             | EventKind::ReplacementRequested { .. } => self,
         }
     }
@@ -221,6 +224,9 @@ impl Model {
             | EventKind::AttemptEnded { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::ReaderGone { .. }
+            | EventKind::ListRead
+            | EventKind::ListUnread { .. }
+            | EventKind::BooksMarked { .. }
             | EventKind::BooksCompared { .. }
             | EventKind::ReplacementRequested { .. }
             | EventKind::ReplacementSettled { .. }

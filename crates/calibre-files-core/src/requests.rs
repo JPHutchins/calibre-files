@@ -20,8 +20,9 @@ use crate::abort::Abort;
 use crate::api::{
     AnswerError, AnswerReplacement, BookFile, Cancel, Chosen, ConfirmDevice, ConfirmError,
     Confirmation, Deadline, ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind,
-    Listen, ProblemKind, SendChosen, SendChosenError, SendOptions, SessionId, SessionReport,
-    StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
+    Listen, MarkBooks, MarkError, Marked, ProblemKind, SendChosen, SendChosenError, SendOptions,
+    SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs,
+    Validated,
 };
 use crate::control::Control;
 use crate::hooks::Hooks;
@@ -154,6 +155,27 @@ impl Request for SendChosen {
                         .unwrap_or(Err(SendChosenError::UnknownSession))
                 }),
             },
+        }
+    }
+}
+
+impl sealed::Sealed for MarkBooks {}
+impl Request for MarkBooks {
+    type Response = Marked;
+    type Error = MarkError;
+
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+        let (reply, response) = async_channel::bounded(1);
+        match running(core, self.session).map(|control| {
+            control.try_send(Control::MarkBooks {
+                books: self.books,
+                reply,
+            })
+        }) {
+            Some(Ok(())) => {
+                Box::pin(async move { response.recv().await.unwrap_or(Ok(Marked::GivenUp)) })
+            }
+            None | Some(Err(_)) => refused::<Self>(MarkError::UnknownSession),
         }
     }
 }

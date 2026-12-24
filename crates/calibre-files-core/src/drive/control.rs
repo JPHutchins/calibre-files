@@ -87,6 +87,7 @@ pub(super) async fn on_control<H: Hooks>(
             next
         }
         Control::SendChosen { books, reply } => super::chosen::chosen(fixed, state, books, &reply),
+        Control::MarkBooks { books, reply } => super::marks::mark(fixed, state, books, reply),
         Control::Extend { by, reply } => {
             let next = extended(fixed, state, by, identified).await;
             match &next {
