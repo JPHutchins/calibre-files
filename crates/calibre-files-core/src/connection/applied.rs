@@ -22,7 +22,7 @@ pub(super) struct Applied {
 
 impl Applied {
     pub(super) fn with<H: Hooks>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
-        use super::settles_the_books;
+        use super::ended::settles_the_books;
         use crate::api::BookOutcome;
         use crate::trace::Trace;
 

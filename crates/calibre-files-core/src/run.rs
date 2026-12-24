@@ -9,19 +9,19 @@ use std::net::{TcpListener, UdpSocket};
 
 use async_channel::Receiver;
 use async_io::Async;
-use calibre_files_protocol::{Authentication, Confirmation, EndReason, Fate, Millis, OutgoingBook};
+use calibre_files_protocol::{Authentication, Confirmation, Millis};
 
 use crate::Core;
 use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, BookOutcome, BookReport, IoKind, ReportReason, SendOptions, SessionId,
-    SessionReport, StartFailure, StartSendError, Stopped,
+    Admission, BookFile, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartFailure,
+    StartSendError,
 };
 use crate::control::Control;
 use crate::drive::{self, Ended};
 use crate::hooks::Hooks;
-use crate::prepare::Prepared;
-use crate::reading::{Extension, Reading, SoFar, extended, read, refuse_extensions};
+use crate::reading::{Reading, SoFar, extended, read, refuse_extensions};
+use crate::ready::Ready;
 use crate::trace::CoreTrace;
 
 /// The ports a reader broadcasts its `hello` to; calibre binds the first one free, in order.
@@ -38,10 +38,9 @@ pub(crate) async fn session<H: Hooks>(
     use core::num::NonZeroU16;
     use std::time::Instant;
 
-    use calibre_files_protocol::Books;
-
     use crate::drive::Fixed;
     use crate::event::EventKind;
+    use crate::report::{closed, not_started, report};
 
     core.emit(id, EventKind::SessionCreated { books: books.len() });
     let unstarted = |prepared, extensions, failure| {
@@ -72,12 +71,7 @@ pub(crate) async fn session<H: Hooks>(
             ));
         }
     };
-    let ready: Vec<(usize, OutgoingBook)> = prepared
-        .iter()
-        .enumerate()
-        .filter_map(|(index, book)| book.book.as_ref().ok().map(|ready| (index, ready.clone())))
-        .collect();
-    let Some(plan_books) = Books::new(ready.iter().map(|(_, book)| book.clone()).collect()) else {
+    let Some(ready) = Ready::of(&prepared) else {
         refuse_extensions(core, extensions);
         let ended = Ended::stopped_before_listening(ReportReason::NothingToSend);
         return Ok(closed(
@@ -96,11 +90,6 @@ pub(crate) async fn session<H: Hooks>(
         Err(failure) => return Err(unstarted(&prepared, extensions, failure)),
     };
     let connect_timeout = extended(Millis::from(options.connect_timeout), extensions);
-    let plan_to_user: Box<[usize]> = ready.iter().map(|(index, _)| *index).collect();
-    let files: Box<[BookFile]> = ready
-        .iter()
-        .filter_map(|(index, _)| prepared.get(*index).map(|book| book.file.clone()))
-        .collect();
     let ended = drive::drive(Fixed {
         core,
         id,
@@ -109,10 +98,7 @@ pub(crate) async fn session<H: Hooks>(
         announcement: NonZeroU16::new(port).map(calibre_files_protocol::announcement),
         sources: options.sources,
         connect_timeout,
-        books: plan_books,
-        files,
-        lpaths: ready.iter().map(|(_, book)| book.lpath.clone()).collect(),
-        plan_to_user,
+        ready: &ready,
         authentication,
         confirmation,
         replacement: options.replace.into(),
@@ -126,43 +112,9 @@ pub(crate) async fn session<H: Hooks>(
     Ok(closed(
         core,
         &control,
-        report(id, &books, &prepared, &ready, ended.clone()),
+        report(id, &books, &prepared, &ready.plan_to_user, ended.clone()),
         &ended,
     ))
-}
-
-fn closed<H: Hooks>(
-    core: &Core<H>,
-    control: &Receiver<Control>,
-    report: SessionReport,
-    ended: &Ended,
-) -> SessionReport {
-    drive::resolve(&ended.cancels, &stopped(&report.reason));
-    control.close();
-    core::iter::from_fn(|| control.try_recv().ok())
-        .for_each(|late| core.trace_core(late.refuse(&stopped(&report.reason))));
-    core.ended(report)
-}
-
-/// A session that couldn't start ends like any other, before the error goes back.
-fn not_started<H: Hooks>(
-    core: &Core<H>,
-    id: SessionId,
-    books: &[BookFile],
-    prepared: &[Prepared],
-    control: &Receiver<Control>,
-    extensions: Vec<Extension>,
-    failure: StartFailure,
-) -> StartSendError {
-    refuse_extensions(core, extensions);
-    let ended = Ended::stopped_before_listening(ReportReason::NotStarted(failure.clone()));
-    closed(
-        core,
-        control,
-        report(id, books, prepared, &[], ended.clone()),
-        &ended,
-    );
-    StartSendError::NotStarted(failure)
 }
 
 fn helper_failed<H: Hooks>(core: &Core<H>, error: &io::Error) -> StartFailure {
@@ -270,79 +222,6 @@ fn bind_discovery(port: u16) -> Option<(Async<UdpSocket>, u16)> {
         .and_then(Async::new)
         .ok()
         .map(|socket| (socket, port))
-}
-
-fn stopped(reason: &ReportReason) -> Stopped {
-    match reason {
-        ReportReason::Cancelled => Stopped::Cancelled,
-        ReportReason::Aborted => Stopped::Aborted,
-        other => Stopped::Ended(other.clone()),
-    }
-}
-
-/// Books past the end of `prepared` were never read, or not to their end.
-fn report(
-    id: SessionId,
-    books: &[BookFile],
-    prepared: &[Prepared],
-    ready: &[(usize, OutgoingBook)],
-    ended: Ended,
-) -> SessionReport {
-    use calibre_files_protocol::BookIndex;
-
-    use crate::api::ConnectedDevice;
-
-    SessionReport {
-        session: id,
-        reason: ended.reason,
-        books: books
-            .iter()
-            .zip(
-                prepared
-                    .iter()
-                    .map(|book| Some(&book.book))
-                    .chain(core::iter::repeat(None)),
-            )
-            .enumerate()
-            .map(|(index, (file, read))| BookReport {
-                book: file.clone(),
-                lpath: read
-                    .and_then(|book| book.as_ref().ok())
-                    .map(|ready| ready.lpath.clone()),
-                outcome: match read {
-                    None => BookOutcome::Sent(Fate::NotSent),
-                    Some(Err(outcome)) => outcome.clone(),
-                    Some(Ok(_)) => BookOutcome::Sent(
-                        ready
-                            .iter()
-                            .position(|(user, _)| *user == index)
-                            .and_then(|planned| {
-                                ended.outcomes.iter().find(|outcome| {
-                                    outcome.book
-                                        == BookIndex(u32::try_from(planned).unwrap_or(u32::MAX))
-                                })
-                            })
-                            .map_or(Fate::NotSent, |outcome| outcome.fate.clone()),
-                    ),
-                },
-            })
-            .collect(),
-        device: ended
-            .device
-            .map(|(from, identity)| ConnectedDevice { from, identity }),
-        attempts: ended.attempts,
-    }
-}
-
-pub(crate) fn reason(end: &EndReason) -> ReportReason {
-    match end {
-        EndReason::Completed => ReportReason::Completed,
-        EndReason::Declined(reason) => ReportReason::Declined(*reason),
-        EndReason::Cancelled => ReportReason::Cancelled,
-        EndReason::Aborted => ReportReason::Aborted,
-        EndReason::Failed(error) => ReportReason::Failed(error.clone()),
-        EndReason::HandshakeFailed(_) => ReportReason::AttemptsExhausted,
-    }
 }
 
 pub(crate) fn io_kind(error: &io::Error) -> IoKind {

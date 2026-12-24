@@ -9,18 +9,18 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use async_io::{Async, Timer};
 use calibre_files_protocol::{
-    Authentication, BookIndex, Books, Confirmation, DeviceIdentity, Input, Lpath, Millis, Plan,
-    Replacement,
+    Authentication, BookIndex, Confirmation, DeviceIdentity, Input, Millis, Plan, Replacement,
 };
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
 use crate::abort::Abort;
-use crate::api::{BookFile, ReportReason, SessionId, Stopped};
+use crate::api::{ReportReason, SessionId, Stopped};
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::ready::Ready;
 use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
 
@@ -43,10 +43,7 @@ pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) announcement: Option<Box<[u8]>>,
     pub(crate) sources: SourcePolicy,
     pub(crate) connect_timeout: Millis,
-    pub(crate) books: Books,
-    pub(crate) files: Box<[BookFile]>,
-    pub(crate) lpaths: Box<[Lpath]>,
-    pub(crate) plan_to_user: Box<[usize]>,
+    pub(crate) ready: &'a Ready,
     pub(crate) authentication: Authentication,
     pub(crate) confirmation: Confirmation,
     pub(crate) replacement: Replacement,
@@ -243,7 +240,7 @@ impl<H: Hooks> Fixed<'_, H> {
 
     fn plan(&self) -> Plan {
         Plan {
-            books: Some(self.books.clone()),
+            books: Some(self.ready.books.clone()),
             authentication: self.authentication.clone(),
             confirmation: self.confirmation,
             replacement: self.replacement,
@@ -255,13 +252,7 @@ impl<H: Hooks> Fixed<'_, H> {
     }
 
     pub(crate) fn user_index(&self, book: BookIndex) -> BookIndex {
-        BookIndex(
-            usize::try_from(book.0)
-                .ok()
-                .and_then(|planned| self.plan_to_user.get(planned))
-                .and_then(|user| u32::try_from(*user).ok())
-                .unwrap_or(book.0),
-        )
+        self.ready.user_index(book)
     }
 }
 

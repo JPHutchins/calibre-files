@@ -16,6 +16,8 @@ mod hooks;
 mod observe;
 mod prepare;
 mod reading;
+mod ready;
+mod report;
 mod requests;
 mod run;
 mod sources;
