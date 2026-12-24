@@ -3,7 +3,9 @@
 
 use core::net::Ipv4Addr;
 
-use calibre_files_protocol::{BookIndex, BookLength, Output, ProtocolTrace, SessionEnd};
+use calibre_files_protocol::{
+    BookIndex, BookLength, DeviceIdentity, Output, ProtocolTrace, SessionEnd,
+};
 
 use super::Connection;
 use crate::drive::Fixed;
@@ -12,7 +14,7 @@ use crate::hooks::Hooks;
 
 pub(super) struct Applied {
     pub(super) connection: Connection,
-    pub(super) device: Option<(Ipv4Addr, calibre_files_protocol::DeviceIdentity)>,
+    pub(super) device: Option<(Ipv4Addr, DeviceIdentity)>,
     pub(super) wire: Vec<u8>,
     pub(super) stream: Option<(BookIndex, BookLength)>,
     pub(super) end: Option<SessionEnd>,
@@ -40,21 +42,8 @@ impl Applied {
                 },
                 ..self
             },
-            Output::Device(identity) => {
-                fixed.emit(EventKind::DeviceConnected {
-                    from: self.connection.from,
-                    identity: identity.clone(),
-                });
-                Self {
-                    device: Some((self.connection.from, identity.clone())),
-                    connection: Connection {
-                        identified: true,
-                        ..self.connection
-                    },
-                    ..self
-                }
-            }
-            Output::AwaitingConfirmation { until } => {
+            Output::Device(identity) => self.identified(fixed, identity),
+            Output::AwaitingConfirmation { until: Some(until) } => {
                 fixed.emit(EventKind::ConfirmationRequested {
                     remaining: fixed.remaining(*until),
                 });
@@ -103,7 +92,10 @@ impl Applied {
                 });
                 self
             }
-            Output::Outcome(_) => self,
+            Output::AwaitingConfirmation { until: None }
+            | Output::ListRead
+            | Output::ListUnread(_)
+            | Output::Outcome(_) => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {
@@ -120,6 +112,21 @@ impl Applied {
                 end: Some(end.clone()),
                 ..self
             },
+        }
+    }
+
+    fn identified<H: Hooks>(self, fixed: &Fixed<'_, H>, identity: &DeviceIdentity) -> Self {
+        fixed.emit(EventKind::DeviceConnected {
+            from: self.connection.from,
+            identity: identity.clone(),
+        });
+        Self {
+            device: Some((self.connection.from, identity.clone())),
+            connection: Connection {
+                identified: true,
+                ..self.connection
+            },
+            ..self
         }
     }
 }

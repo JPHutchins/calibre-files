@@ -551,7 +551,7 @@ fn a_full_plan_is_compared_with_a_full_list() {
         .map(|index| format!("book{index}.epub"))
         .collect();
     let whole = Plan {
-        books: Books::new(names.iter().map(|name| book(name, 3)).collect()).unwrap(),
+        books: Some(Books::new(names.iter().map(|name| book(name, 3)).collect()).unwrap()),
         ..asking_nobody(&["a.epub"])
     };
     let list: Vec<u8> = (0..MAX_LISTED)

@@ -243,7 +243,7 @@ impl<H: Hooks> Fixed<'_, H> {
 
     fn plan(&self) -> Plan {
         Plan {
-            books: self.books.clone(),
+            books: Some(self.books.clone()),
             authentication: self.authentication.clone(),
             confirmation: self.confirmation,
             replacement: self.replacement,

@@ -3,13 +3,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 use super::{BookIndex, OnReader};
 use crate::{BookUuid, IgnoredFields, ListedBook, Lpath, OutgoingBook, PeerText};
 
-/// What the reader's list has said so far of the names of the books to be sent. The list itself
-/// isn't kept.
+/// What the reader's list has said so far of each name.
 pub(super) struct Comparison {
-    wanted: BTreeSet<Name>,
+    /// The names of the books to be sent, when those are known: no other name is kept.
+    wanted: Option<BTreeSet<Name>>,
     found: BTreeMap<Name, Listed>,
     listed: u32,
     unnamed: u32,
@@ -20,23 +22,26 @@ pub(super) struct Comparison {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Name(Box<str>);
 
-/// The uuid that every entry with one name has. None once two differ, or when one has none.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Listed(Option<BookUuid>);
+/// What the reader has under one name.
+///
+/// The uuid that every entry with that name has. None once two differ, or when one has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listed(Option<BookUuid>);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Version {
+/// Of a book, compared with what the reader has under its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Version {
     Same,
     Different,
 }
 
 impl Comparison {
     pub(super) fn of<'plan>(
-        books: impl Iterator<Item = (BookIndex, &'plan OutgoingBook)>,
+        books: Option<impl Iterator<Item = (BookIndex, &'plan OutgoingBook)>>,
         unknown: &IgnoredFields,
     ) -> Self {
         Self {
-            wanted: books.map(|(_, book)| Name::of(&book.lpath)).collect(),
+            wanted: books.map(|books| books.map(|(_, book)| Name::of(&book.lpath)).collect()),
             found: BTreeMap::new(),
             listed: 0,
             unnamed: 0,
@@ -62,7 +67,12 @@ impl Comparison {
                 ..counted
             },
             Some(lpath) => match Name::listed(lpath) {
-                Some(name) if counted.wanted.contains(&name) => {
+                Some(name)
+                    if counted
+                        .wanted
+                        .as_ref()
+                        .is_none_or(|wanted| wanted.contains(&name)) =>
+                {
                     counted.with_named(name, Listed::of(listed))
                 }
                 Some(_) | None => counted,
@@ -90,18 +100,17 @@ impl Comparison {
         &self.unknown
     }
 
+    pub(super) fn find(&self, lpath: &Lpath) -> Option<&Listed> {
+        self.found.get(&Name::of(lpath))
+    }
+
     pub(super) fn on_reader<'plan>(
         &self,
         books: impl Iterator<Item = (BookIndex, &'plan OutgoingBook)>,
     ) -> OnReader {
         let (same, different): (Vec<_>, Vec<_>) = books
             .filter_map(|(index, book)| {
-                Some((
-                    index,
-                    self.found
-                        .get(&Name::of(&book.lpath))?
-                        .version(book.metadata.uuid),
-                ))
+                Some((index, self.find(&book.lpath)?.version(book.metadata.uuid)))
             })
             .partition(|(_, version)| *version == Version::Same);
         let indices =
@@ -140,7 +149,8 @@ impl Listed {
         if self == other { self } else { Self(None) }
     }
 
-    fn version(self, uuid: BookUuid) -> Version {
+    #[must_use]
+    pub fn version(&self, uuid: BookUuid) -> Version {
         if self.0 == Some(uuid) {
             Version::Same
         } else {

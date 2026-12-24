@@ -43,7 +43,7 @@ impl Session {
     }
 
     fn nothing_to_send_after_the_current_book(&self) -> bool {
-        (self.fates.len().saturating_add(1)..self.plan.books.len())
+        (self.fates.len().saturating_add(1)..self.planned().len())
             .all(|index| self.passed_over(index).is_some())
     }
 

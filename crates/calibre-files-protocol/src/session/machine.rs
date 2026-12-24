@@ -70,6 +70,7 @@ impl Session {
                     Transition::idle(session)
                 }
             }),
+            (_, Input::Books(books)) => self.handed_over(now, books),
             (_, Input::Tick) => self.tick(now),
             (_, Input::PeerClosed) => self.peer_closed(),
             (_, Input::Cancel) => self.cancel(now),
@@ -92,11 +93,14 @@ impl Session {
             (
                 Phase::Asking {
                     about,
-                    until,
+                    until: Some(until),
                     keepalive,
                 },
                 Input::ExtendConfirmation { by },
-            ) => self.ask(about, until.after(by), keepalive),
+            ) => self.ask(about, Some(until.after(by)), keepalive),
+            (Phase::Asking { until: None, .. }, Input::ExtendConfirmation { .. }) => {
+                Transition::idle(self)
+            }
             (
                 Phase::Asking {
                     about: About::List(asked),
@@ -245,12 +249,12 @@ impl Session {
         match self.phase {
             Phase::Asking {
                 about: About::Reader,
-                until,
+                until: Some(until),
                 ..
             } if now >= until => self.close(now, Ending::Declined(DeclineReason::Timeout)),
             Phase::Asking {
                 about: About::List(asked),
-                until,
+                until: Some(until),
                 keepalive,
             } if now >= until => self
                 .settle(now, asked, keepalive, ReplacementAnswer::Unanswered)
@@ -284,7 +288,7 @@ impl Session {
         }
     }
 
-    fn out_of_order(self, input: InputKind) -> Transition {
+    pub(super) fn out_of_order(self, input: InputKind) -> Transition {
         self.fail(SessionError::OutOfOrderInput { input })
     }
 
@@ -312,7 +316,7 @@ impl Session {
         let in_flight = matches!(self.phase, Phase::AwaitingSendOk { .. } | Phase::Streaming);
         let decided = self.fates.len();
         let unconfirmed = self.unconfirmed;
-        let outcomes: Box<[BookOutcome]> = (0..self.plan.books.len())
+        let outcomes: Box<[BookOutcome]> = (0..self.planned().len())
             .map(|index| BookOutcome {
                 book: BookIndex::of(index),
                 fate: match self.fates.get(index) {
@@ -343,7 +347,7 @@ impl Session {
                 until,
                 keepalive: Keepalive::Due(at) | Keepalive::Owed(at) | Keepalive::BehindTheList(at),
                 ..
-            } => Some(until.min(at)),
+            } => Some(until.map_or(at, |until| until.min(at))),
             phase => phase.deadline(),
         }
     }

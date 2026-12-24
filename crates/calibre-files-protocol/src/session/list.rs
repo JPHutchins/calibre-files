@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::comparison::Comparison;
+use super::comparison::{Comparison, Listed};
 use super::handshake::is_empty_ok;
 use super::machine::{About, Ending, Keepalive, Limits, Phase, Session, Transition};
 use super::{
@@ -9,13 +9,17 @@ use super::{
     ReplacementQuestion,
 };
 use crate::messages::{Request, decode_book_count, decode_listed_book};
-use crate::{Answer, DecodeError, Decoded, Frame, IgnoredFields, Opcode, ProtocolTrace, opcode_of};
+use crate::{
+    Answer, DecodeError, Decoded, Frame, IgnoredFields, Lpath, Opcode, ProtocolTrace, opcode_of,
+};
 
 /// The reader sends its list in one go and hears nothing until it is through, so no book
 /// and no eject is sent before its end.
 pub(super) enum List {
     NotRead,
     Reading(Comparison),
+    /// Before the books are known.
+    Read(Comparison),
     /// Each book in it is left out.
     Different(Box<[BookIndex]>),
     /// Every book is left out.
@@ -26,31 +30,57 @@ pub(super) enum List {
 
 impl Session {
     pub(super) fn list_or_books(self, now: Millis) -> Transition {
-        match (self.plan.replacement, &self.list) {
-            (Replacement::Ask { .. } | Replacement::Never, List::NotRead)
+        match (&self.plan.books, self.plan.replacement, &self.list) {
+            (None, _, List::NotRead) => self.read_the_list(now),
+            (None, _, _) => self.wait_for_the_books(Keepalive::next(now)),
+            (Some(_), Replacement::Ask { .. } | Replacement::Never, List::NotRead)
                 if self.accepted_books().next().is_some() =>
             {
-                Transition::idle(self).send(&Request::GetBookCount).enter(
-                    Phase::AwaitingBookCount {
-                        limits: Limits::new(now, LIST_DEADLINE),
-                    },
-                )
+                self.read_the_list(now)
             }
-            (Replacement::Always, _)
+            (Some(_), Replacement::Always, _)
             | (
+                Some(_),
                 Replacement::Ask { .. } | Replacement::Never,
                 List::NotRead | List::Different(_) | List::Overruled,
             ) => self.next_book(now),
-            (Replacement::Ask { .. } | Replacement::Never, List::Reading(_) | List::GivenUp(_)) => {
-                self.leave_every_book_out(now)
-            }
+            (
+                Some(_),
+                Replacement::Ask { .. } | Replacement::Never,
+                List::Reading(_) | List::Read(_) | List::GivenUp(_),
+            ) => self.leave_every_book_out(now),
         }
     }
 
+    /// What the reader has under `lpath`, without regard to the case of ASCII letters. None as well
+    /// before its list is read, once the books are known, and for a format that it doesn't accept.
+    #[must_use]
+    pub fn listed(&self, lpath: &Lpath) -> Option<&Listed> {
+        match &self.list {
+            List::Read(comparison) if self.accepts(lpath) => comparison.find(lpath),
+            List::Read(_)
+            | List::NotRead
+            | List::Reading(_)
+            | List::Different(_)
+            | List::GivenUp(_)
+            | List::Overruled => None,
+        }
+    }
+
+    fn read_the_list(self, now: Millis) -> Transition {
+        Transition::idle(self)
+            .send(&Request::GetBookCount)
+            .enter(Phase::AwaitingBookCount {
+                limits: Limits::new(now, LIST_DEADLINE),
+            })
+    }
+
     fn accepted_books(&self) -> impl Iterator<Item = (BookIndex, &crate::OutgoingBook)> {
-        (0..self.plan.books.len())
-            .filter_map(|index| Some((BookIndex::of(index), self.plan.books.get(index)?)))
-            .filter(|(_, book)| self.accepts(book))
+        self.planned()
+            .iter()
+            .enumerate()
+            .map(|(index, book)| (BookIndex::of(index), book))
+            .filter(|(_, book)| self.accepts(&book.lpath))
     }
 
     /// The reader's own parting `NOOP` is no part of its list.
@@ -110,7 +140,10 @@ impl Session {
 
     fn count(self, now: Millis, limits: Limits, frame: &Frame) -> Transition {
         let Decoded { message, ignored } = listed(decode_book_count(frame));
-        let comparison = Comparison::of(self.accepted_books(), &ignored);
+        let comparison = Comparison::of(
+            self.plan.books.as_ref().map(|_| self.accepted_books()),
+            &ignored,
+        );
         match message.map(|reply| u32::try_from(reply.count)) {
             Some(Ok(left)) if left <= MAX_LISTED => self.read_on(now, limits, left, comparison),
             Some(_) => self.reading(comparison).give_up(now, ListFault::TooLong),
@@ -138,7 +171,11 @@ impl Session {
             .give_up(now, ListFault::Broken),
             (
                 _,
-                list @ (List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled),
+                list @ (List::NotRead
+                | List::Read(_)
+                | List::Different(_)
+                | List::GivenUp(_)
+                | List::Overruled),
             ) => Self { list, ..self }.give_up(now, ListFault::Broken),
         }
     }
@@ -152,7 +189,7 @@ impl Session {
 
     fn read_on(self, now: Millis, limits: Limits, left: u32, comparison: Comparison) -> Transition {
         if left == 0 {
-            self.compared(now, &comparison)
+            self.read(now, comparison)
         } else {
             Transition::idle(self.reading(comparison)).enter(Phase::ReadingList {
                 limits: limits.heard(now),
@@ -161,7 +198,25 @@ impl Session {
         }
     }
 
-    fn compared(self, now: Millis, comparison: &Comparison) -> Transition {
+    fn read(self, now: Millis, comparison: Comparison) -> Transition {
+        if self.plan.books.is_some() {
+            self.compared(now, &comparison, Keepalive::next(now))
+        } else {
+            Transition::idle(Self {
+                list: List::Read(comparison),
+                ..self
+            })
+            .push(Output::ListRead)
+            .and(|session| session.wait_for_the_books(Keepalive::next(now)))
+        }
+    }
+
+    pub(super) fn compared(
+        self,
+        now: Millis,
+        comparison: &Comparison,
+        keepalive: Keepalive,
+    ) -> Transition {
         let on_reader = comparison.on_reader(self.accepted_books());
         let read = ProtocolTrace::ListRead {
             listed: comparison.listed(),
@@ -171,20 +226,27 @@ impl Session {
             unknown: comparison.unknown().clone(),
         };
         let nothing_differs = on_reader.different.is_empty();
-        Transition::idle(Self {
-            list: List::Different(on_reader.different.clone()),
-            ..self
-        })
-        .push(Output::Trace(read))
-        .push(Output::OnReader(on_reader))
+        match self.plan.replacement {
+            Replacement::Always => Transition::idle(Self {
+                list: List::Overruled,
+                ..self
+            })
+            .push(Output::Trace(read)),
+            Replacement::Ask { .. } | Replacement::Never => Transition::idle(Self {
+                list: List::Different(on_reader.different.clone()),
+                ..self
+            })
+            .push(Output::Trace(read))
+            .push(Output::OnReader(on_reader)),
+        }
         .and(|session| match session.plan.replacement {
             Replacement::Ask { timeout } if !nothing_differs => session.ask(
                 About::List(ReplacementQuestion::Replace),
-                now.after(timeout),
-                Keepalive::next(now),
+                Some(now.after(timeout)),
+                keepalive,
             ),
             Replacement::Ask { .. } | Replacement::Always | Replacement::Never => {
-                session.next_book(now)
+                session.go_on(now, keepalive)
             }
         })
     }
@@ -196,24 +258,42 @@ impl Session {
             ..self
         })
         .push(Output::Trace(ProtocolTrace::ListGivenUp { fault, unknown }))
-        .and(|session| match session.plan.replacement {
-            Replacement::Ask { timeout } => Transition::idle(session)
-                .send(&Request::Keepalive)
-                .and(|session| {
-                    session.ask(
-                        About::List(ReplacementQuestion::SendAnyway { fault }),
-                        now.after(timeout),
-                        Keepalive::behind_the_list(now),
-                    )
-                }),
-            Replacement::Always | Replacement::Never => session.leave_every_book_out(now),
-        })
+        .and(
+            |session| match (&session.plan.books, session.plan.replacement) {
+                (Some(_), Replacement::Never) => session.leave_every_book_out(now),
+                (Some(_), Replacement::Ask { .. } | Replacement::Always) => {
+                    Transition::idle(session)
+                        .send(&Request::Keepalive)
+                        .and(|session| session.unread(now, fault, Keepalive::behind_the_list(now)))
+                }
+                (None, _) => Transition::idle(session)
+                    .send(&Request::Keepalive)
+                    .push(Output::ListUnread(fault))
+                    .and(|session| session.wait_for_the_books(Keepalive::behind_the_list(now))),
+            },
+        )
     }
 
-    /// None once the list is through or given up, when a trace has named them.
+    pub(super) fn unread(self, now: Millis, fault: ListFault, keepalive: Keepalive) -> Transition {
+        match self.plan.replacement {
+            Replacement::Ask { timeout } if self.accepted_books().next().is_some() => self.ask(
+                About::List(ReplacementQuestion::SendAnyway { fault }),
+                Some(now.after(timeout)),
+                keepalive,
+            ),
+            Replacement::Never => self.leave_every_book_out(now),
+            Replacement::Ask { .. } | Replacement::Always => Self {
+                list: List::Overruled,
+                ..self
+            }
+            .go_on(now, keepalive),
+        }
+    }
+
+    /// None once the list is compared or given up, when a trace has named them.
     pub(super) fn unknown_fields_of_the_list_read_so_far(&self) -> IgnoredFields {
         match &self.list {
-            List::Reading(comparison) => comparison.unknown().clone(),
+            List::Reading(comparison) | List::Read(comparison) => comparison.unknown().clone(),
             List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled => {
                 IgnoredFields::default()
             }
@@ -227,7 +307,7 @@ impl Session {
                 .is_ok()
                 .then_some(LeftOut::DifferentOnReader),
             List::GivenUp(fault) => Some(LeftOut::ListUnread(*fault)),
-            List::NotRead | List::Reading(_) | List::Overruled => None,
+            List::NotRead | List::Reading(_) | List::Read(_) | List::Overruled => None,
         }
     }
 }

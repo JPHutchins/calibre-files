@@ -43,7 +43,7 @@ pub fn book(lpath: &str, length: u64) -> OutgoingBook {
 
 pub fn plan(lpaths: &[&str]) -> Plan {
     Plan {
-        books: Books::new(lpaths.iter().map(|lpath| book(lpath, 3)).collect()).unwrap(),
+        books: Some(Books::new(lpaths.iter().map(|lpath| book(lpath, 3)).collect()).unwrap()),
         authentication: Authentication::Open,
         confirmation: Confirmation::Skip,
         replacement: Replacement::Always,

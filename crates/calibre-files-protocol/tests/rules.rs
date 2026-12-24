@@ -534,7 +534,7 @@ fn asking_for_confirmation_waits_with_a_deadline_and_sends_nothing() {
     let run = confirming();
     assert_eq!(opcodes(run.last()), Vec::<Opcode>::new());
     assert!(run.last().contains(&Output::AwaitingConfirmation {
-        until: calibre_files_protocol::Millis(120_020)
+        until: Some(calibre_files_protocol::Millis(120_020))
     }));
     assert!(
         run.last()
@@ -629,7 +629,7 @@ fn extending_the_confirmation_moves_its_deadline() {
         },
     );
     assert!(run.last().contains(&Output::AwaitingConfirmation {
-        until: calibre_files_protocol::Millis(180_020)
+        until: Some(calibre_files_protocol::Millis(180_020))
     }));
 }
 
@@ -673,7 +673,7 @@ fn a_book_in_a_series_sends_its_name_and_index() {
         ..common::driver::book("a.epub", 3)
     };
     let run = Run::start(calibre_files_protocol::Plan {
-        books: calibre_files_protocol::Books::new(Box::new([book])).unwrap(),
+        books: Some(calibre_files_protocol::Books::new(Box::new([book])).unwrap()),
         ..plan(&["a.epub"])
     })
     .handshake();
