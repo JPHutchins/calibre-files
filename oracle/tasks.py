@@ -6,6 +6,7 @@ lazy from collections.abc import Iterable
 
 from camas import Claude, Config, Parallel, Pipe, Sequential, Task, by_suffix
 
+from wire_oracle.choosing import CASES as CHOOSING
 from wire_oracle.fixture import Variant
 from wire_oracle.ours import RECORDED, held_runs
 from wire_oracle.ours import runs as scripted_runs
@@ -15,6 +16,7 @@ from wire_oracle.sessions import SESSIONS
 
 VARIANTS = tuple(variant.value for variant in Variant)
 ORACLE = "nix develop ..#oracle -c uv run python -m wire_oracle"
+CHOOSE = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.choosing"
 OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours"
 SHIPPED = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.shipped"
 REPLACE = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.replacing"
@@ -81,8 +83,15 @@ loopback_shipped_reference = Pipe(
 replace_chain = Sequential(
 	*(Task(f"{REPLACE} check {name} --variant {variant}") for name in REPLACING for variant in VARIANTS)
 )
+choose_chain = Sequential(
+	*(Task(f"{CHOOSE} check {name} --variant {variant}") for name in CHOOSING for variant in VARIANTS)
+)
 ours_chain = Sequential(
-	*ours((*RECORDED, *scripted_runs())), replace_chain, loopback_reference, loopback_shipped_reference
+	*ours((*RECORDED, *scripted_runs())),
+	replace_chain,
+	choose_chain,
+	loopback_reference,
+	loopback_shipped_reference,
 )
 ours_hold = Parallel(*ours(held_runs()))
 gate = check + ((calibre_chain + probe_chain + ours_chain) | hold_chain | ours_hold)

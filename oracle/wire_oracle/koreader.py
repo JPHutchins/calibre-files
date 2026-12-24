@@ -27,6 +27,7 @@ class KoreaderConfig(NamedTuple):
 	timeout_s: float = 90.0
 	discover: bool = False
 	list_delay_s: int = 0
+	leaves_after_s: int = 0
 
 
 class WirelessUrl(Model, frozen=True):
@@ -151,6 +152,7 @@ async def run_prepared(prepared: KoreaderRun, config: KoreaderConfig, workdir: P
 				ORACLE_CONNECTS=str(config.connects),
 				ORACLE_SEARCH="\n".join(config.searches),
 				ORACLE_LIST_DELAY_S=str(config.list_delay_s),
+				ORACLE_LEAVES_AFTER_S=str(config.leaves_after_s),
 			),
 			stdin=asyncio.subprocess.DEVNULL,
 			stdout=log,

@@ -68,6 +68,7 @@ class Scenario(Model, frozen=True):
 	send: StartSend
 	answer: Answer | None = None
 	stop: Stop | None = None
+	chooses_after: int | None = None
 
 
 class AnsweringArgs(Model, frozen=True):
@@ -117,11 +118,22 @@ class BookVerdict(Model, frozen=True):
 	fate: Fate
 
 
+class Version(StrEnum):
+	SAME = "Same"
+	DIFFERENT = "Different"
+
+
+class ChosenVerdict(Model, frozen=True):
+	readers_gone: int
+	marks: tuple[Version, ...]
+
+
 class Verdict(Model, frozen=True):
 	reason: Reason
 	attempts: int
 	device: bool
 	books: tuple[BookVerdict, ...]
+	chosen: ChosenVerdict | None = None
 
 
 class Running(NamedTuple):

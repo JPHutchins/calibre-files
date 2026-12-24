@@ -8,8 +8,9 @@ use std::rc::Rc;
 
 use async_io::Timer;
 use calibre_files_core::{
-    BookOutcome, ConfirmDevice, Core, DiscoveryStatus, Event, EventKind, ExtendTimeout,
-    Milliseconds, Observer, ReportReason, SessionReport, StartSend, StartSendError,
+    BookFile, BookOutcome, ConfirmDevice, Core, DiscoveryStatus, Event, EventKind, ExtendTimeout,
+    Hooks, Listen, Milliseconds, Observer, ReportReason, SessionReport, StartSend, StartSendError,
+    Version,
 };
 use calibre_files_protocol::{DeclineReason, Fate, Lpath};
 use futures_lite::future;
@@ -26,6 +27,9 @@ pub struct Scenario {
     pub send: StartSend,
     pub answer: Option<Answer>,
     pub stop: Option<Stop>,
+    /// Listens without the books, and chooses them this long after the reader has told its list
+    /// and they are marked. One that leaves before is waited for again.
+    pub chooses_after: Option<Milliseconds>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -59,6 +63,17 @@ pub struct Verdict {
     pub attempts: u8,
     pub device: bool,
     pub books: Box<[BookVerdict]>,
+    /// While the books were chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<ChosenVerdict>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChosenVerdict {
+    pub readers_gone: usize,
+    /// By the list of the reader that stayed.
+    pub marks: Box<[Version]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +155,7 @@ impl From<&SessionReport> for Verdict {
                     },
                 })
                 .collect(),
+            chosen: None,
         }
     }
 }
@@ -175,21 +191,105 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
             }),
         );
     }
-    let observer = core.observe();
-    core.request(scenario.send)
-        .or(async {
-            user(&core, &observer, scenario.answer).await;
-            future::pending().await
+    let (observer, choosing, seen) = (core.observe(), core.observe(), core.observe());
+    let books = scenario.send.books.clone();
+    match scenario.chooses_after {
+        None => core.request(scenario.send),
+        Some(_) => core.request(Listen {
+            options: scenario.send.options,
+        }),
+    }
+    .or(async {
+        future::zip(user(&core, &observer, scenario.answer), async {
+            if let Some(after) = scenario.chooses_after {
+                choose(&core, &choosing, &books, after).await;
+            }
         })
-        .await
-        .map(|report| Verdict::from(&report))
+        .await;
+        future::pending().await
+    })
+    .await
+    .map(|report| Verdict {
+        chosen: scenario.chooses_after.map(|_| while_choosing(&seen)),
+        ..Verdict::from(&report)
+    })
 }
 
-async fn user<H: calibre_files_core::Hooks>(
+async fn choose<H: Hooks>(
     core: &Core<H>,
     observer: &Observer<Event>,
-    answer: Option<Answer>,
+    books: &[BookFile],
+    after: Milliseconds,
 ) {
+    use calibre_files_core::{MarkBooks, SendChosen, SessionId};
+    use futures_lite::FutureExt;
+
+    let session = SessionId(1);
+    once(observer, |kind| *kind == EventKind::ListRead).await;
+    let chosen = async {
+        let marked = core
+            .request(MarkBooks {
+                session,
+                books: books.into(),
+            })
+            .await;
+        Timer::after(core::time::Duration::from_millis(after.0)).await;
+        let chosen = core
+            .request(SendChosen {
+                session,
+                books: books.into(),
+            })
+            .await;
+        tracing::info!(?marked, ?chosen, "scripted user: chose");
+        true
+    }
+    .or(async {
+        once(observer, |kind| {
+            matches!(kind, EventKind::ReaderGone { .. })
+        })
+        .await;
+        false
+    })
+    .await;
+    if !chosen {
+        Box::pin(choose(core, observer, books, after)).await;
+    }
+}
+
+/// Never, when the session ends first.
+async fn once(observer: &Observer<Event>, wanted: impl Fn(&EventKind) -> bool) {
+    match observer.next().await {
+        Some(event) if wanted(&event.kind) => {}
+        Some(_) => Box::pin(once(observer, wanted)).await,
+        None => future::pending().await,
+    }
+}
+
+fn while_choosing(seen: &Observer<Event>) -> ChosenVerdict {
+    core::iter::from_fn(|| future::block_on(future::poll_once(seen.next())).flatten()).fold(
+        ChosenVerdict {
+            readers_gone: 0,
+            marks: Box::new([]),
+        },
+        |so_far, event| match event.kind {
+            EventKind::ReaderGone { .. } => ChosenVerdict {
+                readers_gone: so_far.readers_gone.saturating_add(1),
+                marks: Box::new([]),
+            },
+            EventKind::BooksMarked { marks } => ChosenVerdict {
+                marks: so_far
+                    .marks
+                    .into_iter()
+                    .chain(marks.iter().map(|mark| mark.version))
+                    .collect(),
+                ..so_far
+            },
+            _ => so_far,
+        },
+    )
+}
+
+async fn user<H: Hooks>(core: &Core<H>, observer: &Observer<Event>, answer: Option<Answer>) {
     match observer.next().await.map(|event| event.kind) {
         None | Some(EventKind::SessionEnded { .. }) => {}
         Some(EventKind::Listening {
@@ -284,6 +384,7 @@ mod tests {
             },
             answer: None,
             stop: None,
+            chooses_after: None,
         };
         let outcome = async_io::block_on(run(scenario).or(async {
             async_io::Timer::after(Duration::from_millis(crate::CONNECT_TIMEOUT.0)).await;
