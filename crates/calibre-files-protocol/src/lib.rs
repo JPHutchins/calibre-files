@@ -21,11 +21,11 @@ pub use messages::{
 };
 pub use messages::{CALIBRE_VERSION, CalibreVersion, Challenge, OutgoingBook};
 pub use session::{
-    Authentication, BookIndex, BookOutcome, Books, CONFIRMATION_TIMEOUT, Confirmation, Decision,
-    DeclineReason, DeviceIdentity, EndReason, Fate, HandshakeFailure, Input, InputKind,
-    KEEPALIVE_INTERVAL, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, OnReader, Output,
-    Password, Plan, REPLY_DEADLINE, Replacement, ReplacementAnswer, ReplacementQuestion, Session,
-    SessionEnd, SessionError,
+    Authentication, BOOK_DEADLINE, BookIndex, BookOutcome, Books, CONFIRMATION_TIMEOUT,
+    Confirmation, Decision, DeclineReason, DeviceIdentity, EndReason, Fate, HandshakeFailure,
+    Input, InputKind, KEEPALIVE_INTERVAL, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis,
+    OnReader, Output, Password, Plan, REPLY_DEADLINE, Replacement, ReplacementAnswer,
+    ReplacementQuestion, Session, SessionEnd, SessionError,
 };
 pub use text::{DeviceText, PeerText, sanitized};
 pub use trace::{Phase, ProtocolTrace};

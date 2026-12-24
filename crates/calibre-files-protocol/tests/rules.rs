@@ -265,6 +265,54 @@ fn when_no_book_is_accepted_the_session_still_ends_through_the_barrier() {
     assert_eq!(fates(&run), [Fate::SkippedUnacceptedExtension]);
 }
 
+#[rstest]
+#[case::before_the_next_book(&["a.epub", "b.epub"], OK, Opcode::SendBook, &[Fate::PossiblyPartial, Fate::PossiblyPartial])]
+#[case::after_the_last_book(&["a.epub"], FREE_SPACE, Opcode::FreeSpace, &[Fate::PossiblyPartial])]
+fn the_first_reply_after_a_book_may_take_two_minutes(
+    #[case] lpaths: &[&str],
+    #[case] reply: &str,
+    #[case] awaiting: Opcode,
+    #[case] lost: &[Fate],
+) {
+    let written = || {
+        Run::start(plan(lpaths))
+            .handshake()
+            .reply(30, OK)
+            .handle(40, Input::BookStreamed)
+            .handle(120_039, Input::Tick)
+    };
+    let answered = written().reply(120_039, reply);
+    assert!(answered.last().contains(&Output::Outcome(BookOutcome {
+        book: BookIndex(0),
+        fate: Fate::Delivered
+    })));
+    assert!(answered.end().is_none());
+    let ended = written().handle(120_040, Input::Tick);
+    assert_eq!(
+        ended.end().unwrap().reason,
+        EndReason::Failed(SessionError::ReplyTimeout { awaiting })
+    );
+    assert_eq!(fates(&ended), lost);
+}
+
+#[test]
+fn a_reply_that_follows_no_written_book_still_has_ten_seconds() {
+    let refused = |run: Run| run.reply(30, &error("no"));
+    for run in [
+        refused(Run::start(plan(&["a.epub", "b.epub"])).handshake()),
+        refused(Run::start(plan(&["a.epub"])).handshake()),
+        Run::start(plan(&["a.cbr"]))
+            .handshake()
+            .handle(30, Input::Tick),
+    ] {
+        assert!(run.end().is_none());
+        assert!(matches!(
+            run.handle(10_030, Input::Tick).end().unwrap().reason,
+            EndReason::Failed(SessionError::ReplyTimeout { .. })
+        ));
+    }
+}
+
 fn password_plan(password: &str) -> calibre_files_protocol::Plan {
     calibre_files_protocol::Plan {
         authentication: Authentication::Password {

@@ -4,7 +4,7 @@
 use core::ops::Range;
 
 use super::machine::{Ending, Phase, Session, Transition};
-use super::{BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
+use super::{BOOK_DEADLINE, BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
 use crate::messages::{Eject, FreeSpaceBarrier, Request};
 use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, OutgoingBook, ProtocolTrace};
 
@@ -71,7 +71,11 @@ impl Session {
     }
 
     fn send_book_or_barrier(self, now: Millis) -> Transition {
-        let deadline = now.after(REPLY_DEADLINE);
+        let deadline = now.after(if self.unconfirmed.is_some() {
+            BOOK_DEADLINE
+        } else {
+            REPLY_DEADLINE
+        });
         match self
             .plan
             .books

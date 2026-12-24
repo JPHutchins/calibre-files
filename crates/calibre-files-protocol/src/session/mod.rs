@@ -26,6 +26,8 @@ pub(crate) use phase::NoBookBytes;
 pub struct Millis(pub u64);
 
 pub const REPLY_DEADLINE: Millis = Millis(10_000);
+/// For the first reply after a book's last byte: the reader saves the book before it answers.
+pub const BOOK_DEADLINE: Millis = Millis(120_000);
 /// From a keepalive's reply to the next keepalive, while the user is asked.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
