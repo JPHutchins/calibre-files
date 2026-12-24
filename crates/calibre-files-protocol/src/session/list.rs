@@ -162,7 +162,7 @@ impl Session {
     }
 
     fn compared(self, now: Millis, comparison: &Comparison) -> Transition {
-        let on_reader = comparison.on_reader();
+        let on_reader = comparison.on_reader(self.accepted_books());
         let read = ProtocolTrace::ListRead {
             listed: comparison.listed(),
             unnamed: comparison.unnamed(),

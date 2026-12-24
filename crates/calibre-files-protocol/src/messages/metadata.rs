@@ -154,6 +154,14 @@ impl BookUuid {
     pub fn from_bytes(bytes: [u8; 16]) -> Self {
         Self(bytes)
     }
+
+    /// Only in the form in which it is sent: the reader lists what it was sent.
+    pub(crate) fn listed(text: &str) -> Option<Self> {
+        u128::from_str_radix(&text.replace('-', ""), 16)
+            .map(|uuid| Self(uuid.to_be_bytes()))
+            .ok()
+            .filter(|uuid| uuid.to_string() == text)
+    }
 }
 
 impl core::fmt::Display for BookUuid {

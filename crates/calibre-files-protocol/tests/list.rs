@@ -94,9 +94,13 @@ fn no_book_is_sent_until_the_whole_list_has_arrived() {
 #[case::uuid_null(&[listed("a.epub", "null")], &[], &[0])]
 #[case::uuid_not_text(&[listed("a.epub", "7")], &[], &[0])]
 #[case::uuid_too_large_a_number(&[listed("a.epub", "1e999")], &[], &[0])]
+#[case::uuid_with_a_sign(&[listed("a.epub", r#""+7070707-0707-0707-0707-070707070707""#)], &[], &[0])]
+#[case::uuid_without_hyphens(&[listed("a.epub", r#""07070707070707070707070707070707""#)], &[], &[0])]
+#[case::uuid_empty(&[listed("a.epub", r#""""#)], &[], &[0])]
 #[case::uuid_missing(&[r#"[0,{"lpath":"a.epub"}]"#.to_owned()], &[], &[0])]
 #[case::twice_the_same(&[listed("a.epub", OURS), listed("A.epub", OURS)], &[0], &[])]
 #[case::the_same_then_different(&[listed("a.epub", OURS), listed("a.epub", THEIRS)], &[], &[0])]
+#[case::the_same_then_without_uuid(&[listed("a.epub", OURS), listed("a.epub", "null")], &[], &[0])]
 #[case::different_then_the_same(&[listed("a.epub", THEIRS), listed("a.epub", OURS)], &[], &[0])]
 fn a_book_is_compared_by_its_name_and_then_its_uuid(
     #[case] list: &[String],
