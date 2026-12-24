@@ -8,7 +8,7 @@ use core::net::Ipv4Addr;
 use calibre_files_book::Text;
 use calibre_files_protocol::{
     BookIndex, BookLength, DeviceIdentity, HandshakeFailure, Lpath, ReplacementAnswer,
-    ReplacementQuestion,
+    ReplacementQuestion, SessionError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -46,8 +46,15 @@ pub enum EventKind {
         from: Ipv4Addr,
         reason: AttemptFailure,
     },
+    /// Without a limit while the books are being chosen; again, with one, when they are ready
+    /// before the answer.
     ConfirmationRequested {
-        remaining: Milliseconds,
+        remaining: Option<Milliseconds>,
+    },
+    /// After `DeviceConnected`, before this reader was offered the books: the session goes on.
+    ReaderGone {
+        from: Ipv4Addr,
+        why: Departure,
     },
     /// By the reader's own list. A book in neither isn't on it, has a format the reader doesn't
     /// accept, or couldn't be read or named.
@@ -87,6 +94,13 @@ pub enum AttemptFailure {
     /// The reader's only frame was its own parting `NOOP`: a reconnect on its way out.
     ReaderLeft,
     Handshake(HandshakeFailure),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Departure {
+    Left(SessionError),
+    /// The user declined it.
+    TurnedAway,
 }
 
 /// An address this computer can be reached at, for a reader set to a fixed address.

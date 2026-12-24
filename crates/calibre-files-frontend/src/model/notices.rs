@@ -45,6 +45,7 @@ impl Model {
             }],
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
+            | EventKind::ReaderGone { .. }
             | EventKind::BooksCompared { .. }
             | EventKind::ReplacementRequested {
                 question: ReplacementQuestion::SendAnyway { .. },

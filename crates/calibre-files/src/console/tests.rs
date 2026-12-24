@@ -214,7 +214,7 @@ fn ctrl_c_is_said_once_on_stderr_however_often_it_is_pressed() {
 fn the_question_is_put_once_with_its_prompt() {
     let requested = || {
         event(EventKind::ConfirmationRequested {
-            remaining: Milliseconds(120_000),
+            remaining: Some(Milliseconds(120_000)),
         })
     };
     assert_eq!(

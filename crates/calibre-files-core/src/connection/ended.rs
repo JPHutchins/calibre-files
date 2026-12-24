@@ -5,9 +5,7 @@ use calibre_files_protocol::SessionEnd;
 
 use super::{Connection, Heard};
 use crate::drive::{Fixed, Loop, Next};
-use crate::event::EventKind;
 use crate::hooks::Hooks;
-use crate::trace::CoreTrace;
 
 pub(super) fn ended<H: Hooks>(
     fixed: &Fixed<'_, H>,
@@ -19,8 +17,9 @@ pub(super) fn ended<H: Hooks>(
 
     use crate::api::ReportReason;
     use crate::drive::{Ended, MAX_ATTEMPTS};
-    use crate::event::AttemptFailure;
+    use crate::event::{AttemptFailure, Departure, EventKind};
     use crate::report;
+    use crate::trace::CoreTrace;
 
     use super::Health;
 
@@ -40,35 +39,54 @@ pub(super) fn ended<H: Hooks>(
                 attempts: state.attempts.saturating_add(u8::from(!connection.stale)),
                 ..state
             };
-            if !state.cancels.is_empty() {
+            if fixed.nothing_to_send(&state) {
+                Next::Done(state.end(ReportReason::NothingToSend))
+            } else if !state.cancels.is_empty() {
                 Next::Done(state.end(ReportReason::Cancelled))
             } else if state.attempts >= MAX_ATTEMPTS {
                 fixed.core.trace_core(CoreTrace::AttemptsExhausted {
                     attempts: state.attempts,
                 });
                 Next::Done(state.end(ReportReason::AttemptsExhausted))
-            } else if fixed.now() >= state.connect_deadline {
+            } else if state.connect_deadline.is_some_and(|at| fixed.now() >= at) {
                 fixed.core.trace_core(CoreTrace::ConnectDeadlinePassed);
                 Next::Done(state.end(ReportReason::NoDevice))
             } else {
                 Next::Continue(state)
             }
         }
+        _ if fixed.nothing_to_send(&state) => Next::Done(state.end(ReportReason::NothingToSend)),
+        reason if end.outcomes.is_empty() && state.cancels.is_empty() => {
+            fixed.emit(EventKind::ReaderGone {
+                from: connection.from,
+                why: match reason {
+                    EndReason::Failed(error) => Departure::Left(error),
+                    EndReason::Completed
+                    | EndReason::HandshakeFailed(_)
+                    | EndReason::Declined(_)
+                    | EndReason::Cancelled
+                    | EndReason::Aborted => Departure::TurnedAway,
+                },
+            });
+            Next::Continue(Loop {
+                connection: None,
+                device: None,
+                connect_deadline: state.connect_deadline.map(|_| fixed.connect_deadline()),
+                ..state
+            })
+        }
         reason => Next::Done(Ended {
-            reason: match (&reason, connection.health) {
+            outcomes: end.outcomes,
+            ..state.end(match (&reason, connection.health) {
                 (EndReason::Failed(_), Health::TimedOut) => ReportReason::WriteTimedOut,
                 _ => report::reason(&reason),
-            },
-            outcomes: end.outcomes,
-            device: state.device,
-            attempts: state.attempts,
-            cancels: state.cancels,
+            })
         }),
     }
 }
 
-/// Only after a reader that didn't identify itself may the send go on to another, so what became of
-/// the books is then left to the report.
+/// The send goes on to no other reader once one that identified itself was offered the books. Until
+/// then, what became of them is left to the report.
 pub(super) fn settles_the_books(connection: &Connection) -> bool {
     connection.identified
 }

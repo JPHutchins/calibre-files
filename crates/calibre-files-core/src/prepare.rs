@@ -16,7 +16,7 @@ use calibre_files_protocol::{
 };
 
 use crate::api::{BookFile, BookOutcome, IoKind};
-use crate::helper::Lease;
+use crate::helper::{Lease, Submitted};
 use crate::hooks::Hooks;
 use crate::trace::{CoreTrace, MetadataField, Trace};
 
@@ -36,22 +36,32 @@ impl Drop for Reader {
     }
 }
 
+pub(crate) struct Preparing {
+    file: BookFile,
+    job: Submitted<Prepared>,
+}
+
 /// On the helper, so the executor never blocks.
-pub(crate) async fn prepare<H: Hooks>(
+pub(crate) fn prepare<H: Hooks>(
     helper: &Lease<'_, H>,
     file: BookFile,
     reader: &Reader,
-) -> Prepared {
-    let fallback = file.clone();
+) -> Preparing {
     let unwanted = Arc::clone(&reader.0);
-    helper
-        .run(move || prepare_now(file, unwanted))
-        .await
-        .unwrap_or_else(|| Prepared {
-            file: fallback,
+    Preparing {
+        file: file.clone(),
+        job: helper.submit(move || prepare_now(file, unwanted)),
+    }
+}
+
+impl Preparing {
+    pub(crate) async fn done(&self) -> Prepared {
+        self.job.done().await.unwrap_or_else(|| Prepared {
+            file: self.file.clone(),
             book: Err(BookOutcome::Unreadable(IoKind::BrokenPipe)),
             traces: Box::new([]),
         })
+    }
 }
 
 fn prepare_now(file: BookFile, unwanted: Arc<AtomicBool>) -> Prepared {

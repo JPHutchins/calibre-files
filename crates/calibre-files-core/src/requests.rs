@@ -18,9 +18,10 @@ use serde::Serialize;
 
 use crate::abort::Abort;
 use crate::api::{
-    AnswerError, AnswerReplacement, Cancel, ConfirmDevice, ConfirmError, Confirmation, Deadline,
-    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, ProblemKind, SessionId,
-    SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
+    AnswerError, AnswerReplacement, BookFile, Cancel, Chosen, ConfirmDevice, ConfirmError,
+    Confirmation, Deadline, ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind,
+    Listen, ProblemKind, SendChosen, SendChosenError, SendOptions, SessionId, SessionReport,
+    StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 use crate::control::Control;
 use crate::hooks::Hooks;
@@ -48,7 +49,7 @@ pub(crate) struct Running {
     abort: Rc<Abort>,
 }
 
-/// Frees the core for the next `StartSend` however its future ends, dropped included.
+/// Frees the core for the next session however its future ends, dropped included.
 struct Vacate<'core, H>(&'core Core<H>);
 
 impl<H> Drop for Vacate<'_, H> {
@@ -69,6 +70,32 @@ fn refused<'core, R: Request + 'core>(error: R::Error) -> Pending<'core, R> {
     Box::pin(future::ready(Err(error)))
 }
 
+fn begun<R>(
+    core: &Core<impl Hooks>,
+    books: Option<Box<[BookFile]>>,
+    options: SendOptions,
+) -> Pending<'_, R>
+where
+    R: Request<Response = SessionReport, Error = StartSendError>,
+{
+    let id = SessionId(core.sessions.get().wrapping_add(1));
+    core.sessions.set(id.0);
+    let (control, requests) = async_channel::unbounded();
+    let abort = Rc::new(Abort::default());
+    core.running.replace(Some(Running {
+        id,
+        control,
+        cancels: Cell::new(0),
+        abort: Rc::clone(&abort),
+    }));
+    let vacate = Vacate(core);
+    Box::pin(async move {
+        let report = run::session(core, id, books, options, requests, &abort).await;
+        drop(vacate);
+        report
+    })
+}
+
 impl sealed::Sealed for StartSend {}
 impl Request for StartSend {
     type Response = SessionReport;
@@ -81,25 +108,53 @@ impl Request for StartSend {
             count if count > Books::MAX => Some(StartSendError::TooManyBooks { most: Books::MAX }),
             _ => None,
         };
-        if let Some(refusal) = refusal {
-            return refused::<Self>(refusal);
+        match refusal {
+            Some(refusal) => refused::<Self>(refusal),
+            None => begun::<Self>(core, Some(self.books), self.options),
         }
-        let id = SessionId(core.sessions.get().wrapping_add(1));
-        core.sessions.set(id.0);
-        let (control, requests) = async_channel::unbounded();
-        let abort = Rc::new(Abort::default());
-        core.running.replace(Some(Running {
-            id,
-            control,
-            cancels: Cell::new(0),
-            abort: Rc::clone(&abort),
-        }));
-        let vacate = Vacate(core);
-        Box::pin(async move {
-            let report = run::session(core, id, self.books, self.options, requests, &abort).await;
-            drop(vacate);
-            report
-        })
+    }
+}
+
+impl sealed::Sealed for Listen {}
+impl Request for Listen {
+    type Response = SessionReport;
+    type Error = StartSendError;
+
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+        if core.running.borrow().is_some() {
+            refused::<Self>(StartSendError::SessionBusy)
+        } else {
+            begun::<Self>(core, None, self.options)
+        }
+    }
+}
+
+impl sealed::Sealed for SendChosen {}
+impl Request for SendChosen {
+    type Response = Chosen;
+    type Error = SendChosenError;
+
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+        let (reply, response) = async_channel::bounded(1);
+        match (running(core, self.session), self.books.len()) {
+            (None, _) => refused::<Self>(SendChosenError::UnknownSession),
+            (Some(_), 0) => refused::<Self>(SendChosenError::NoBooks),
+            (Some(_), count) if count > Books::MAX => {
+                refused::<Self>(SendChosenError::TooManyBooks { most: Books::MAX })
+            }
+            (Some(control), _) => match control.try_send(Control::SendChosen {
+                books: self.books,
+                reply,
+            }) {
+                Err(_) => refused::<Self>(SendChosenError::UnknownSession),
+                Ok(()) => Box::pin(async move {
+                    response
+                        .recv()
+                        .await
+                        .unwrap_or(Err(SendChosenError::UnknownSession))
+                }),
+            },
+        }
     }
 }
 

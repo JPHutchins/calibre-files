@@ -7,7 +7,7 @@ use calibre_files_protocol::{
     BookIndex, BookLength, DeviceIdentity, Output, ProtocolTrace, SessionEnd,
 };
 
-use super::Connection;
+use super::{Asked, Connection};
 use crate::drive::Fixed;
 use crate::event::EventKind;
 use crate::hooks::Hooks;
@@ -43,13 +43,13 @@ impl Applied {
                 ..self
             },
             Output::Device(identity) => self.identified(fixed, identity),
-            Output::AwaitingConfirmation { until: Some(until) } => {
+            Output::AwaitingConfirmation { until } => {
                 fixed.emit(EventKind::ConfirmationRequested {
-                    remaining: fixed.remaining(*until),
+                    remaining: until.map(|until| fixed.remaining(until)),
                 });
                 Self {
                     connection: Connection {
-                        confirming: Some(*until),
+                        confirming: Some(Asked { until: *until }),
                         ..self.connection
                     },
                     ..self
@@ -92,10 +92,7 @@ impl Applied {
                 });
                 self
             }
-            Output::AwaitingConfirmation { until: None }
-            | Output::ListRead
-            | Output::ListUnread(_)
-            | Output::Outcome(_) => self,
+            Output::ListRead | Output::ListUnread(_) | Output::Outcome(_) => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {

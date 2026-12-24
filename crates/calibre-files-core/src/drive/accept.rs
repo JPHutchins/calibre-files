@@ -144,6 +144,7 @@ pub(super) async fn accepted<H: Hooks>(
 
     use calibre_files_protocol::Session;
 
+    use crate::api::ReportReason;
     use crate::connection::{self, Connection};
     use crate::trace::DropReason;
 
@@ -173,7 +174,13 @@ pub(super) async fn accepted<H: Hooks>(
         }
         (None, Next::Continue(state)) => {
             fixed.core.trace_core(CoreTrace::Accepted { from });
-            let (session, outputs) = Session::start(fixed.plan(), fixed.now());
+            let Some(plan) = fixed.plan() else {
+                fixed.core.trace_core(CoreTrace::Io {
+                    kind: IoKind::Other,
+                });
+                return Next::Done(state.end(ReportReason::Listener(IoKind::Other)));
+            };
+            let (session, outputs) = Session::start(plan, fixed.now());
             connection::apply(
                 fixed,
                 state,

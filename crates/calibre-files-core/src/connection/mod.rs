@@ -41,13 +41,19 @@ pub(crate) struct Connection {
     pub(crate) timer: Option<Millis>,
     streaming: Option<Streaming>,
     pub(crate) identified: bool,
-    pub(crate) confirming: Option<Millis>,
+    pub(crate) confirming: Option<Asked>,
     /// About the reader's list; answered, overtaken or timed out, it is `None` again.
     pub(crate) asking: Option<(ReplacementQuestion, Millis)>,
     /// The reader opened with the reply it owed an earlier connection: this continues it.
     stale: bool,
     heard: Heard,
     pub(crate) health: Health,
+}
+
+/// Whether to send to this reader.
+pub(crate) struct Asked {
+    /// `None` while the books are being chosen.
+    until: Option<Millis>,
 }
 
 /// Only enough to tell a parting reader apart.
@@ -105,6 +111,8 @@ impl Connection {
             .map(|(_, until)| (DeadlineKind::Replacement, until))
             .or(self
                 .confirming
+                .as_ref()
+                .and_then(|asked| asked.until)
                 .map(|until| (DeadlineKind::Confirmation, until)))
     }
 }
@@ -377,7 +385,12 @@ async fn start_streaming<H: Hooks>(
             None
         })
         .await;
-    if let Some(lpath) = planned.and_then(|planned| fixed.ready.lpaths.get(planned)) {
+    if let Some(lpath) = fixed
+        .ready
+        .get()
+        .zip(planned)
+        .and_then(|(ready, planned)| ready.lpaths.get(planned))
+    {
         fixed.emit(EventKind::BookStarted {
             index: fixed.user_index(book),
             lpath: lpath.clone(),
@@ -398,11 +411,16 @@ async fn opened<H: Hooks>(
 ) -> Result<Option<Held<File>>, io::ErrorKind> {
     use std::path::PathBuf;
 
-    match planned.and_then(|planned| fixed.ready.files.get(planned)) {
+    match fixed
+        .ready
+        .get()
+        .zip(planned)
+        .and_then(|(ready, planned)| ready.files.get(planned))
+    {
         Some(book) => {
             let path = PathBuf::from(&*book.0);
             fixed
-                .helper
+                .helper()
                 .open(move || File::open(path))
                 .await
                 .unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into()))

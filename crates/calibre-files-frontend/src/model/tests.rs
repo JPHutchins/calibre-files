@@ -265,7 +265,7 @@ fn a_second_stop_once_the_session_is_known_aborts_and_is_said_once() {
 fn the_question_is_put_once_and_the_answer_confirms() {
     let requested = || {
         event(EventKind::ConfirmationRequested {
-            remaining: Milliseconds(120_000),
+            remaining: Some(Milliseconds(120_000)),
         })
     };
     let question = Question::Send {
@@ -298,7 +298,7 @@ fn the_question_is_put_once_and_the_answer_confirms() {
 #[test]
 fn an_answer_before_the_question_is_ignored_and_the_question_still_put() {
     let requested = event(EventKind::ConfirmationRequested {
-        remaining: Milliseconds(120_000),
+        remaining: Some(Milliseconds(120_000)),
     });
     let (model, early) = run([
         event(connected()),
@@ -320,7 +320,7 @@ fn a_second_answer_changes_nothing() {
     let (model, _) = run([
         event(connected()),
         event(EventKind::ConfirmationRequested {
-            remaining: Milliseconds(120_000),
+            remaining: Some(Milliseconds(120_000)),
         }),
         Input::Action(Action::Answer(Answer::No)),
     ]);
@@ -332,7 +332,7 @@ fn a_second_answer_changes_nothing() {
 #[test]
 fn a_question_before_the_reader_is_known_names_nobody() {
     let (model, _) = run([event(EventKind::ConfirmationRequested {
-        remaining: Milliseconds(1),
+        remaining: Some(Milliseconds(1)),
     })]);
     assert_eq!(
         model.view().confirmation,
@@ -476,7 +476,7 @@ fn a_stop_asked_for_before_the_end_is_the_users_own_however_the_run_ended() {
 fn once_the_run_has_ended_it_no_longer_listens_or_asks() {
     let asking = || {
         event(EventKind::ConfirmationRequested {
-            remaining: Milliseconds(120_000),
+            remaining: Some(Milliseconds(120_000)),
         })
     };
     let answer = || Input::Action(Action::Answer(Answer::Yes));

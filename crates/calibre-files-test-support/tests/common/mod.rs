@@ -17,6 +17,22 @@ use futures_lite::future;
 
 pub const TEXT_BOOK: &[u8] = b"Plain text, standing in for a book.\n";
 
+/// On a thread of its own, so that a test that waits for what never comes fails instead.
+pub fn in_time<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
+    use core::time::Duration;
+    use std::sync::mpsc::RecvTimeoutError;
+
+    let (done, finished) = std::sync::mpsc::channel();
+    let running = std::thread::spawn(move || done.send(test()));
+    match finished.recv_timeout(Duration::from_secs(20)) {
+        Ok(value) => value,
+        Err(RecvTimeoutError::Timeout) => panic!("still waiting after 20 seconds"),
+        Err(RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(running.join().unwrap_err())
+        }
+    }
+}
+
 pub fn write_books(dir: &Path, books: &[(&str, &[u8])]) -> Box<[BookFile]> {
     books
         .iter()

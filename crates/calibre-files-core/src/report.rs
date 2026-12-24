@@ -12,7 +12,7 @@ use crate::api::{
 use crate::control::Control;
 use crate::drive::{self, Ended};
 use crate::hooks::Hooks;
-use crate::prepare::Prepared;
+use crate::picked::Picked;
 use crate::reading::{Extension, refuse_extensions};
 
 pub(crate) fn closed<H: Hooks>(
@@ -32,39 +32,32 @@ pub(crate) fn closed<H: Hooks>(
 pub(crate) fn not_started<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
-    books: &[BookFile],
-    prepared: &[Prepared],
+    picked: Option<Picked>,
     control: &Receiver<Control>,
     extensions: Vec<Extension>,
     failure: StartFailure,
 ) -> StartSendError {
     refuse_extensions(core, extensions);
-    let ended = Ended::stopped_before_listening(ReportReason::NotStarted(failure.clone()));
-    closed(
-        core,
-        control,
-        report(id, books, prepared, &[], ended.clone()),
-        &ended,
-    );
+    let ended = Ended::stopped_before_listening(picked, ReportReason::NotStarted(failure.clone()));
+    closed(core, control, report(id, &ended, &[]), &ended);
     StartSendError::NotStarted(failure)
 }
 
-/// Books past the end of `prepared` were never read, or not to their end.
-pub(crate) fn report(
-    id: SessionId,
-    books: &[BookFile],
-    prepared: &[Prepared],
-    plan_to_user: &[usize],
-    ended: Ended,
-) -> SessionReport {
+/// Books past the end of those prepared were never read, or not to their end.
+pub(crate) fn report(id: SessionId, ended: &Ended, plan_to_user: &[usize]) -> SessionReport {
     use calibre_files_protocol::BookIndex;
 
     use crate::api::ConnectedDevice;
+    use crate::prepare::Prepared;
 
+    let (files, prepared): (&[BookFile], &[Prepared]) = ended
+        .picked
+        .as_ref()
+        .map_or((&[], &[]), |picked| (&picked.files, &picked.prepared));
     SessionReport {
         session: id,
-        reason: ended.reason,
-        books: books
+        reason: ended.reason.clone(),
+        books: files
             .iter()
             .zip(
                 prepared
@@ -98,7 +91,11 @@ pub(crate) fn report(
             .collect(),
         device: ended
             .device
-            .map(|(from, identity)| ConnectedDevice { from, identity }),
+            .as_ref()
+            .map(|(from, identity)| ConnectedDevice {
+                from: *from,
+                identity: identity.clone(),
+            }),
         attempts: ended.attempts,
     }
 }

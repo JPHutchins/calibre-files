@@ -110,6 +110,7 @@ pub fn weight(kind: &EventKind) -> Weight {
         | EventKind::DeviceDiscovered { .. }
         | EventKind::DeviceConnected { .. }
         | EventKind::ConfirmationRequested { .. }
+        | EventKind::ReaderGone { .. }
         | EventKind::BooksCompared { .. }
         | EventKind::ReplacementRequested { .. }
         | EventKind::ReplacementSettled { .. }

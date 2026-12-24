@@ -573,3 +573,81 @@ fn a_cancel_queued_before_preparation_of_ready_books_never_listens() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn a_send_that_starts_with_its_books_says_nothing_of_choosing_them() {
+    use calibre_files_core::{Replace, SendOptions};
+    use calibre_files_test_support::Listed;
+    use serde_json::Value;
+
+    let dir = tempfile::tempdir().unwrap();
+    let books = write_books(dir.path(), &[("Asked - Ann.txt", TEXT_BOOK)]);
+    let core = Core::new();
+    let observer = core.observe();
+    let (_, (_, seen)) = async_io::block_on(future::zip(
+        core.request(StartSend {
+            books,
+            options: SendOptions {
+                replace: Replace::Ask {
+                    timeout: Milliseconds(10),
+                },
+                ..options(Admission::Confirm {
+                    timeout: Milliseconds(30_000),
+                })
+            },
+        }),
+        async {
+            future::zip(
+                session(
+                    connect(listening(&observer).await).await,
+                    &ReaderScript {
+                        listed: Box::new([Listed {
+                            uuid: "00000000-0000-0000-0000-000000000000".into(),
+                            lpath: "Asked - Ann.txt".into(),
+                        }]),
+                        ..ReaderScript::default()
+                    },
+                ),
+                async {
+                    let connected = until(&observer, |kind| Some(kind.clone())).await;
+                    let question = until(&observer, |kind| Some(kind.clone())).await;
+                    drop(core.request(ConfirmDevice {
+                        session: SessionId(1),
+                        accept: true,
+                    }));
+                    [connected, question]
+                        .into_iter()
+                        .chain(events(&observer).await)
+                        .collect::<Vec<_>>()
+                },
+            )
+            .await
+        },
+    ));
+    let lines: Vec<Value> = seen
+        .iter()
+        .map(|kind| serde_json::to_value(kind).unwrap())
+        .collect();
+    assert_eq!(
+        lines
+            .iter()
+            .map(|line| match line {
+                Value::String(name) => name,
+                fields => fields.as_object().unwrap().keys().next().unwrap(),
+            })
+            .collect::<Vec<_>>(),
+        [
+            "DeviceConnected",
+            "ConfirmationRequested",
+            "BooksCompared",
+            "ReplacementRequested",
+            "ReplacementSettled",
+            "BookFinished",
+            "SessionEnded",
+        ]
+    );
+    assert!(
+        lines[1]["ConfirmationRequested"]["remaining"].is_u64(),
+        "{seen:?}"
+    );
+}

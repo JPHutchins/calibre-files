@@ -37,6 +37,7 @@ pub enum CoreTrace {
     Io { kind: IoKind },
     WriteTimedOut,
     ConnectDeadlinePassed,
+    BooksChosen { books: usize },
     CancelReceived,
     AbortReceived,
     RequestRefused { request: RefusedRequest },
@@ -58,6 +59,7 @@ pub enum RefusedRequest {
     Confirm,
     AnswerReplacement,
     Extend,
+    SendChosen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -122,6 +124,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::DiscoveryOff
             | CoreTrace::Accepted { .. }
             | CoreTrace::ConnectDeadlinePassed
+            | CoreTrace::BooksChosen { .. }
             | CoreTrace::CancelReceived
             | CoreTrace::AbortReceived
             | CoreTrace::AttemptsExhausted { .. }
