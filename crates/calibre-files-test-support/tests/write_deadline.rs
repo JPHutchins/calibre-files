@@ -125,6 +125,29 @@ fn a_stall_past_the_deadline_fails_the_session_long_before_the_reader_closes() {
 }
 
 #[test]
+fn a_reader_that_leaves_mid_book_closed_the_connection() {
+    use calibre_files_core::SessionError;
+
+    let (report, _, _, _) = huge_book(
+        &ReaderScript {
+            stalls_on_book: Some(Duration::from_millis(100)),
+            ..ReaderScript::default()
+        },
+        calibre_files_core::WRITE_DEADLINE,
+        0,
+        Duration::ZERO,
+    );
+    assert_eq!(
+        report.reason,
+        ReportReason::Failed(SessionError::PeerClosed { awaiting: None })
+    );
+    assert_eq!(
+        outcomes(&report),
+        [BookOutcome::Sent(Fate::PossiblyPartial)]
+    );
+}
+
+#[test]
 fn an_abort_during_a_stalled_write_ends_the_session_at_once() {
     let (report, took, _, _) = huge_book(
         &ReaderScript {

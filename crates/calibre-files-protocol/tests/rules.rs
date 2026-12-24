@@ -8,13 +8,13 @@ mod common;
 use calibre_files_protocol::{
     Authentication, BookIndex, BookOutcome, CALIBRE_VERSION, Challenge, Confirmation, Decision,
     DeclineReason, EndReason, Fate, FrameError, FrameLength, HandshakeFailure, Input, InputKind,
-    Opcode, Output, Password, ProtocolTrace, SessionError,
+    Opcode, Output, Password, Phase, ProtocolTrace, Replacement, SessionError,
 };
 use common::calibre::{AnyRequest, Field};
 use common::driver::{
     FREE_SPACE, INITIALIZATION_INFO, OK, Run, error, initialization_info, plan, sent,
 };
-use common::listing::{fates, opcodes};
+use common::listing::{THEIRS, count, fates, listed, opcodes};
 use rstest::rstest;
 
 fn is_eject(request: &AnyRequest) -> bool {
@@ -992,6 +992,76 @@ fn once_the_user_has_stopped_losing_the_reader_ends_for_the_users_reason(
     assert_eq!(fates(&ended), expected);
 }
 
+const ASK: Replacement = Replacement::Ask {
+    timeout: calibre_files_protocol::Millis(60_000),
+};
+
+fn asked_for_the_list(replacement: Replacement) -> Run {
+    Run::start(calibre_files_protocol::Plan {
+        replacement,
+        ..plan(&["a.epub"])
+    })
+    .handshake()
+}
+
+fn phase(run: &Run) -> Option<Phase> {
+    run.outputs()
+        .filter_map(|output| match output {
+            Output::Trace(ProtocolTrace::PhaseChanged { to, .. }) => Some(*to),
+            _ => None,
+        })
+        .last()
+}
+
+#[rstest]
+#[case::confirming(confirming(), Phase::Confirming)]
+#[case::confirming_while_a_keepalive_is_owed(confirming().handle(5_020, Input::Tick), Phase::Confirming)]
+#[case::draining(confirming().handle(5_020, Input::Tick).handle(5_500, Input::Confirm(Decision::Accept)), Phase::Draining)]
+#[case::closing(confirming().handle(5_020, Input::Tick).handle(5_500, Input::Confirm(Decision::Decline)), Phase::Closing)]
+#[case::awaiting_the_book_count(asked_for_the_list(ASK), Phase::AwaitingBookCount)]
+#[case::awaiting_the_book_count_replacing_nothing(
+    asked_for_the_list(Replacement::Never),
+    Phase::AwaitingBookCount
+)]
+#[case::reading_the_list(asked_for_the_list(ASK).reply(30, &count(2)), Phase::ReadingList)]
+#[case::reading_the_list_replacing_nothing(asked_for_the_list(Replacement::Never).reply(30, &count(2)), Phase::ReadingList)]
+#[case::asking_to_replace(asked_for_the_list(ASK).reply(30, &count(1)).reply(40, &listed("a.epub", THEIRS)), Phase::Asking)]
+#[case::asking_to_send_anyway(asked_for_the_list(ASK).reply(30, &count(3)).reply(40, r#"[0,"a.epub"]"#), Phase::Asking)]
+#[case::draining_the_list(asked_for_the_list(ASK).handle(30, Input::Cancel), Phase::DrainingList)]
+#[case::draining_the_list_replacing_nothing(asked_for_the_list(Replacement::Never).handle(30, Input::Cancel), Phase::DrainingList)]
+#[case::awaiting_send_ok(Run::start(plan(&["a.epub"])).handshake(), Phase::AwaitingSendOk)]
+#[case::streaming(Run::start(plan(&["a.epub"])).handshake().reply(30, OK), Phase::Streaming)]
+#[case::awaiting_free_space(Run::start(plan(&["a.epub"])).handshake().reply(30, OK).handle(40, Input::BookStreamed), Phase::AwaitingFreeSpace)]
+#[case::awaiting_the_eject_reply(Run::start(plan(&["a.epub"])).handshake().reply(30, OK).handle(40, Input::BookStreamed).reply(50, FREE_SPACE), Phase::AwaitingEjectReply)]
+fn no_handshake_fails_once_the_reader_has_identified_itself(
+    #[case] run: Run,
+    #[case] reached: Phase,
+    #[values(
+        Input::PeerClosed,
+        Input::StreamFailed,
+        Input::BookStreamed,
+        Input::Abort,
+        Input::Received(b"not a frame"),
+        Input::Received(br#"26[20,{"message":"refused"}]"#)
+    )]
+    failure: Input<'static>,
+) {
+    assert_eq!(phase(&run), Some(reached));
+    assert!(
+        run.outputs()
+            .any(|output| matches!(output, Output::Device(_)))
+    );
+    let ended = run
+        .handle(1_000_000, failure)
+        .handle(2_000_000, Input::Tick)
+        .handle(3_000_000, Input::PeerClosed);
+    let reason = &ended.end().unwrap().reason;
+    assert!(
+        !matches!(reason, EndReason::HandshakeFailed(_)),
+        "{reason:?}"
+    );
+}
+
 #[test]
 fn a_stale_reply_while_closing_in_the_handshake_is_set_aside_before_the_eject() {
     let run = Run::start(plan(&["a.epub"]))
@@ -1119,7 +1189,7 @@ fn a_cancel_after_a_decline_keeps_the_decline() {
 #[case::awaiting_send_ok_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: Some(Opcode::SendBook) })]
 #[case::awaiting_send_ok_deadline(Run::start(plan(&["a.epub", "b.epub"])).handshake().handle(25, Input::Cancel), Input::Tick, SessionError::ReplyTimeout { awaiting: Opcode::SendBook })]
 #[case::streaming_closed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::PeerClosed, SessionError::PeerClosed { awaiting: None })]
-#[case::streaming_write_failed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::StreamFailed, SessionError::StreamFailed)]
+#[case::streaming_read_failed(Run::start(plan(&["a.epub", "b.epub"])).handshake().reply(30, OK).handle(35, Input::Cancel), Input::StreamFailed, SessionError::StreamFailed)]
 fn losing_the_reader_mid_book_after_a_cancel_ends_cancelled(
     #[case] run: Run,
     #[case] lost: Input<'static>,

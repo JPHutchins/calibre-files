@@ -5,6 +5,7 @@ use std::io;
 use std::net::TcpStream;
 
 use async_io::Async;
+use calibre_files_protocol::Input;
 
 use super::Streaming;
 use crate::helper::Lease;
@@ -58,21 +59,51 @@ pub(crate) fn is<M: std::error::Error + 'static>(error: &io::Error) -> bool {
         .is_some_and(<dyn std::error::Error + Send + Sync>::is::<M>)
 }
 
+/// By where it failed: both sides can give the same kind of error.
+#[derive(Debug)]
+pub(crate) enum Unsent {
+    Book(io::Error),
+    Link(io::Error),
+}
+
+impl Unsent {
+    /// The session isn't told of a link that failed: [`Health`] leaves that to the next wake.
+    pub(crate) fn told<H: Hooks>(
+        self,
+        core: &crate::Core<H>,
+        health: Health,
+    ) -> (Health, Option<Input<'static>>) {
+        use crate::run::io_kind;
+        use crate::trace::CoreTrace;
+
+        match self {
+            Self::Book(error) => {
+                core.trace_core(CoreTrace::Io {
+                    kind: io_kind(&error),
+                });
+                (health, Some(Input::StreamFailed))
+            }
+            Self::Link(error) => (failed_write(core, &error), None),
+        }
+    }
+}
+
 pub(crate) async fn chunk<H: Hooks>(
     streaming: &mut Streaming,
     link: &Async<TcpStream>,
     helper: &Lease<'_, H>,
     hooks: &H,
-) -> io::Result<usize> {
+) -> Result<usize, Unsent> {
     use std::io::Read;
 
     use crate::hooks::CHUNK_BYTES;
 
+    let unread = |kind| Unsent::Book(io::Error::from(kind));
     let file = match &mut streaming.file {
         Ok(file) => file.take(),
-        Err(kind) => return Err(io::Error::from(*kind)),
+        Err(kind) => return Err(unread(*kind)),
     }
-    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    .ok_or_else(|| unread(io::ErrorKind::NotFound))?;
     let remaining = streaming.length.get().saturating_sub(streaming.sent);
     if remaining == 0 {
         streaming.file = Ok(Some(file));
@@ -92,14 +123,16 @@ pub(crate) async fn chunk<H: Hooks>(
             (file, read)
         })
         .await
-        .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        .ok_or_else(|| unread(io::ErrorKind::BrokenPipe))?;
     streaming.file = Ok(Some(file));
-    let bytes = read?;
+    let bytes = read.map_err(Unsent::Book)?;
     if bytes.is_empty() {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        return Err(unread(io::ErrorKind::UnexpectedEof));
     }
     hooks.read_completed();
-    written(link, &bytes, hooks.write_deadline()).await?;
+    written(link, &bytes, hooks.write_deadline())
+        .await
+        .map_err(Unsent::Link)?;
     Ok(bytes.len())
 }
 
@@ -149,6 +182,18 @@ pub(crate) async fn written(
     ))
     .try_for_each(core::convert::identity)
     .await
+}
+
+/// Otherwise a small message can wait until the reader has acknowledged what was sent before it.
+pub(crate) fn without_delay<H: Hooks>(core: &crate::Core<H>, link: &Async<TcpStream>) {
+    use crate::run::io_kind;
+    use crate::trace::CoreTrace;
+
+    if let Err(error) = link.get_ref().set_nodelay(true) {
+        core.trace_core(CoreTrace::Io {
+            kind: io_kind(&error),
+        });
+    }
 }
 
 pub(crate) fn failed_write<H: Hooks>(core: &crate::Core<H>, error: &io::Error) -> Health {

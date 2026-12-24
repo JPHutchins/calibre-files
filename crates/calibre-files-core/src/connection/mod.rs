@@ -15,6 +15,7 @@ use calibre_files_protocol::{
     SessionEnd,
 };
 
+use crate::Core;
 use crate::api::DeadlineKind;
 use crate::drive::{Fixed, Loop, Next};
 use crate::event::EventKind;
@@ -27,7 +28,7 @@ mod write;
 
 use applied::Applied;
 pub(crate) use write::Health;
-use write::failed_write;
+use write::Unsent;
 
 /// The most of the reader's bytes taken in one read; frames are at most 64 KiB.
 const READ_BYTES: usize = 65_536;
@@ -78,7 +79,7 @@ struct Streaming {
 
 pub(crate) enum Activity {
     Received(io::Result<Box<[u8]>>),
-    Chunk(io::Result<usize>),
+    Chunk(Result<usize, Unsent>),
 }
 
 impl Connection {
@@ -108,7 +109,13 @@ impl Connection {
 }
 
 impl Connection {
-    pub(crate) fn new(link: Async<TcpStream>, from: Ipv4Addr, session: Session) -> Self {
+    pub(crate) fn new<H: Hooks>(
+        core: &Core<H>,
+        link: Async<TcpStream>,
+        from: Ipv4Addr,
+        session: Session,
+    ) -> Self {
+        write::without_delay(core, &link);
         Self {
             link,
             from,
@@ -172,7 +179,7 @@ pub(crate) async fn on_activity<H: Hooks>(
 fn advanced<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
-    written: io::Result<usize>,
+    written: Result<usize, Unsent>,
 ) -> (Loop, Option<Input<'static>>) {
     match (state.connection, written) {
         (Some(connection), Ok(bytes)) => match connection.streaming {
@@ -212,22 +219,18 @@ fn advanced<H: Hooks>(
                 None,
             ),
         },
-        (Some(connection), Err(error)) => {
-            let health = failed_write(fixed.core, &error);
+        (Some(connection), Err(unsent)) => {
+            let (health, input) = unsent.told(fixed.core, connection.health);
             (
                 Loop {
                     connection: Some(Connection {
                         streaming: None,
-                        health: if health == Health::TimedOut {
-                            health
-                        } else {
-                            connection.health
-                        },
+                        health,
                         ..connection
                     }),
                     ..state
                 },
-                Some(Input::StreamFailed),
+                input,
             )
         }
         (None, _) => (
@@ -301,7 +304,7 @@ pub(crate) async fn apply<H: Hooks>(
     outputs: &[Output],
 ) -> Next {
     use futures_lite::FutureExt;
-    use write::{AbortRaised, is, written};
+    use write::{AbortRaised, failed_write, is, written};
 
     let applied = outputs.iter().fold(
         Applied {
@@ -409,6 +412,12 @@ async fn opened<H: Hooks>(
     }
 }
 
+/// Only after a reader that didn't identify itself may the send go on to another, so what became of
+/// the books is then left to the report.
+fn settles_the_books(connection: &Connection) -> bool {
+    connection.identified
+}
+
 fn ended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
@@ -464,3 +473,6 @@ fn ended<H: Hooks>(
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;
