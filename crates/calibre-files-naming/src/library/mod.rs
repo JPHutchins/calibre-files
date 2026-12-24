@@ -14,7 +14,7 @@
 
 mod opf;
 
-use calibre_files_book::BookMetadata;
+use calibre_files_book::{BookMetadata, Package, Text};
 use serde::{Deserialize, Serialize};
 
 use crate::NamingTrace;
@@ -45,15 +45,15 @@ pub struct LibrarySeries {
 
 #[must_use]
 pub fn add(metadata: &BookMetadata) -> Library {
-    add_traced(metadata).0
+    add_traced(&metadata.file_name, metadata.package.as_ref()).0
 }
 
-pub(crate) fn add_traced(metadata: &BookMetadata) -> (Library, Vec<NamingTrace>) {
-    let read = metadata
-        .package
-        .as_ref()
-        .map_or_else(opf::Read::default, opf::read);
-    let (filename_title, filename_authors) = from_filename(metadata.file_name.as_str());
+pub(crate) fn add_traced(
+    file_name: &Text,
+    package: Option<&Package>,
+) -> (Library, Vec<NamingTrace>) {
+    let read = package.map_or_else(opf::Read::default, opf::read);
+    let (filename_title, filename_authors) = from_filename(file_name.as_str());
     let file_title = read.title.filter(|title| title != UNKNOWN);
     let read_title_sort = file_title.as_ref().and(read.title_sort);
     let use_file_authors = read.authors.first().is_some_and(|first| {
