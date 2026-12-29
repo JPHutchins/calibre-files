@@ -123,6 +123,31 @@ fn an_extension_queued_before_a_session_ends_unsent_is_refused_and_traced() {
 }
 
 #[test]
+fn an_extension_asked_for_while_the_chosen_books_are_read_is_refused_and_traced_by_a_stop() {
+    use calibre_files_core::{Cancel, Listen, SendChosen};
+
+    let chunked = Chunked::new(calibre_files_core::CHUNK_BYTES);
+    let traces = chunked.traces();
+    let core = Core::with_hooks(chunked);
+    let session = core.request(Listen {
+        options: options(Admission::Open),
+    });
+    drop(core.request(SendChosen {
+        session: SESSION,
+        books: Box::new([BookFile("/nonexistent/calibre-files/Gone.txt".into())]),
+    }));
+    let extended = core.request(ExtendTimeout {
+        session: SESSION,
+        by: Milliseconds(1_000),
+    });
+    drop(core.request(Cancel { session: SESSION }));
+    let (report, extended) = async_io::block_on(future::zip(session, extended));
+    assert_eq!(report.unwrap().reason, ReportReason::Cancelled);
+    assert_eq!(extended, Err(ExtendError::NothingToExtend));
+    assert_eq!(refusals(&traces.borrow()), [RefusedRequest::Extend]);
+}
+
+#[test]
 fn an_early_cancel_ends_the_session_before_it_tries_a_held_port() {
     use core::net::Ipv4Addr;
     use std::net::TcpListener;
