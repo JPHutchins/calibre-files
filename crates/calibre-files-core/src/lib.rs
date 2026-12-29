@@ -118,6 +118,17 @@ impl<H: Hooks> Core<H> {
         self.forget(helper);
     }
 
+    /// So that whoever waits behind a look that is stuck goes on.
+    pub(crate) fn relieve(&self, helper: &helper::Helper) {
+        match helper.relieve() {
+            Ok(true) => self.trace_core(trace::CoreTrace::HelperLeft),
+            Ok(false) => {}
+            Err(error) => self.trace_core(trace::CoreTrace::HelperFailed {
+                kind: error.kind().into(),
+            }),
+        }
+    }
+
     /// The next to need a helper gets one of its own.
     pub(crate) fn forget(&self, helper: &Rc<helper::Helper>) {
         if self.helper.borrow().ptr_eq(&Rc::downgrade(helper)) {

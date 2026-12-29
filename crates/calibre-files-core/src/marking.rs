@@ -62,7 +62,7 @@ impl Marking {
 
         let in_hand = self.left.next().map(|file| {
             let (path, unwanted) = (file.0.clone(), self.reader.unwanted());
-            let naming = helper.submit(move || name_now(Path::new(&*path), unwanted));
+            let naming = helper.look(move |worker| name_now(Path::new(&*path), unwanted, worker));
             (file, Look::Naming(naming))
         });
         Self { in_hand, ..self }
@@ -83,9 +83,11 @@ impl Marking {
         }
         .or(async {
             match &self.in_hand {
-                Some((_, Look::Naming(naming))) => Looked::Named(naming.done().await.flatten()),
+                Some((_, Look::Naming(naming))) => {
+                    Looked::Named(naming.done(fixed.core).await.flatten())
+                }
                 Some((_, Look::Hashing(_, hashing))) => {
-                    Looked::Hashed(hashing.done().await.flatten())
+                    Looked::Hashed(hashing.done(fixed.core).await.flatten())
                 }
                 None => future::pending().await,
             }
@@ -158,7 +160,8 @@ impl Marking {
         Self {
             in_hand: self.in_hand.map(|(file, _)| {
                 let (path, unwanted) = (file.0.clone(), self.reader.unwanted());
-                let hashing = helper.submit(move || uuid_now(Path::new(&*path), unwanted));
+                let hashing =
+                    helper.look(move |worker| uuid_now(Path::new(&*path), unwanted, worker));
                 (file, Look::Hashing(listed, hashing))
             }),
             ..self

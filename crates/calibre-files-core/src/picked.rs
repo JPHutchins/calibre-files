@@ -42,11 +42,11 @@ impl Picked {
     }
 
     /// The book in hand, once it is read. Pending while there is none.
-    pub(crate) async fn next(&self) -> Prepared {
+    pub(crate) async fn next<H: Hooks>(&self, core: &Core<H>) -> Prepared {
         use futures_lite::future;
 
         match &self.in_hand {
-            Some((_, book)) => book.done().await,
+            Some((_, book)) => book.done(core).await,
             None => future::pending().await,
         }
     }

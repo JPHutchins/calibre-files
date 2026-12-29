@@ -749,6 +749,7 @@ fn only_a_book_with_a_name_on_the_list_is_read_to_its_end_and_a_later_request_st
 
 #[cfg(target_os = "linux")]
 mod while_a_marked_book_is_stuck {
+    use calibre_files_core::{ValidateInputs, Validated};
     use calibre_files_test_support::Fifo;
 
     use super::*;
@@ -799,6 +800,58 @@ mod while_a_marked_book_is_stuck {
         });
         assert_eq!(marked, Ok(Marked::GivenUp));
         assert_eq!(marks.concat().len(), 1);
+    }
+
+    fn check<'a>(choosing: &Choosing<'a>) -> Pending<'a, ValidateInputs> {
+        choosing.core.request(ValidateInputs {
+            books: choosing.books.clone(),
+        })
+    }
+
+    #[test]
+    fn other_files_are_checked_while_the_mark_is_still_wanted() {
+        let (_, (checked, waits)) = choosing(options(Admission::Open), async |choosing| {
+            future::zip(choosing.reader(), async {
+                let dir = once_the_list_is_read(&choosing).await;
+                let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                let mut marking = choosing.mark(&[stuck.book()]);
+                once_stuck().await;
+                let checked = check(&choosing).await;
+                let waits = future::poll_once(&mut marking).await.is_none();
+                choosing.cancel().await;
+                (checked, waits)
+            })
+            .await
+            .1
+        });
+        assert_eq!(checked, Ok(Validated));
+        assert!(waits, "the mark is not given up for it");
+    }
+
+    #[rstest]
+    #[case::and_were_asked_for_before(true)]
+    #[case::and_are_asked_for_after(false)]
+    fn other_files_are_checked_once_the_reader_left(#[case] before: bool) {
+        let (_, checked) = choosing(options(Admission::Open), async move |choosing| {
+            let (_stuck, checking) = choosing
+                .reader_that_leaves(async {
+                    let dir = once_the_list_is_read(&choosing).await;
+                    let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                    drop(choosing.mark(&[stuck.book()]));
+                    once_stuck().await;
+                    let mut checking = before.then(|| check(&choosing));
+                    if let Some(checking) = &mut checking {
+                        assert!(future::poll_once(checking).await.is_none());
+                    }
+                    ((dir, stuck), checking)
+                })
+                .await;
+            until(&choosing.observer, gone).await;
+            let checked = checking.unwrap_or_else(|| check(&choosing)).await;
+            choosing.cancel().await;
+            checked
+        });
+        assert_eq!(checked, Ok(Validated));
     }
 
     #[test]

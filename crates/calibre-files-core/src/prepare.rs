@@ -15,8 +15,9 @@ use calibre_files_protocol::{
     WireMetadata, WireText,
 };
 
+use crate::Core;
 use crate::api::{BookFile, BookOutcome, IoKind};
-use crate::helper::{Lease, Submitted};
+use crate::helper::{Lease, Submitted, Worker};
 use crate::hooks::Hooks;
 use crate::trace::{CoreTrace, MetadataField, Trace};
 
@@ -61,8 +62,8 @@ pub(crate) fn prepare<H: Hooks>(
 }
 
 impl Preparing {
-    pub(crate) async fn done(&self) -> Prepared {
-        self.job.done().await.unwrap_or_else(|| Prepared {
+    pub(crate) async fn done<H: Hooks>(&self, core: &Core<H>) -> Prepared {
+        self.job.done(core).await.unwrap_or_else(|| Prepared {
             file: self.file.clone(),
             book: Err(BookOutcome::Unreadable(IoKind::BrokenPipe)),
             traces: Box::new([]),
@@ -89,7 +90,7 @@ fn read(path: &Path, unwanted: Arc<AtomicBool>) -> Result<(OutgoingBook, Vec<Tra
         length,
         last_modified,
         book,
-    } = Opened::of(path, unwanted)?;
+    } = Opened::of(path, unwanted, None)?;
     let extracted = extract(book, file_name).map_err(|error| match error {
         ExtractError::Unreadable(kind) => BookOutcome::Unreadable(kind.into()),
     })?;
@@ -122,6 +123,7 @@ fn read(path: &Path, unwanted: Arc<AtomicBool>) -> Result<(OutgoingBook, Vec<Tra
 pub(crate) fn name_now(
     path: &Path,
     unwanted: Arc<AtomicBool>,
+    worker: &Worker,
 ) -> Option<(Lpath, Option<BookUuid>)> {
     use calibre_files_book::{BookMetadata, Described, book_uuid, describe};
     use calibre_files_naming::name_by_metadata;
@@ -132,7 +134,7 @@ pub(crate) fn name_now(
         last_modified,
         mut book,
         ..
-    } = Opened::of(path, unwanted).ok()?;
+    } = Opened::of(path, unwanted, Some(worker)).ok()?;
     let Described {
         file_name, package, ..
     } = describe(&mut book, file_name);
@@ -159,10 +161,14 @@ pub(crate) fn name_now(
     .map(|_| (named.lpath, uuid))
 }
 
-pub(crate) fn uuid_now(path: &Path, unwanted: Arc<AtomicBool>) -> Option<BookUuid> {
+pub(crate) fn uuid_now(
+    path: &Path,
+    unwanted: Arc<AtomicBool>,
+    worker: &Worker,
+) -> Option<BookUuid> {
     use calibre_files_book::book_uuid;
 
-    book_uuid(&mut Opened::of(path, unwanted).ok()?.book)
+    book_uuid(&mut Opened::of(path, unwanted, Some(worker)).ok()?.book)
         .ok()
         .map(|uuid| BookUuid::from_bytes(uuid.into_bytes()))
 }
@@ -172,17 +178,25 @@ struct Opened<'path> {
     extension: Extension,
     length: BookLength,
     last_modified: Timestamp,
-    book: BufReader<WhileWanted<File>>,
+    book: BufReader<WhileWanted<'path, File>>,
 }
 
 impl<'path> Opened<'path> {
-    fn of(path: &'path Path, unwanted: Arc<AtomicBool>) -> Result<Self, BookOutcome> {
+    /// Nothing that is unwanted is opened, as that may block too.
+    fn of(
+        path: &'path Path,
+        unwanted: Arc<AtomicBool>,
+        looking: Option<&'path Worker>,
+    ) -> Result<Self, BookOutcome> {
         let file_name = path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or_default();
         let extension = Extension::from_file_name(file_name).ok_or(BookOutcome::NoExtension)?;
         let unreadable = |error: io::Error| BookOutcome::Unreadable(IoKind::from(error.kind()));
+        if unwanted.load(Ordering::Relaxed) {
+            return Err(unreadable(io::ErrorKind::Other.into()));
+        }
         let inner = File::open(path).map_err(unreadable)?;
         let metadata = inner.metadata().map_err(unreadable)?;
         Ok(Self {
@@ -190,19 +204,27 @@ impl<'path> Opened<'path> {
             extension,
             length: BookLength::new(metadata.len()).ok_or(BookOutcome::TooLarge)?,
             last_modified: modified(&metadata).ok_or(BookOutcome::Unnameable)?,
-            book: BufReader::new(WhileWanted { inner, unwanted }),
+            book: BufReader::new(WhileWanted {
+                inner,
+                unwanted,
+                looking,
+            }),
         })
     }
 }
 
-struct WhileWanted<R> {
+struct WhileWanted<'worker, R> {
     inner: R,
     unwanted: Arc<AtomicBool>,
+    looking: Option<&'worker Worker>,
 }
 
-impl<R: Read> Read for WhileWanted<R> {
+impl<R: Read> Read for WhileWanted<'_, R> {
     /// Not `Interrupted`, which would only be tried again.
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Some(worker) = self.looking {
+            worker.lets_others_go_first();
+        }
         if self.unwanted.load(Ordering::Relaxed) {
             Err(io::ErrorKind::Other.into())
         } else {
@@ -211,7 +233,7 @@ impl<R: Read> Read for WhileWanted<R> {
     }
 }
 
-impl<R: Seek> Seek for WhileWanted<R> {
+impl<R: Seek> Seek for WhileWanted<'_, R> {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         self.inner.seek(position)
     }
@@ -393,12 +415,21 @@ mod tests {
                 unwanted: Arc::clone(&unwanted),
             },
             unwanted,
+            looking: None,
         });
         assert_eq!(
             extract(&mut book, "Long - Ann.txt"),
             Err(ExtractError::Unreadable(io::ErrorKind::Other))
         );
         assert_eq!(book.get_ref().inner.reads, WANTED_READS);
+    }
+
+    #[test]
+    fn a_book_nobody_wants_any_more_is_not_opened() {
+        use crate::api::{BookOutcome, IoKind};
+
+        let read = super::read("Not There - Ann.txt".as_ref(), Arc::new(true.into()));
+        assert_eq!(read.err(), Some(BookOutcome::Unreadable(IoKind::Other)));
     }
 
     #[rstest]

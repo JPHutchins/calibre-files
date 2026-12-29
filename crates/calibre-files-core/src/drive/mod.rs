@@ -237,7 +237,7 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
     };
     let books = async {
         match &state.picked {
-            Some(picked) => Wake::Read(picked.next().await),
+            Some(picked) => Wake::Read(picked.next(fixed.core).await),
             None => future::pending().await,
         }
     };
@@ -299,8 +299,8 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 
     /// `false` when no thread could be started: the helper is then the one from before.
     fn renew_helper(&self) -> bool {
-        self.helper()
-            .renewed()
+        self.core
+            .helper()
             .inspect_err(|error| {
                 self.core.trace_core(CoreTrace::HelperFailed {
                     kind: error.kind().into(),
