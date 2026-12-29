@@ -3,16 +3,18 @@
 
 use core::net::Ipv4Addr;
 
-use calibre_files_protocol::{BookIndex, BookLength, Output, ProtocolTrace, SessionEnd};
+use calibre_files_protocol::{
+    BookIndex, BookLength, DeviceIdentity, Output, ProtocolTrace, SessionEnd,
+};
 
-use super::Connection;
+use super::{Asked, Connection};
 use crate::drive::Fixed;
 use crate::event::EventKind;
 use crate::hooks::Hooks;
 
 pub(super) struct Applied {
     pub(super) connection: Connection,
-    pub(super) device: Option<(Ipv4Addr, calibre_files_protocol::DeviceIdentity)>,
+    pub(super) device: Option<(Ipv4Addr, DeviceIdentity)>,
     pub(super) wire: Vec<u8>,
     pub(super) stream: Option<(BookIndex, BookLength)>,
     pub(super) end: Option<SessionEnd>,
@@ -20,7 +22,7 @@ pub(super) struct Applied {
 
 impl Applied {
     pub(super) fn with<H: Hooks>(self, fixed: &Fixed<'_, H>, output: &Output) -> Self {
-        use super::settles_the_books;
+        use super::ended::settles_the_books;
         use crate::api::BookOutcome;
         use crate::trace::Trace;
 
@@ -40,27 +42,14 @@ impl Applied {
                 },
                 ..self
             },
-            Output::Device(identity) => {
-                fixed.emit(EventKind::DeviceConnected {
-                    from: self.connection.from,
-                    identity: identity.clone(),
-                });
-                Self {
-                    device: Some((self.connection.from, identity.clone())),
-                    connection: Connection {
-                        identified: true,
-                        ..self.connection
-                    },
-                    ..self
-                }
-            }
+            Output::Device(identity) => self.identified(fixed, identity),
             Output::AwaitingConfirmation { until } => {
                 fixed.emit(EventKind::ConfirmationRequested {
-                    remaining: fixed.remaining(*until),
+                    remaining: until.map(|until| fixed.remaining(until)),
                 });
                 Self {
                     connection: Connection {
-                        confirming: Some(*until),
+                        confirming: Some(Asked { until: *until }),
                         ..self.connection
                     },
                     ..self
@@ -103,6 +92,11 @@ impl Applied {
                 });
                 self
             }
+            Output::ListRead => self.list_read(fixed),
+            Output::ListUnread(fault) => {
+                fixed.emit(EventKind::ListUnread { fault: *fault });
+                self
+            }
             Output::Outcome(_) => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
@@ -120,6 +114,32 @@ impl Applied {
                 end: Some(end.clone()),
                 ..self
             },
+        }
+    }
+
+    fn list_read<H: Hooks>(self, fixed: &Fixed<'_, H>) -> Self {
+        fixed.emit(EventKind::ListRead);
+        Self {
+            connection: Connection {
+                has_list: true,
+                ..self.connection
+            },
+            ..self
+        }
+    }
+
+    fn identified<H: Hooks>(self, fixed: &Fixed<'_, H>, identity: &DeviceIdentity) -> Self {
+        fixed.emit(EventKind::DeviceConnected {
+            from: self.connection.from,
+            identity: identity.clone(),
+        });
+        Self {
+            device: Some((self.connection.from, identity.clone())),
+            connection: Connection {
+                identified: true,
+                ..self.connection
+            },
+            ..self
         }
     }
 }

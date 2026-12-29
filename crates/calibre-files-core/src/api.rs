@@ -63,6 +63,61 @@ pub struct StartSend {
     pub options: SendOptions,
 }
 
+/// As [`StartSend`], before the books are chosen: a reader can connect, and [`SendChosen`] then
+/// gives the books. Until it does there is no deadline.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listen {
+    pub options: SendOptions,
+}
+
+/// Resolves at once, before the books are read. The connect timeout runs from when they are, and
+/// failed attempts are counted anew.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendChosen {
+    pub session: SessionId,
+    pub books: Box<[BookFile]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Chosen;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum SendChosenError {
+    /// Or it is being stopped.
+    UnknownSession,
+    AlreadyChosen,
+    NoBooks,
+    TooManyBooks {
+        most: usize,
+    },
+}
+
+/// Compares books with the reader's list, as a send would, and tells `BooksMarked`. Resolves once
+/// every book was looked at. A later one takes the place of the earlier; an empty one just ends it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkBooks {
+    pub session: SessionId,
+    pub books: Box<[BookFile]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Marked {
+    All,
+    /// For a later request, for the books that were chosen, because the reader is gone, or because
+    /// no thread could be started to read them.
+    GivenUp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum MarkError {
+    UnknownSession,
+    /// Not yet, not at all, or the books are chosen.
+    ListNotRead,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SendOptions {
@@ -88,7 +143,7 @@ pub enum Admission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Replace {
-    /// Without asking the reader which books it has.
+    /// Without a question, also when the reader's list can't be read.
     Always,
     /// Without an answer in time, as for `Never`.
     Ask { timeout: Milliseconds },

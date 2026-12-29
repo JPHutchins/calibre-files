@@ -17,23 +17,8 @@ use calibre_files_core::{
     Admission, Core, Event, Hooks, Observer, ReportReason, StartSend, Trace, ValidateInputs,
 };
 use calibre_files_test_support::{Chunked, Fifo, ReaderScript};
-use common::{TEXT_BOOK, options, send_to_reader, write_books};
+use common::{TEXT_BOOK, in_time, options, send_to_reader, write_books};
 use futures_lite::future;
-
-/// On a thread of its own, so that a test that blocks fails instead.
-fn in_time(test: impl FnOnce() + Send + 'static) {
-    let (done, finished) = std::sync::mpsc::channel();
-    let running = std::thread::spawn(move || {
-        test();
-        done.send(()).unwrap();
-    });
-    if finished.recv_timeout(Duration::from_secs(20))
-        == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-    {
-        panic!("still blocked by the stuck file");
-    }
-    running.join().unwrap();
-}
 
 /// Long enough for the helper to be opening or reading the stuck file.
 async fn once_stuck() {

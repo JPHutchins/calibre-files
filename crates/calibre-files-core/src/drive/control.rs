@@ -24,7 +24,7 @@ pub(super) async fn on_control<H: Hooks>(
     let confirming = state
         .connection
         .as_ref()
-        .and_then(|connection| connection.confirming);
+        .and_then(|connection| connection.confirming.as_ref());
     let identified = state
         .connection
         .as_ref()
@@ -86,6 +86,8 @@ pub(super) async fn on_control<H: Hooks>(
             respond(&reply, answered);
             next
         }
+        Control::SendChosen { books, reply } => super::chosen::chosen(fixed, state, books, &reply),
+        Control::MarkBooks { books, reply } => super::marks::mark(fixed, state, books, reply),
         Control::Extend { by, reply } => {
             let next = extended(fixed, state, by, identified).await;
             match &next {
@@ -139,11 +141,11 @@ async fn extended<H: Hooks>(
     use crate::connection::Connection;
 
     let asked_until = |state: &Loop| state.connection.as_ref().and_then(Connection::asked_until);
-    if !identified {
-        let deadline = Millis(state.connect_deadline.0.saturating_add(by.0));
+    if let Some(connect) = state.connect_deadline.filter(|_| !identified) {
+        let deadline = Millis(connect.0.saturating_add(by.0));
         (
             Next::Continue(Loop {
-                connect_deadline: deadline,
+                connect_deadline: Some(deadline),
                 ..state
             }),
             Ok(Deadline {

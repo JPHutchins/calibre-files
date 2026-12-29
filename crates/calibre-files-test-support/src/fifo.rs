@@ -49,6 +49,14 @@ impl Fifo {
     pub fn book(&self) -> BookFile {
         BookFile(self.path.to_string_lossy().into())
     }
+
+    /// Lets go of a thread that is stuck on it. `false` when none is yet.
+    #[must_use]
+    pub fn lets_go(&self) -> bool {
+        use rustix::fs::{Mode, OFlags, open};
+
+        open(&self.path, OFlags::WRONLY | OFlags::NONBLOCK, Mode::empty()).is_ok()
+    }
 }
 
 fn make(path: &Path) -> io::Result<()> {
@@ -57,15 +65,8 @@ fn make(path: &Path) -> io::Result<()> {
     Ok(mkfifoat(CWD, path, Mode::RUSR | Mode::WUSR)?)
 }
 
-/// Lets go of a thread that is stuck on it.
 impl Drop for Fifo {
     fn drop(&mut self) {
-        use rustix::fs::{Mode, OFlags, open};
-
-        drop(open(
-            &self.path,
-            OFlags::WRONLY | OFlags::NONBLOCK,
-            Mode::empty(),
-        ));
+        let _ = self.lets_go();
     }
 }

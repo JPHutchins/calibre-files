@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 mod books;
+mod choosing;
 mod closing;
 mod comparison;
 mod handshake;
@@ -18,6 +19,7 @@ use crate::{
     ProtocolTrace,
 };
 
+pub use comparison::{Listed, Version};
 pub use machine::Session;
 pub(crate) use phase::NoBookBytes;
 
@@ -26,6 +28,8 @@ pub(crate) use phase::NoBookBytes;
 pub struct Millis(pub u64);
 
 pub const REPLY_DEADLINE: Millis = Millis(10_000);
+/// For the first reply after a book's last byte: the reader saves the book before it answers.
+pub const BOOK_DEADLINE: Millis = Millis(120_000);
 /// From a keepalive's reply to the next keepalive, while the user is asked.
 pub const KEEPALIVE_INTERVAL: Millis = Millis(5_000);
 pub const CONFIRMATION_TIMEOUT: Millis = Millis(120_000);
@@ -36,7 +40,9 @@ pub const MAX_LISTED: u32 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    pub books: Books,
+    /// Without them, the session accepts the reader, reads its list and then waits for
+    /// [`Input::Books`].
+    pub books: Option<Books>,
     pub authentication: Authentication,
     pub confirmation: Confirmation,
     pub replacement: Replacement,
@@ -86,7 +92,7 @@ pub enum Confirmation {
 /// Of a book on the reader's own list, under the same name with other contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Replacement {
-    /// Without asking the reader which books it has.
+    /// Without a question, also when the reader's list can't be read.
     Always,
     /// Without an answer in time, as for `Never`.
     Ask { timeout: Millis },
@@ -97,6 +103,8 @@ pub enum Replacement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input<'bytes> {
     Received(&'bytes [u8]),
+    /// The books of a session that started without them.
+    Books(&'bytes Books),
     /// The executor's clock reached a [`Output::Timer`] instant, or later.
     Tick,
     Confirm(Decision),
@@ -136,8 +144,13 @@ pub enum Output {
     Timer(Millis),
     Device(DeviceIdentity),
     AwaitingConfirmation {
-        until: Millis,
+        /// None while the books are chosen: the question stays open.
+        until: Option<Millis>,
     },
+    /// Without books to compare it with. [`Session::listed`] says what is on it.
+    ListRead,
+    /// Without books that this would leave out.
+    ListUnread(ListFault),
     OnReader(OnReader),
     AwaitingReplacement {
         question: ReplacementQuestion,
@@ -218,7 +231,8 @@ pub enum ListFault {
     Late,
 }
 
-/// `outcomes` has exactly one entry per planned book, in order.
+/// `outcomes` has exactly one entry per planned book, in order; none when the session ended without
+/// books.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SessionEnd {
     pub reason: EndReason,
@@ -282,6 +296,7 @@ pub enum SessionError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputKind {
+    Books,
     Confirm,
     ExtendConfirmation,
     AnswerReplacement,
@@ -312,12 +327,8 @@ impl Books {
             .then_some(Self(books))
     }
 
-    pub(crate) fn get(&self, index: usize) -> Option<&OutgoingBook> {
-        self.0.get(index)
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
+    pub(crate) fn as_slice(&self) -> &[OutgoingBook] {
+        &self.0
     }
 }
 

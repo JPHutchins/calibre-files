@@ -146,7 +146,7 @@ fn an_unread_list_is_asked_about_and_the_answer_names_its_fault(
 #[test]
 fn each_question_has_an_answer_of_its_own() {
     let confirmation = event(EventKind::ConfirmationRequested {
-        remaining: Milliseconds(120_000),
+        remaining: Some(Milliseconds(120_000)),
     });
     let (model, _) = run(
         1,
@@ -236,7 +236,7 @@ fn a_book_left_out_before_the_reader_came_is_not_counted_in_the_confirmation() {
                 outcome: BookOutcome::SameNameAs(BookIndex(0)),
             }),
             event(EventKind::ConfirmationRequested {
-                remaining: Milliseconds(120_000),
+                remaining: Some(Milliseconds(120_000)),
             }),
         ],
     );

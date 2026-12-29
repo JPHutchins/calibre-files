@@ -68,6 +68,8 @@ pub enum Phase {
     AwaitingInitializationInfo,
     AwaitingDeviceInformation,
     Confirming,
+    /// Until the session is given its books.
+    Choosing,
     Draining,
     AwaitingBookCount,
     ReadingList,

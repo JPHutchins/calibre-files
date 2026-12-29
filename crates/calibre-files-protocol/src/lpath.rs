@@ -155,7 +155,7 @@ impl Lpath {
         self.0.eq_ignore_ascii_case(&other.0)
     }
 
-    fn check(candidate: &str) -> Result<(), LpathError> {
+    pub(crate) fn check(candidate: &str) -> Result<(), LpathError> {
         (!candidate.is_empty())
             .then_some(())
             .ok_or(LpathError::Empty)?;

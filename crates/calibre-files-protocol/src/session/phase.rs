@@ -19,7 +19,8 @@ pub(super) enum Phase {
     },
     Asking {
         about: About,
-        until: Millis,
+        /// None while the books are chosen.
+        until: Option<Millis>,
         keepalive: Keepalive,
     },
     /// The session goes on after a question once the keepalive's reply that is still owed arrives.
@@ -97,6 +98,8 @@ pub(super) enum Keepalive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum About {
     Reader,
+    /// Which ones to send: the session goes on once it has them.
+    Books,
     List(ReplacementQuestion),
 }
 
@@ -198,7 +201,7 @@ impl Phase {
                 | Self::AwaitingBookCount { .. }
                 | Self::ReadingList { .. }
                 | Self::Asking {
-                    about: About::List(_),
+                    about: About::Books | About::List(_),
                     ..
                 }
                 | Self::DrainingList { .. }
@@ -251,6 +254,10 @@ impl Phase {
                 about: About::Reader,
                 ..
             } => PhaseName::Confirming,
+            Self::Asking {
+                about: About::Books,
+                ..
+            } => PhaseName::Choosing,
             Self::Draining { .. } => PhaseName::Draining,
             Self::AwaitingBookCount { .. } => PhaseName::AwaitingBookCount,
             Self::ReadingList { .. } => PhaseName::ReadingList,

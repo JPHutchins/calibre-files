@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use calibre_files_book::{Attribute, BookMetadata, Element, MetadataTree, Name, Package, Text};
-use calibre_files_naming::{Extension, NamingTrace, name};
+use calibre_files_naming::{Extension, NamingTrace, name, name_by_metadata};
 use calibre_files_protocol::Lpath;
 use proptest::prelude::*;
 use uuid::Uuid;
@@ -85,10 +85,12 @@ proptest! {
         extension in "[a-zA-Z0-9]{1,8}",
     ) {
         let extension = Extension::from_file_name(&format!("book.{extension}")).unwrap();
-        let named = name(&metadata(version, &title, &authors, language, &file_name), &extension).unwrap();
+        let metadata = metadata(version, &title, &authors, language, &file_name);
+        let named = name(&metadata, &extension).unwrap();
         prop_assert!(named.lpath.as_str().len() <= Lpath::MAX_BYTES);
         prop_assert!(named.lpath.as_str().ends_with(extension.as_str()));
         let fell_back = named.traces.iter().any(|trace| matches!(trace, NamingTrace::UuidFallback { .. }));
         prop_assert!(!fell_back);
+        prop_assert_eq!(name_by_metadata(&metadata.file_name, metadata.package.as_ref(), &extension), Ok(named));
     }
 }

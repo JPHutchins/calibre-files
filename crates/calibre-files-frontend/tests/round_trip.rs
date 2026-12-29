@@ -130,7 +130,7 @@ fn kinds() -> Vec<EventKind> {
             }),
         },
         EventKind::ConfirmationRequested {
-            remaining: Milliseconds(120_000),
+            remaining: Some(Milliseconds(120_000)),
         },
         EventKind::BooksCompared {
             same: Box::new([BookIndex(0)]),

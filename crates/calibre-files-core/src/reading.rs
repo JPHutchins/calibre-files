@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use async_channel::{Receiver, Sender};
-use calibre_files_protocol::{BookIndex, Millis};
+use calibre_files_protocol::Millis;
 
 use crate::Core;
 use crate::api::{BookFile, Deadline, ExtendError, SessionId, Stopped};
@@ -50,7 +50,7 @@ pub(crate) async fn read<H: Hooks>(
     let reader = Reader::default();
     let read = stream::iter(books.iter().cloned())
         .then(|book| async {
-            let prepared = prepare(helper, book, &reader).await;
+            let prepared = prepare(helper, book, &reader).done().await;
             core.hooks().prepared();
             Heard::Read(prepared)
         })
@@ -71,8 +71,8 @@ impl SoFar {
         id: SessionId,
         heard: Heard,
     ) -> Result<Self, Reading> {
-        use crate::api::{AnswerError, BookOutcome, ConfirmError};
-        use crate::event::EventKind;
+        use crate::api::{AnswerError, ConfirmError, MarkError, SendChosenError};
+        use crate::picked::accounted;
         use crate::trace::RefusedRequest;
 
         match heard {
@@ -101,45 +101,27 @@ impl SoFar {
                 respond(&reply, Err(AnswerError::NotAsked));
                 Ok(self)
             }
+            Heard::Asked(Control::SendChosen { reply, .. }) => {
+                core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::SendChosen,
+                });
+                respond(&reply, Err(SendChosenError::AlreadyChosen));
+                Ok(self)
+            }
+            Heard::Asked(Control::MarkBooks { reply, .. }) => {
+                core.trace_core(CoreTrace::RequestRefused {
+                    request: RefusedRequest::MarkBooks,
+                });
+                respond(&reply, Err(MarkError::ListNotRead));
+                Ok(self)
+            }
             Heard::Read(book) => {
-                book.traces.iter().for_each(|trace| core.trace(trace));
-                let named = match self.same_name(&book) {
-                    None => book,
-                    Some(first) => {
-                        let index = BookIndex::of(self.prepared.len());
-                        let outcome = BookOutcome::SameNameAs(first);
-                        core.trace_core(CoreTrace::SameName { book: index, first });
-                        core.emit(
-                            id,
-                            EventKind::BookFinished {
-                                index,
-                                outcome: outcome.clone(),
-                            },
-                        );
-                        Prepared {
-                            book: Err(outcome),
-                            ..book
-                        }
-                    }
-                };
-                self.prepared.push(named);
+                self.prepared
+                    .push(accounted(core, id, &self.prepared, book));
                 Ok(self)
             }
             Heard::AllRead => Err(Reading::Finished(self)),
         }
-    }
-
-    fn same_name(&self, book: &Prepared) -> Option<BookIndex> {
-        let named = book.book.as_ref().ok()?;
-        self.prepared
-            .iter()
-            .position(|earlier| {
-                earlier
-                    .book
-                    .as_ref()
-                    .is_ok_and(|earlier| earlier.lpath.is_same_file_as(&named.lpath))
-            })
-            .map(BookIndex::of)
     }
 }
 

@@ -12,7 +12,7 @@ mod tables;
 mod unihandecode;
 mod upload;
 
-use calibre_files_book::BookMetadata;
+use calibre_files_book::{BookMetadata, Package, Text};
 use calibre_files_protocol::{Lpath, LpathError};
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +87,58 @@ pub struct NamingError {
 /// [`NamingError`] when even the uuid fallback isn't a valid `Lpath`, which a valid
 /// [`Extension`] rules out.
 pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, NamingError> {
-    let (library, origin_traces) = library::add_traced(metadata);
+    let (calibre, library, traces) =
+        named(&metadata.file_name, metadata.package.as_ref(), extension);
+    match calibre {
+        Ok(lpath) => Ok(Named {
+            lpath,
+            library,
+            traces: traces.into(),
+        }),
+        Err(refused) => Lpath::new(&format!(
+            "{uuid}{extension}",
+            uuid = metadata.uuid,
+            extension = extension.as_str()
+        ))
+        .map(|lpath| Named {
+            lpath,
+            library,
+            traces: traces
+                .into_iter()
+                .chain([NamingTrace::UuidFallback { refused }])
+                .collect(),
+        })
+        .map_err(|fallback| NamingError {
+            calibre: refused,
+            fallback,
+        }),
+    }
+}
+
+/// As [`name`] does, for a book whose bytes weren't read.
+///
+/// # Errors
+///
+/// When only the book's uuid can name it.
+pub fn name_by_metadata(
+    file_name: &Text,
+    package: Option<&Package>,
+    extension: &Extension,
+) -> Result<Named, LpathError> {
+    let (calibre, library, traces) = named(file_name, package, extension);
+    calibre.map(|lpath| Named {
+        lpath,
+        library,
+        traces: traces.into(),
+    })
+}
+
+fn named(
+    file_name: &Text,
+    package: Option<&Package>,
+    extension: &Extension,
+) -> (Result<Lpath, LpathError>, Library, Vec<NamingTrace>) {
+    let (library, origin_traces) = library::add_traced(file_name, package);
     let (calibre, unshortened) = upload::upload_path_measured(&library, extension.as_str());
     let non_ascii_chars = [library.title_sort.as_str()]
         .into_iter()
@@ -104,28 +155,7 @@ pub fn name(metadata: &BookMetadata, extension: &Extension) -> Result<Named, Nam
         .into_iter()
         .chain((non_ascii_chars > 0).then_some(NamingTrace::Transliterated { non_ascii_chars }))
         .chain(shortened)
-        .chain(hardening_traces);
-    match hardened {
-        Ok(lpath) => Ok(Named {
-            lpath,
-            library,
-            traces: traces.collect(),
-        }),
-        Err(refused) => Lpath::new(&format!(
-            "{uuid}{extension}",
-            uuid = metadata.uuid,
-            extension = extension.as_str()
-        ))
-        .map(|lpath| Named {
-            lpath,
-            library,
-            traces: traces
-                .chain([NamingTrace::UuidFallback { refused }])
-                .collect(),
-        })
-        .map_err(|fallback| NamingError {
-            calibre: refused,
-            fallback,
-        }),
-    }
+        .chain(hardening_traces)
+        .collect();
+    (hardened, library, traces)
 }

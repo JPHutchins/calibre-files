@@ -5,6 +5,7 @@
 -- ORACLE_CONNECTS: connection attempts before quitting.
 -- ORACLE_SEARCH: newline-separated calibre search queries, run after the last attempt.
 -- ORACLE_LIST_DELAY_S: how long KOReader is busy before it answers a request for its books.
+-- ORACLE_LEAVES_AFTER_S: how long after the first attempt KOReader closes the connection itself.
 
 local Event = require("ui/event")
 local FFIUtil = require("ffi/util")
@@ -16,6 +17,7 @@ local userpatch = require("userpatch")
 local connects = tonumber(os.getenv("ORACLE_CONNECTS") or "1")
 local searches = os.getenv("ORACLE_SEARCH") or ""
 local list_delay = tonumber(os.getenv("ORACLE_LIST_DELAY_S") or "0")
+local leaves_after = tonumber(os.getenv("ORACLE_LEAVES_AFTER_S") or "0")
 local attempts = 0
 local wireless_patched = false
 
@@ -23,6 +25,11 @@ local function connect()
     attempts = attempts + 1
     logger.info("oracle: connect attempt", attempts)
     UIManager:broadcastEvent(Event:new("StartWirelessConnection"))
+    if attempts == 1 and leaves_after > 0 then
+        UIManager:scheduleIn(leaves_after, function()
+            UIManager:broadcastEvent(Event:new("CloseWirelessConnection"))
+        end)
+    end
 end
 
 local function search()

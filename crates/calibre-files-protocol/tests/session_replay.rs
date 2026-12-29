@@ -109,11 +109,13 @@ fn outgoing(args: &SendBookArgs) -> OutgoingBook {
 /// The oracle's one plain book when the connection ended before any.
 fn plan(recorded: &Recorded) -> Plan {
     Plan {
-        books: Books::new(match recorded.send_books.as_slice() {
-            [] => Box::new([common::driver::book("plain.epub", 1610)]),
-            books => books.iter().map(outgoing).collect(),
-        })
-        .unwrap(),
+        books: Some(
+            Books::new(match recorded.send_books.as_slice() {
+                [] => Box::new([common::driver::book("plain.epub", 1610)]),
+                books => books.iter().map(outgoing).collect(),
+            })
+            .unwrap(),
+        ),
         authentication: match recorded.password_hash.as_deref() {
             Some(hash) if !hash.is_empty() => Authentication::Password {
                 password: Password::new(PASSWORD).unwrap(),

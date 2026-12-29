@@ -105,7 +105,9 @@ mod tests {
     #[rstest]
     #[case::no_output(&[])]
     #[case::only_a_notice(&[Output::Notice(Notice::Stopping)])]
-    fn a_step_without_output_or_with_only_a_notice_changes_nothing(#[case] outputs: &[Output]) {
+    fn a_step_without_output_or_with_only_a_notice_changes_nothing_unless_a_press_was_ignored(
+        #[case] outputs: &[Output],
+    ) {
         let shown = Instant::now();
         let answers = asked(unread_list(), shown).after(outputs, false, later(shown, JUST_BEFORE));
         assert!(answers.ignore(YES, later(shown, JUST_BEFORE)));

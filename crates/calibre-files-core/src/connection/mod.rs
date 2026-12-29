@@ -11,8 +11,8 @@ use std::net::TcpStream;
 
 use async_io::Async;
 use calibre_files_protocol::{
-    BookIndex, BookLength, Input, Millis, Output, ProtocolTrace, ReplacementQuestion, Session,
-    SessionEnd,
+    BookIndex, BookLength, Input, Listed, Lpath, Millis, Output, ProtocolTrace,
+    ReplacementQuestion, Session,
 };
 
 use crate::Core;
@@ -24,9 +24,11 @@ use crate::hooks::Hooks;
 use crate::trace::CoreTrace;
 
 mod applied;
+mod ended;
 mod write;
 
 use applied::Applied;
+use ended::ended;
 pub(crate) use write::Health;
 use write::Unsent;
 
@@ -40,13 +42,21 @@ pub(crate) struct Connection {
     pub(crate) timer: Option<Millis>,
     streaming: Option<Streaming>,
     pub(crate) identified: bool,
-    pub(crate) confirming: Option<Millis>,
+    /// The reader's list, while the books are being chosen.
+    pub(crate) has_list: bool,
+    pub(crate) confirming: Option<Asked>,
     /// About the reader's list; answered, overtaken or timed out, it is `None` again.
     pub(crate) asking: Option<(ReplacementQuestion, Millis)>,
     /// The reader opened with the reply it owed an earlier connection: this continues it.
     stale: bool,
     heard: Heard,
     pub(crate) health: Health,
+}
+
+/// Whether to send to this reader.
+pub(crate) struct Asked {
+    /// `None` while the books are being chosen.
+    until: Option<Millis>,
 }
 
 /// Only enough to tell a parting reader apart.
@@ -98,12 +108,18 @@ impl Connection {
         }
     }
 
+    pub(crate) fn listed(&self, lpath: &Lpath) -> Option<Listed> {
+        self.session.listed(lpath).copied()
+    }
+
     /// The deadline that an extension moves.
     pub(crate) fn asked_until(&self) -> Option<(DeadlineKind, Millis)> {
         self.asking
             .map(|(_, until)| (DeadlineKind::Replacement, until))
             .or(self
                 .confirming
+                .as_ref()
+                .and_then(|asked| asked.until)
                 .map(|until| (DeadlineKind::Confirmation, until)))
     }
 }
@@ -123,6 +139,7 @@ impl Connection {
             timer: None,
             streaming: None,
             identified: false,
+            has_list: false,
             confirming: None,
             asking: None,
             stale: false,
@@ -376,7 +393,12 @@ async fn start_streaming<H: Hooks>(
             None
         })
         .await;
-    if let Some(lpath) = planned.and_then(|planned| fixed.lpaths.get(planned)) {
+    if let Some(lpath) = fixed
+        .ready
+        .get()
+        .zip(planned)
+        .and_then(|(ready, planned)| ready.lpaths.get(planned))
+    {
         fixed.emit(EventKind::BookStarted {
             index: fixed.user_index(book),
             lpath: lpath.clone(),
@@ -397,11 +419,16 @@ async fn opened<H: Hooks>(
 ) -> Result<Option<Held<File>>, io::ErrorKind> {
     use std::path::PathBuf;
 
-    match planned.and_then(|planned| fixed.files.get(planned)) {
+    match fixed
+        .ready
+        .get()
+        .zip(planned)
+        .and_then(|(ready, planned)| ready.files.get(planned))
+    {
         Some(book) => {
             let path = PathBuf::from(&*book.0);
             fixed
-                .helper
+                .helper()
                 .open(move || File::open(path))
                 .await
                 .unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into()))
@@ -409,68 +436,6 @@ async fn opened<H: Hooks>(
                 .map_err(|error| error.kind())
         }
         None => Err(io::ErrorKind::NotFound),
-    }
-}
-
-/// Only after a reader that didn't identify itself may the send go on to another, so what became of
-/// the books is then left to the report.
-fn settles_the_books(connection: &Connection) -> bool {
-    connection.identified
-}
-
-fn ended<H: Hooks>(
-    fixed: &Fixed<'_, H>,
-    state: Loop,
-    connection: &Connection,
-    end: SessionEnd,
-) -> Next {
-    use calibre_files_protocol::EndReason;
-
-    use crate::api::ReportReason;
-    use crate::drive::{Ended, MAX_ATTEMPTS};
-    use crate::event::AttemptFailure;
-    use crate::run;
-
-    fixed.core.trace_core(CoreTrace::ConnectionClosed);
-    match end.reason {
-        EndReason::HandshakeFailed(reason) => {
-            fixed.emit(EventKind::AttemptEnded {
-                from: connection.from,
-                reason: if connection.heard == Heard::OnlyItsNoop {
-                    AttemptFailure::ReaderLeft
-                } else {
-                    AttemptFailure::Handshake(reason)
-                },
-            });
-            let state = Loop {
-                connection: None,
-                attempts: state.attempts.saturating_add(u8::from(!connection.stale)),
-                ..state
-            };
-            if !state.cancels.is_empty() {
-                Next::Done(state.end(ReportReason::Cancelled))
-            } else if state.attempts >= MAX_ATTEMPTS {
-                fixed.core.trace_core(CoreTrace::AttemptsExhausted {
-                    attempts: state.attempts,
-                });
-                Next::Done(state.end(ReportReason::AttemptsExhausted))
-            } else if fixed.now() >= state.connect_deadline {
-                fixed.core.trace_core(CoreTrace::ConnectDeadlinePassed);
-                Next::Done(state.end(ReportReason::NoDevice))
-            } else {
-                Next::Continue(state)
-            }
-        }
-        reason => Next::Done(Ended {
-            reason: match (&reason, connection.health) {
-                (EndReason::Failed(_), Health::TimedOut) => ReportReason::WriteTimedOut,
-                _ => run::reason(&reason),
-            },
-            outcomes: end.outcomes,
-            device: state.device,
-            attempts: state.attempts,
-            cancels: state.cancels,
-        }),
     }
 }
 

@@ -95,7 +95,8 @@ pub fn discovery(input: &[u8]) {
 
 /// # Panics
 ///
-/// Unless the session ends exactly once, with exactly one outcome per book, never ejects in the
+/// Unless the session ends exactly once, with exactly one outcome per book, or none when it never
+/// took the books, never ejects in the
 /// same step as book bytes, fails no handshake once the device has identified itself, and says
 /// nothing after.
 pub fn session(input: &[u8]) {
@@ -103,14 +104,19 @@ pub fn session(input: &[u8]) {
         return;
     };
     let books = 1 + usize::from(setup & 0b11);
-    let (session, first) = Session::start(plan(*setup, books), Millis(0));
+    let planned = Books::new((0..books).map(book).collect()).expect("1 to 4 books");
+    let starts_with_them = setup & 0b100_0000 == 0;
+    let (session, first) = Session::start(
+        plan(*setup, starts_with_them.then(|| planned.clone())),
+        Millis(0),
+    );
     let (_, _, outputs) = inputs(script)
         .chain([(u64::MAX, Step::Tick), (u64::MAX, Step::PeerClosed)])
         .fold(
             (session, 0_u64, vec![first]),
             |(session, clock, outputs), (advance, step)| {
                 let now = clock.saturating_add(advance);
-                let (next, step_outputs) = session.handle(Millis(now), step.input());
+                let (next, step_outputs) = session.handle(Millis(now), step.input(&planned));
                 (
                     next,
                     now,
@@ -130,7 +136,8 @@ pub fn session(input: &[u8]) {
         })
         .collect();
     assert_eq!(ends.len(), 1);
-    assert!(ends.iter().all(|end| end.outcomes.len() == books));
+    let settled = ends.iter().map(|end| end.outcomes.len()).sum::<usize>();
+    assert!(settled == books || (settled == 0 && !starts_with_them));
     assert!(
         !(ends
             .iter()
@@ -153,10 +160,10 @@ pub fn session(input: &[u8]) {
         .flatten()
         .filter(|output| matches!(output, Output::Outcome(_)))
         .count();
-    assert_eq!(outcome_count, books);
+    assert_eq!(outcome_count, settled);
     assert_eq!(
         outcomes,
-        (0..u32::try_from(books).expect("few books")).collect()
+        (0..u32::try_from(settled).expect("few books")).collect()
     );
     assert!(outputs.iter().all(|step| {
         !(step
@@ -178,9 +185,9 @@ fn is_eject(output: &Output) -> bool {
     matches!(output, Output::Send(frame) if frame.body().starts_with(br#"[12,{"ejecting""#))
 }
 
-fn plan(setup: u8, books: usize) -> Plan {
+fn plan(setup: u8, books: Option<Books>) -> Plan {
     Plan {
-        books: Books::new((0..books).map(book).collect()).expect("1 to 4 books"),
+        books,
         authentication: if setup & 0b100 == 0 {
             Authentication::Open
         } else {
@@ -229,6 +236,7 @@ fn book(index: usize) -> OutgoingBook {
 /// Without borrowed bytes, so a script can own them.
 enum Step {
     Received(Box<[u8]>),
+    Books,
     Tick,
     Confirm(Decision),
     Extend,
@@ -241,8 +249,9 @@ enum Step {
 }
 
 impl Step {
-    fn input(&self) -> Input<'_> {
+    fn input<'step>(&'step self, books: &'step Books) -> Input<'step> {
         match self {
+            Self::Books => Input::Books(books),
             Self::Received(bytes) => Input::Received(bytes),
             Self::Tick => Input::Tick,
             Self::Confirm(decision) => Input::Confirm(*decision),
@@ -317,7 +326,7 @@ fn decision(choice: u8) -> Decision {
 fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
     let (&[selector, advance], rest) = script.split_first_chunk::<2>()?;
     let advance = u64::from(advance) * 100;
-    match selector % 12 {
+    match selector % 13 {
         0 => {
             let (&length, rest) = rest.split_first()?;
             let (bytes, rest) = rest.split_at(usize::from(length).min(rest.len()));
@@ -339,6 +348,7 @@ fn next_step(script: &[u8]) -> Option<(&[u8], (u64, Step))> {
                 (advance, Step::Answer(question(choice), decision(choice))),
             ))
         }
+        11 => Some((rest, (advance, Step::Books))),
         _ => {
             let (&choice, rest) = rest.split_first()?;
             Some((rest, (advance, Step::Received(whole_reply(choice)))))

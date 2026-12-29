@@ -4,11 +4,15 @@
 use core::ops::Range;
 
 use super::machine::{Ending, Phase, Session, Transition};
-use super::{BookIndex, BookOutcome, Fate, Millis, Output, REPLY_DEADLINE};
+use super::{BOOK_DEADLINE, BookIndex, BookOutcome, Books, Fate, Millis, Output, REPLY_DEADLINE};
 use crate::messages::{Eject, FreeSpaceBarrier, Request};
-use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, OutgoingBook, ProtocolTrace};
+use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, Lpath, OutgoingBook, ProtocolTrace};
 
 impl Session {
+    pub(super) fn planned(&self) -> &[OutgoingBook] {
+        self.plan.books.as_ref().map_or(&[], Books::as_slice)
+    }
+
     /// A graceful cancel lets the current book finish, then goes to the `FREE_SPACE` barrier as the
     /// last book does.
     pub(super) fn next_book(self, now: Millis) -> Transition {
@@ -19,7 +23,7 @@ impl Session {
     /// Up to the next book that is sent.
     pub(super) fn pass_over_books(self) -> Transition {
         let first = self.fates.len();
-        let passed_over: Box<[(BookIndex, Fate)]> = (first..self.plan.books.len())
+        let passed_over: Box<[(BookIndex, Fate)]> = (first..self.planned().len())
             .map_while(|index| {
                 Some((
                     BookIndex::of(index),
@@ -48,10 +52,9 @@ impl Session {
     /// Why a book isn't sent, if it isn't.
     pub(super) fn passed_over(&self, index: usize) -> Option<Fate> {
         if self
-            .plan
-            .books
+            .planned()
             .get(index)
-            .is_some_and(|book| !self.accepts(book))
+            .is_some_and(|book| !self.accepts(&book.lpath))
         {
             Some(Fate::SkippedUnacceptedExtension)
         } else {
@@ -71,10 +74,13 @@ impl Session {
     }
 
     fn send_book_or_barrier(self, now: Millis) -> Transition {
-        let deadline = now.after(REPLY_DEADLINE);
+        let deadline = now.after(if self.unconfirmed.is_some() {
+            BOOK_DEADLINE
+        } else {
+            REPLY_DEADLINE
+        });
         match self
-            .plan
-            .books
+            .planned()
             .get(self.fates.len())
             .filter(|_| self.ending == Ending::Completed)
             .cloned()
@@ -84,7 +90,7 @@ impl Session {
                 let request = Request::SendBook {
                     book,
                     this_book: self.sent_among(0..self.fates.len()),
-                    total_books: self.sent_among(0..self.plan.books.len()),
+                    total_books: self.sent_among(0..self.planned().len()),
                 };
                 Transition::idle(self)
                     .send(&request)
@@ -100,8 +106,8 @@ impl Session {
         }
     }
 
-    pub(super) fn accepts(&self, book: &OutgoingBook) -> bool {
-        book.lpath
+    pub(super) fn accepts(&self, lpath: &Lpath) -> bool {
+        lpath
             .as_str()
             .rsplit_once('.')
             .is_some_and(|(_, extension)| {

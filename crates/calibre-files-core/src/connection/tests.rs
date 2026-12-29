@@ -64,19 +64,21 @@ fn plan() -> Plan {
 
     let text = |text| WireText::new(text).unwrap();
     Plan {
-        books: Books::new(Box::new([OutgoingBook {
-            lpath: Lpath::new("Book - Ann.txt").unwrap(),
-            length: BookLength::new(3).unwrap(),
-            metadata: WireMetadata {
-                uuid: BookUuid::from_bytes([0; 16]),
-                title: text("Book"),
-                authors: Authors::new(Box::new([text("Ann")])).unwrap(),
-                author_sort: text("Ann"),
-                last_modified: Timestamp::from_unix_seconds(0).unwrap(),
-                series: None,
-            },
-        }]))
-        .unwrap(),
+        books: Some(
+            Books::new(Box::new([OutgoingBook {
+                lpath: Lpath::new("Book - Ann.txt").unwrap(),
+                length: BookLength::new(3).unwrap(),
+                metadata: WireMetadata {
+                    uuid: BookUuid::from_bytes([0; 16]),
+                    title: text("Book"),
+                    authors: Authors::new(Box::new([text("Ann")])).unwrap(),
+                    author_sort: text("Ann"),
+                    last_modified: Timestamp::from_unix_seconds(0).unwrap(),
+                    series: None,
+                },
+            }]))
+            .unwrap(),
+        ),
         authentication: Authentication::Open,
         confirmation: Confirmation::Skip,
         replacement: Replacement::Always,

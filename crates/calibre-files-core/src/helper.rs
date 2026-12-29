@@ -42,16 +42,29 @@ impl<'core, H: Hooks> Lease<'core, H> {
         }
     }
 
+    /// For the next work, once nobody waits for the last: a helper that isn't done with that may be
+    /// stuck, so it is left first.
+    pub(crate) fn renewed(&self) -> io::Result<Self> {
+        if self.finished.sender_count() > 1 {
+            self.core.leave(&self.helper);
+        }
+        self.core.helper()
+    }
+
     /// `None` once the helper has stopped.
     pub(crate) async fn run<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
+        self.submit(work).done().await
+    }
+
+    pub(crate) fn submit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Submitted<T> {
         let unfinished = self.unfinished.clone();
-        self.helper
-            .run(move || (work(), unfinished))
-            .await
-            .map(|(result, _)| result)
+        Submitted(self.helper.submit(move || (work(), unfinished)))
     }
 
     /// `None` once the helper has stopped.
@@ -96,6 +109,16 @@ impl<H: Hooks> Drop for Lease<'_, H> {
         if self.finished.sender_count() > 0 {
             self.core.leave(&self.helper);
         }
+    }
+}
+
+/// Goes on whether or not anyone waits for it.
+pub(crate) struct Submitted<T>(Option<Receiver<(T, Option<Sender<Infallible>>)>>);
+
+impl<T> Submitted<T> {
+    /// `None` once the helper has stopped. Dropped before it is ready, it can be asked again.
+    pub(crate) async fn done(&self) -> Option<T> {
+        self.0.as_ref()?.recv().await.ok().map(|(result, _)| result)
     }
 }
 
@@ -147,16 +170,16 @@ impl Helper {
         self.thread.take().is_some()
     }
 
-    async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    fn submit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<Receiver<T>> {
         let (result, done) = async_channel::bounded(1);
-        let sent = self
-            .jobs
-            .as_ref()
-            .map(|jobs| jobs.send(Box::new(move || drop(result.send_blocking(work())))));
-        match sent {
-            Some(Ok(())) => done.recv().await.ok(),
-            Some(Err(_)) | None => None,
-        }
+        self.jobs
+            .as_ref()?
+            .send(Box::new(move || drop(result.send_blocking(work()))))
+            .ok()
+            .map(|()| done)
     }
 }
 
@@ -184,8 +207,10 @@ mod tests {
     #[test]
     fn work_runs_on_the_named_helper_and_it_is_joined() {
         let helper = Helper::start().unwrap();
-        let name = block_on(helper.run(|| std::thread::current().name().map(str::to_owned)));
-        assert_eq!(name, Some(Some(HELPER_THREAD.to_owned())));
+        let name = helper
+            .submit(|| std::thread::current().name().map(str::to_owned))
+            .map(|done| block_on(done.recv()));
+        assert_eq!(name, Some(Ok(Some(HELPER_THREAD.to_owned()))));
         drop(helper);
     }
 
@@ -194,18 +219,13 @@ mod tests {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        use futures_lite::future::poll_once;
-
         let helper = Helper::start().unwrap();
         let finished = Arc::new(AtomicBool::new(false));
         let job_finished = Arc::clone(&finished);
-        assert_eq!(
-            block_on(poll_once(helper.run(move || {
-                std::thread::sleep(core::time::Duration::from_millis(100));
-                job_finished.store(true, Ordering::SeqCst);
-            }))),
-            None
-        );
+        drop(helper.submit(move || {
+            std::thread::sleep(core::time::Duration::from_millis(100));
+            job_finished.store(true, Ordering::SeqCst);
+        }));
         drop(helper);
         assert!(finished.load(Ordering::SeqCst));
     }
@@ -289,10 +309,7 @@ mod tests {
 
         use futures_lite::future::poll_once;
 
-        use crate::{
-            Admission, BookFile, Cancel, Core, Discovery, Milliseconds, Replace, ReportReason,
-            SendOptions, SessionId, SourcePolicy, StartSend,
-        };
+        use crate::{BookFile, Cancel, Core, ReportReason, SessionId, StartSend};
 
         let core = Core::new();
         let stuck = core.helper().unwrap();
@@ -300,19 +317,50 @@ mod tests {
         assert!(block_on(poll_once(stuck.run(move || released.recv()))).is_none());
         let session = core.request(StartSend {
             books: Box::new([BookFile("Never Read - Ann.txt".into())]),
-            options: SendOptions {
-                port: 0,
-                connect_timeout: Milliseconds(10_000),
-                admission: Admission::Open,
-                sources: SourcePolicy::default(),
-                discovery: Discovery::Off,
-                replace: Replace::Always,
-            },
+            options: options(),
         });
         drop(core.request(Cancel {
             session: SessionId(1),
         }));
         assert_eq!(block_on(session).unwrap().reason, ReportReason::Cancelled);
         assert!(!Rc::ptr_eq(&stuck.helper, &core.helper().unwrap().helper));
+    }
+
+    #[test]
+    fn chosen_books_are_read_although_the_helper_from_the_start_is_stuck() {
+        use async_io::Timer;
+        use futures_lite::{FutureExt, future::poll_once};
+
+        use crate::{BookFile, Core, Listen, ReportReason, SendChosen, SessionId};
+
+        let core = Core::new();
+        let mut session = core.request(Listen { options: options() });
+        assert!(block_on(poll_once(&mut session)).is_none());
+        let stuck = core.helper().unwrap();
+        let (_release, released) = mpsc::channel::<()>();
+        assert!(block_on(poll_once(stuck.run(move || released.recv()))).is_none());
+        drop(stuck);
+        drop(core.request(SendChosen {
+            session: SessionId(1),
+            books: Box::new([BookFile("Not There - Ann.txt".into())]),
+        }));
+        let reason = block_on(async { Some(session.await.unwrap().reason) }.or(async {
+            Timer::after(Duration::from_secs(20)).await;
+            None
+        }));
+        assert_eq!(reason, Some(ReportReason::NothingToSend));
+    }
+
+    fn options() -> crate::SendOptions {
+        use crate::{Admission, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy};
+
+        SendOptions {
+            port: 0,
+            connect_timeout: Milliseconds(10_000),
+            admission: Admission::Open,
+            sources: SourcePolicy::default(),
+            discovery: Discovery::Off,
+            replace: Replace::Always,
+        }
     }
 }

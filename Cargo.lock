@@ -368,6 +368,7 @@ version = "0.0.0"
 dependencies = [
  "async-executor",
  "async-io",
+ "calibre-files-book",
  "calibre-files-core",
  "calibre-files-frontend",
  "calibre-files-protocol",

@@ -13,9 +13,13 @@ mod drive;
 mod event;
 mod helper;
 mod hooks;
+mod marking;
 mod observe;
+mod picked;
 mod prepare;
 mod reading;
+mod ready;
+mod report;
 mod requests;
 mod run;
 mod sources;
@@ -25,17 +29,18 @@ use core::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 pub use api::{
-    Admission, AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel,
+    Admission, AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel, Chosen,
     ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery,
-    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, Milliseconds, ProblemKind,
-    Replace, ReportReason, SendOptions, SessionId, SessionReport, StartFailure, StartSend,
-    StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
+    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, Listen, MarkBooks, MarkError,
+    Marked, Milliseconds, ProblemKind, Replace, ReportReason, SendChosen, SendChosenError,
+    SendOptions, SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped,
+    UnknownSession, ValidateInputs, Validated,
 };
 pub use calibre_files_protocol::{
     BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,
-    LeftOut, ListFault, ReplacementAnswer, ReplacementQuestion, SessionError, sanitized,
+    LeftOut, ListFault, ReplacementAnswer, ReplacementQuestion, SessionError, Version, sanitized,
 };
-pub use event::{Address, AttemptFailure, DiscoveryStatus, Event, EventKind};
+pub use event::{Address, AttemptFailure, Departure, DiscoveryStatus, Event, EventKind, Mark};
 pub use helper::HELPER_THREAD;
 pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};
 pub use observe::Observer;

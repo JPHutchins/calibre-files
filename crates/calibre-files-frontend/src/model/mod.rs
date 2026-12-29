@@ -194,6 +194,10 @@ impl Model {
             EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
+            | EventKind::ReaderGone { .. }
+            | EventKind::ListRead
+            | EventKind::ListUnread { .. }
+            | EventKind::BooksMarked { .. }
             | EventKind::ReplacementRequested { .. } => self,
         }
     }
@@ -219,6 +223,10 @@ impl Model {
             | EventKind::DeviceConnected { .. }
             | EventKind::AttemptEnded { .. }
             | EventKind::ConfirmationRequested { .. }
+            | EventKind::ReaderGone { .. }
+            | EventKind::ListRead
+            | EventKind::ListUnread { .. }
+            | EventKind::BooksMarked { .. }
             | EventKind::BooksCompared { .. }
             | EventKind::ReplacementRequested { .. }
             | EventKind::ReplacementSettled { .. }

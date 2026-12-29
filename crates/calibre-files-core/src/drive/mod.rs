@@ -1,32 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+use core::cell::{OnceCell, RefCell};
 use core::net::{Ipv4Addr, SocketAddr};
 use std::io;
 use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use async_io::{Async, Timer};
 use calibre_files_protocol::{
-    Authentication, BookIndex, Books, Confirmation, DeviceIdentity, Input, Lpath, Millis, Plan,
+    Authentication, BookIndex, Confirmation, DeviceIdentity, Input, Millis, Password, Plan,
     Replacement,
 };
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
 use crate::abort::Abort;
-use crate::api::{BookFile, ReportReason, SessionId, Stopped};
+use crate::api::{ReportReason, SessionId, Stopped};
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
 use crate::event::EventKind;
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::marking::{Looked, Marking};
+use crate::picked::Picked;
+use crate::prepare::Prepared;
+use crate::ready::Ready;
 use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
 
 mod accept;
+mod chosen;
 mod control;
 mod discover;
+mod marks;
 
 use accept::{accepted, refused};
 use control::on_control;
@@ -43,21 +51,21 @@ pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) announcement: Option<Box<[u8]>>,
     pub(crate) sources: SourcePolicy,
     pub(crate) connect_timeout: Millis,
-    pub(crate) books: Books,
-    pub(crate) files: Box<[BookFile]>,
-    pub(crate) lpaths: Box<[Lpath]>,
-    pub(crate) plan_to_user: Box<[usize]>,
-    pub(crate) authentication: Authentication,
+    /// Set once, when the books are read.
+    pub(crate) ready: &'a OnceCell<Ready>,
+    pub(crate) password: Option<Password>,
     pub(crate) confirmation: Confirmation,
     pub(crate) replacement: Replacement,
     pub(crate) control: &'a Receiver<Control>,
     pub(crate) abort: &'a Abort,
-    pub(crate) helper: &'a Lease<'a, H>,
+    /// Of the latest marks until the books are chosen, then of those.
+    pub(crate) helper: RefCell<Rc<Lease<'a, H>>>,
     pub(crate) start: Instant,
 }
 
-#[derive(Clone)]
 pub(crate) struct Ended {
+    /// `None` when they weren't chosen.
+    pub(crate) picked: Option<Picked>,
     pub(crate) reason: ReportReason,
     pub(crate) outcomes: Box<[calibre_files_protocol::BookOutcome]>,
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
@@ -66,9 +74,13 @@ pub(crate) struct Ended {
 }
 
 pub(crate) struct Loop {
+    /// `None` until they are chosen.
+    pub(crate) picked: Option<Picked>,
+    pub(crate) marking: Option<Box<Marking>>,
     pub(crate) connection: Option<Connection>,
     pub(crate) attempts: u8,
-    pub(crate) connect_deadline: Millis,
+    /// `None` until the books are read.
+    pub(crate) connect_deadline: Option<Millis>,
     pub(crate) discovered: Box<[Ipv4Addr]>,
     pub(crate) cancels: Box<[Sender<Stopped>]>,
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
@@ -86,23 +98,31 @@ enum Wake {
     Accepted(io::Result<(Async<TcpStream>, SocketAddr)>),
     Datagram(io::Result<(Box<[u8]>, SocketAddr)>),
     Tick,
+    Read(Prepared),
+    Looked(Looked),
     Link(connection::Activity),
 }
 
-pub(crate) async fn drive<H: Hooks>(fixed: Fixed<'_, H>) -> Ended {
+/// Gives back the helper of the books to be sent.
+pub(crate) async fn drive<H: Hooks>(
+    fixed: Fixed<'_, H>,
+    picked: Option<Picked>,
+) -> (Ended, Rc<Lease<'_, H>>) {
     use core::convert::identity;
 
     let first = Loop {
+        connect_deadline: picked.is_some().then_some(fixed.connect_timeout),
+        picked,
+        marking: None,
         connection: None,
         attempts: 0,
-        connect_deadline: fixed.connect_timeout,
         discovered: Box::new([]),
         cancels: Box::new([]),
         device: None,
         accept_failures: 0,
         accepts_from: None,
     };
-    stream::unfold(Some(first), |state| {
+    let ended = stream::unfold(Some(first), |state| {
         let fixed = &fixed;
         async move {
             Some(match step(fixed, state?).await {
@@ -115,7 +135,8 @@ pub(crate) async fn drive<H: Hooks>(fixed: Fixed<'_, H>) -> Ended {
     .filter_map(identity)
     .next()
     .await
-    .unwrap_or_else(Ended::nothing_to_send)
+    .unwrap_or_else(|| Ended::stopped_before_listening(None, ReportReason::NothingToSend));
+    (ended, fixed.helper.into_inner())
 }
 
 async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
@@ -135,6 +156,8 @@ async fn step<H: Hooks>(fixed: &Fixed<'_, H>, mut state: Loop) -> Next {
         }
         Wake::Datagram(Ok(_)) => Next::Continue(state),
         Wake::Tick => tick(fixed, state).await,
+        Wake::Read(book) => chosen::read(fixed, state, book).await,
+        Wake::Looked(looked) => marks::looked(fixed, state, looked),
         Wake::Link(activity) => connection::on_activity(fixed, state, activity).await,
     }
 }
@@ -154,10 +177,11 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
             io::ErrorKind::BrokenPipe,
         ))));
     }
+    let helper = fixed.helper();
     if let Some(streaming) = state
         .connection
         .as_mut()
-        .and_then(|connection| connection.streaming(fixed.helper, fixed.core.hooks()))
+        .and_then(|connection| connection.streaming(&helper, fixed.core.hooks()))
     {
         return match fixed.control.try_recv() {
             Ok(control) => Wake::Control(control),
@@ -175,7 +199,7 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
         };
     }
     let timer = match &state.connection {
-        None => Some(state.connect_deadline),
+        None => state.connect_deadline,
         Some(connection) => connection.timer,
     };
     let requests = async {
@@ -211,13 +235,32 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
             None => future::pending().await,
         }
     };
-    requests.or(link).or(ticks).or(accepts).or(datagrams).await
+    let books = async {
+        match &state.picked {
+            Some(picked) => Wake::Read(picked.next().await),
+            None => future::pending().await,
+        }
+    };
+    let marks = async {
+        match &state.marking {
+            Some(marking) => Wake::Looked(marking.looked(fixed).await),
+            None => future::pending().await,
+        }
+    };
+    requests
+        .or(link)
+        .or(ticks)
+        .or(accepts)
+        .or(datagrams)
+        .or(books)
+        .or(marks)
+        .await
 }
 
 async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     let now = fixed.now();
     match &state.connection {
-        None if now >= state.connect_deadline => {
+        None if state.connect_deadline.is_some_and(|at| now >= at) => {
             fixed.core.trace_core(CoreTrace::ConnectDeadlinePassed);
             Next::Done(state.end(ReportReason::NoDevice))
         }
@@ -226,12 +269,12 @@ async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
     }
 }
 
-impl<H: Hooks> Fixed<'_, H> {
+impl<'a, H: Hooks> Fixed<'a, H> {
     pub(crate) fn now(&self) -> Millis {
         Millis(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
     }
 
-    fn instant(&self, at: Millis) -> Instant {
+    pub(crate) fn instant(&self, at: Millis) -> Instant {
         self.start
             .checked_add(Duration::from_millis(at.0))
             .unwrap_or(self.start)
@@ -241,13 +284,49 @@ impl<H: Hooks> Fixed<'_, H> {
         crate::api::Milliseconds(until.0.saturating_sub(self.now().0))
     }
 
-    fn plan(&self) -> Plan {
-        Plan {
-            books: self.books.clone(),
-            authentication: self.authentication.clone(),
+    /// Every chosen book was read, and none can be sent.
+    pub(crate) fn nothing_to_send(&self, state: &Loop) -> bool {
+        self.ready.get().is_none() && state.picked.as_ref().is_some_and(Picked::all_read)
+    }
+
+    pub(crate) fn connect_deadline(&self) -> Millis {
+        Millis(self.now().0.saturating_add(self.connect_timeout.0))
+    }
+
+    pub(crate) fn helper(&self) -> Rc<Lease<'a, H>> {
+        Rc::clone(&self.helper.borrow())
+    }
+
+    /// `false` when no thread could be started: the helper is then the one from before.
+    fn renew_helper(&self) -> bool {
+        self.helper()
+            .renewed()
+            .inspect_err(|error| {
+                self.core.trace_core(CoreTrace::HelperFailed {
+                    kind: error.kind().into(),
+                });
+            })
+            .map(|helper| self.helper.replace(Rc::new(helper)))
+            .is_ok()
+    }
+
+    /// With a challenge of its own, so that the answer to an earlier one can't be repeated. `None`
+    /// without randomness for it.
+    fn plan(&self) -> Option<Plan> {
+        use crate::challenge::challenge;
+
+        Some(Plan {
+            books: self.ready.get().map(|ready| ready.books.clone()),
+            authentication: match &self.password {
+                None => Authentication::Open,
+                Some(password) => Authentication::Password {
+                    password: password.clone(),
+                    challenge: challenge()?,
+                },
+            },
             confirmation: self.confirmation,
             replacement: self.replacement,
-        }
+        })
     }
 
     pub(crate) fn emit(&self, kind: EventKind) {
@@ -255,13 +334,9 @@ impl<H: Hooks> Fixed<'_, H> {
     }
 
     pub(crate) fn user_index(&self, book: BookIndex) -> BookIndex {
-        BookIndex(
-            usize::try_from(book.0)
-                .ok()
-                .and_then(|planned| self.plan_to_user.get(planned))
-                .and_then(|user| u32::try_from(*user).ok())
-                .unwrap_or(book.0),
-        )
+        self.ready
+            .get()
+            .map_or(book, |ready| ready.user_index(book))
     }
 }
 
@@ -270,6 +345,8 @@ impl Loop {
         Self {
             cancels: self.cancels.iter().cloned().chain([reply]).collect(),
             connection: self.connection.map(Connection::settled),
+            picked: self.picked.map(Picked::given_up),
+            marking: None,
             ..self
         }
     }
@@ -283,6 +360,7 @@ impl Loop {
 
     pub(crate) fn end(self, reason: ReportReason) -> Ended {
         Ended {
+            picked: self.picked,
             reason,
             outcomes: Box::new([]),
             device: self.device,
@@ -293,12 +371,9 @@ impl Loop {
 }
 
 impl Ended {
-    pub(crate) fn nothing_to_send() -> Self {
-        Self::stopped_before_listening(ReportReason::NothingToSend)
-    }
-
-    pub(crate) fn stopped_before_listening(reason: ReportReason) -> Self {
+    pub(crate) fn stopped_before_listening(picked: Option<Picked>, reason: ReportReason) -> Self {
         Self {
+            picked,
             reason,
             outcomes: Box::new([]),
             device: None,

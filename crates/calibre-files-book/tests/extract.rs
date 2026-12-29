@@ -5,10 +5,11 @@
 
 mod common;
 
-use std::io::Cursor;
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use calibre_files_book::{
-    BOOK_UUID_NAMESPACE, BookTrace, Bound, Element, FallbackReason, Text, extract,
+    BOOK_UUID_NAMESPACE, BookTrace, Bound, Element, FallbackReason, Text, book_uuid, describe,
+    extract,
 };
 use common::{epub_with_opf, opf};
 use rstest::rstest;
@@ -193,4 +194,50 @@ fn a_decomposed_rootfile_path_finds_its_entry() {
         metadata_texts(book),
         [(1, "dc:title".into(), "Found".into())]
     );
+}
+
+struct Counting {
+    book: Cursor<Vec<u8>>,
+    read: usize,
+}
+
+impl Read for Counting {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.book.read(buffer)?;
+        self.read += read;
+        Ok(read)
+    }
+}
+
+impl Seek for Counting {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.book.seek(position)
+    }
+}
+
+#[rstest]
+#[case::the_metadata_of_an_epub("book.epub", 512 * 1024)]
+#[case::nothing_of_another_format("book.txt", 0)]
+fn a_book_is_described_as_when_it_is_extracted_but_without_reading_it_all(
+    #[case] file_name: &str,
+    #[case] most: usize,
+) {
+    let mut book = Counting {
+        book: Cursor::new(common::archive(&[
+            common::Member::stored("OEBPS/chapter.xhtml", &vec![b' '; 4 * 1024 * 1024]),
+            common::Member::stored("META-INF/container.xml", common::CONTAINER.as_bytes()),
+            common::Member::stored(
+                "OEBPS/content.opf",
+                opf("<dc:title>Found</dc:title>").as_bytes(),
+            ),
+        ])),
+        read: 0,
+    };
+    let described = describe(&mut book, file_name);
+    assert!(book.read <= most, "{read}", read = book.read);
+    let extracted = extract(&mut book, file_name).unwrap();
+    assert_eq!(described.file_name, extracted.metadata.file_name);
+    assert_eq!(described.package, extracted.metadata.package);
+    assert_eq!(described.traces, extracted.traces);
+    assert_eq!(book_uuid(&mut book), Ok(extracted.metadata.uuid));
 }
