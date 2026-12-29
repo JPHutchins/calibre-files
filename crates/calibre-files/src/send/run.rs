@@ -9,25 +9,22 @@ use core::pin::Pin;
 use core::time::Duration;
 use std::time::Instant;
 
-use async_channel::{Receiver, Sender};
+use async_channel::Receiver;
 use async_executor::LocalExecutor;
 use async_signal::{Signal, Signals};
-use calibre_files_core::{
-    BookFile, Core, Event, Hooks, Observer, SendOptions, StartSend, ValidateInputs, Validated,
-};
-use calibre_files_frontend::{
-    Action, CoreRequest, Ending, Frontend, Input, Model, Output, Timer, Unstarted, View,
-};
-use futures_lite::{Stream, StreamExt, future, stream};
+use calibre_files_core::{BookFile, Core, Event, Hooks, Observer, SendOptions};
+use calibre_files_frontend::{Action, Ending, Frontend, Input, Model, Output, Timer, View};
+use futures_lite::{StreamExt, future};
 
 use super::Plan;
 use super::confirm::{Asker, Press};
 use super::early::{AnswersAboutBooks, UNREAD};
+use super::perform::Session;
 use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
 
-enum Heard {
+pub(super) enum Heard {
     Input(Input),
     Press(Press),
 }
@@ -150,13 +147,6 @@ enum Closed {
     Undrawn,
 }
 
-struct Session<'a, 'executor, H, A> {
-    executor: &'a LocalExecutor<'executor>,
-    core: &'executor Core<H>,
-    asker: &'executor A,
-    hint_after: Duration,
-}
-
 impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     async fn send<F: Frontend<Error: Display>>(
         &self,
@@ -261,97 +251,6 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             }
             Err(Halt::Failed(error)) => Err(error),
             Ok(_) => future::pending().await,
-        }
-    }
-
-    /// Beside the stops, which can't wait for a file that never opens.
-    fn check(&self, books: Box<[BookFile]>, inputs: &Sender<Heard>) {
-        let core = self.core;
-        let checked = inputs.clone();
-        self.executor
-            .spawn(async move {
-                let input = match core.request(ValidateInputs { books }).await {
-                    Ok(Validated) => Input::Checked,
-                    Err(invalid) => Input::Unstarted(Unstarted::Invalid(invalid)),
-                };
-                drop(checked.send(Heard::Input(input)).await);
-            })
-            .detach();
-    }
-
-    /// A refusal to start arrives as an input too.
-    fn start(
-        &self,
-        books: Box<[BookFile]>,
-        options: SendOptions,
-        observer: &'executor Observer<Event>,
-        inputs: &Sender<Heard>,
-    ) {
-        self.forward(
-            stream::unfold(observer, |observer| async move {
-                observer
-                    .next()
-                    .await
-                    .map(|event| (Heard::Input(Input::Event(event)), observer))
-            }),
-            inputs,
-        );
-        let core = self.core;
-        let refusals = inputs.clone();
-        self.executor
-            .spawn(async move {
-                if let Err(error) = core.request(StartSend { books, options }).await {
-                    drop(
-                        refusals
-                            .send(Heard::Input(Input::Unstarted(Unstarted::Refused(error))))
-                            .await,
-                    );
-                }
-            })
-            .detach();
-    }
-
-    fn forward(&self, stream: impl Stream<Item = Heard> + 'executor, inputs: &Sender<Heard>) {
-        let inputs = inputs.clone();
-        self.executor
-            .spawn(async move {
-                stream.for_each(|input| drop(inputs.try_send(input))).await;
-            })
-            .detach();
-    }
-
-    fn perform(&self, output: &Output, inputs: &Sender<Heard>) {
-        match output {
-            Output::Request(CoreRequest::Confirm(confirm)) => drop(self.core.request(*confirm)),
-            Output::Request(CoreRequest::Replace(answer)) => drop(self.core.request(*answer)),
-            Output::Request(CoreRequest::Cancel(cancel) | CoreRequest::Abort(cancel)) => {
-                drop(self.core.request(*cancel));
-            }
-            Output::Start(timer @ Timer::FirewallHint) => {
-                let due = inputs.clone();
-                let (timer, after) = (*timer, self.hint_after);
-                self.executor
-                    .spawn(async move {
-                        async_io::Timer::after(after).await;
-                        drop(due.send(Heard::Input(Input::Due(timer))).await);
-                    })
-                    .detach();
-            }
-            Output::Ask(_) => {
-                let asker = self.asker;
-                let answers = inputs.clone();
-                self.executor
-                    .spawn(async move {
-                        let answer = asker.answer().await;
-                        drop(
-                            answers
-                                .send(Heard::Input(Input::Action(Action::Answer(answer))))
-                                .await,
-                        );
-                    })
-                    .detach();
-            }
-            Output::Observed(_) | Output::Notice(_) | Output::Ended(_) => {}
         }
     }
 }
