@@ -416,6 +416,33 @@ fn nothing_that_can_be_sent_ends_a_session_in_a_handshake() {
     assert_eq!(report.reason, ReportReason::NothingToSend);
 }
 
+#[rstest]
+#[case::which_hangs_up(b"", false)]
+#[case::which_answers_nonsense(b"2[]", true)]
+fn a_handshake_that_fails_once_nothing_can_be_sent_ends_the_session(
+    #[case] answer: &'static [u8],
+    #[case] is_told: bool,
+) {
+    use futures_lite::AsyncWriteExt;
+
+    let (report, told) = choosing(options(Admission::Open), async move |choosing| {
+        let mut link = connect(choosing.port).await;
+        link.readable().await.unwrap();
+        assert_eq!(choosing.send(&nameless()).await, Ok(Chosen));
+        async_io::Timer::after(core::time::Duration::from_millis(200)).await;
+        link.write_all(answer).await.unwrap();
+        drop(link);
+        until(&choosing.observer, |kind| match kind {
+            EventKind::AttemptEnded { .. } => Some(true),
+            EventKind::SessionEnded { .. } => Some(false),
+            _ => None,
+        })
+        .await
+    });
+    assert_eq!(report.reason, ReportReason::NothingToSend);
+    assert_eq!(told, is_told);
+}
+
 #[test]
 fn ten_failed_attempts_while_the_books_are_chosen_end_the_session() {
     let (report, sent) = choosing(options(Admission::Open), async |choosing| {
