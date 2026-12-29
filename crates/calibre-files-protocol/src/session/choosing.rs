@@ -7,7 +7,7 @@ use super::{Books, Confirmation, InputKind, Millis, Plan};
 
 impl Session {
     pub(super) fn wait_for_the_books(self, keepalive: Keepalive) -> Transition {
-        self.ask(About::Books, None, keepalive)
+        self.ask(About::Books, keepalive)
     }
 
     /// Ignored once the session closes: they came too late.
@@ -32,12 +32,17 @@ impl Session {
         match (self.phase, self.plan.confirmation) {
             (
                 Phase::Asking {
-                    about: About::Reader,
+                    about: About::Reader { .. },
                     keepalive,
                     ..
                 },
                 Confirmation::Ask { timeout },
-            ) => self.ask(About::Reader, Some(now.after(timeout)), keepalive),
+            ) => self.ask(
+                About::Reader {
+                    until: Some(now.after(timeout)),
+                },
+                keepalive,
+            ),
             (
                 Phase::Asking {
                     about: About::Books,

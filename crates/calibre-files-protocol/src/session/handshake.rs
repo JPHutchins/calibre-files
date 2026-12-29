@@ -86,7 +86,7 @@ impl Session {
                     Confirmation::Skip => session.list_or_books(now),
                     Confirmation::Ask { timeout } => {
                         let until = session.plan.books.is_some().then(|| now.after(timeout));
-                        session.ask(About::Reader, until, Keepalive::next(now))
+                        session.ask(About::Reader { until }, Keepalive::next(now))
                     }
                 }),
         })

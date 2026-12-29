@@ -11,10 +11,10 @@ use core::net::Ipv4Addr;
 use calibre_files_book::Text;
 use calibre_files_core::{
     Address, AnswerReplacement, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome,
-    BookReport, Cancel, ConfirmDevice, ConnectedDevice, DeviceIdentity, DeviceText,
+    BookReport, Cancel, ConfirmDevice, ConnectedDevice, Departure, DeviceIdentity, DeviceText,
     DiscoveryStatus, Event, EventKind, Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind,
-    LeftOut, ListFault, Milliseconds, ProblemKind, ReplacementAnswer, ReplacementQuestion,
-    ReportReason, SessionError, SessionId, SessionReport, StartFailure, StartSendError,
+    LeftOut, ListFault, Mark, Milliseconds, ProblemKind, ReplacementAnswer, ReplacementQuestion,
+    ReportReason, SessionError, SessionId, SessionReport, StartFailure, StartSendError, Version,
 };
 use calibre_files_frontend::{
     Action, Answer, Book, BookState, Confirming, CoreRequest, EndReason, Ending, Input, Listening,
@@ -131,6 +131,25 @@ fn kinds() -> Vec<EventKind> {
         },
         EventKind::ConfirmationRequested {
             remaining: Some(Milliseconds(120_000)),
+        },
+        EventKind::ConfirmationRequested { remaining: None },
+        EventKind::ReaderGone {
+            from: READER,
+            why: Departure::Left(SessionError::PeerClosed { awaiting: None }),
+        },
+        EventKind::ReaderGone {
+            from: READER,
+            why: Departure::TurnedAway,
+        },
+        EventKind::ListRead,
+        EventKind::ListUnread {
+            fault: ListFault::Broken,
+        },
+        EventKind::BooksMarked {
+            marks: Box::new([Version::Same, Version::Different].map(|version| Mark {
+                file: file(),
+                version,
+            })),
         },
         EventKind::BooksCompared {
             same: Box::new([BookIndex(0)]),
@@ -352,6 +371,7 @@ fn session_errors() -> Vec<SessionError> {
             InputKind::ExtendConfirmation,
             InputKind::BookStreamed,
             InputKind::StreamFailed,
+            InputKind::Books,
         ]
         .map(|input| SessionError::OutOfOrderInput { input }),
     )

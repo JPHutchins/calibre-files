@@ -6,27 +6,18 @@ use super::machine::{About, Ending, Keepalive, Limits, Phase, Session, Transitio
 use super::{LIST_DEADLINE, Millis, Output, ReplacementAnswer, ReplacementQuestion};
 
 impl Session {
-    pub(super) fn ask(
-        self,
-        about: About,
-        until: Option<Millis>,
-        keepalive: Keepalive,
-    ) -> Transition {
+    pub(super) fn ask(self, about: About, keepalive: Keepalive) -> Transition {
         let (asked, awaiting) = match about {
-            About::Reader => (self.asked, Some(Output::AwaitingConfirmation { until })),
+            About::Reader { until } => (self.asked, Some(Output::AwaitingConfirmation { until })),
             About::Books => (self.asked, None),
-            About::List(question) => (
+            About::List { question, until } => (
                 Some(question),
-                until.map(|until| Output::AwaitingReplacement { question, until }),
+                Some(Output::AwaitingReplacement { question, until }),
             ),
         };
         Transition::idle(Self { asked, ..self })
             .extend(awaiting)
-            .enter(Phase::Asking {
-                about,
-                until,
-                keepalive,
-            })
+            .enter(Phase::Asking { about, keepalive })
     }
 
     pub(super) fn settle(
