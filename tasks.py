@@ -14,6 +14,7 @@ if "CALIBRE_FILES_DEV_SHELL" not in os.environ and not any(
 	sys.exit("calibre-files: run camas inside the dev shell, e.g. `nix develop -c camas <task>`")
 
 TARGET_DIR = Path(__file__).parent / "target"
+FUZZ_MANIFEST = Path(__file__).parent / "fuzz" / "Cargo.toml"
 
 
 def cargo(cmd: str, cell: str) -> Task:
@@ -24,7 +25,7 @@ fmt = Task("cargo fmt --all", mutates=True)
 fmt_check = Task("cargo fmt --all --check")
 clippy = cargo("cargo clippy --workspace --all-targets --locked -- -D warnings", "clippy")
 test = cargo("cargo test --workspace --locked", "test")
-deny = Task("cargo deny check")
+deny = Task("cargo deny check") + Task(f"cargo deny --manifest-path {shlex.quote(str(FUZZ_MANIFEST))} check")
 reuse = Task("reuse lint")
 nix_fmt = Task("treefmt", mutates=True)
 nix_fmt_check = Task("treefmt --ci")
@@ -70,7 +71,7 @@ advisories_root = Task(ADVISORIES.format(out=layout.job("advisories_root"), mani
 advisories_fuzz = Task(
 	ADVISORIES.format(
 		out=layout.job("advisories_fuzz"),
-		manifest=f"--manifest-path {Path(__file__).parent / 'fuzz' / 'Cargo.toml'} ",
+		manifest=f"--manifest-path {shlex.quote(str(FUZZ_MANIFEST))} ",
 	),
 	mutates=True,
 )

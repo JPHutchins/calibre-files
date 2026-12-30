@@ -26,7 +26,6 @@ clippy = Task(
 	f"cargo clippy --manifest-path {MANIFEST} --all-targets --locked -- -D warnings",
 	env={"CARGO_TARGET_DIR": f"{TARGET_DIR / 'fuzz-clippy'}"},
 )
-deny = Task(f"cargo deny --manifest-path {MANIFEST} check")
 build = Task(CARGO_FUZZ.format("build"), cwd=NIGHTLY, env=FUZZ_ENV)
 smoke = Parallel(
 	Task(
@@ -80,7 +79,7 @@ tasks_check = (
 	| Task("uv run mypy tasks.py")
 )
 fix = fmt | tasks_fix
-check = fmt_check | clippy | deny | tasks_check
+check = fmt_check | clippy | tasks_check
 ci = check + build + smoke
 all = fix + check
 
