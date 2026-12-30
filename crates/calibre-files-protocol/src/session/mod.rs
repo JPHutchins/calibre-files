@@ -10,6 +10,7 @@ mod list;
 mod machine;
 mod phase;
 mod question;
+mod quiet;
 mod transition;
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,7 @@ use crate::{
 
 pub use comparison::{Listed, Version};
 pub use machine::Session;
-pub(crate) use phase::NoBookBytes;
+pub(crate) use quiet::Quiet;
 
 /// A monotonic instant, or a span, by the executor's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -46,6 +47,7 @@ pub struct Plan {
     pub authentication: Authentication,
     pub confirmation: Confirmation,
     pub replacement: Replacement,
+    pub after: AfterBooks,
 }
 
 /// ```
@@ -100,10 +102,18 @@ pub enum Replacement {
     Never,
 }
 
+/// Also when none of the books was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterBooks {
+    Eject,
+    /// The reader stays, and the session waits for the next [`Input::Books`]. A cancel still ends it.
+    GoOn,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input<'bytes> {
     Received(&'bytes [u8]),
-    /// The books of a session that started without them.
+    /// The books of a session that has none, as it started without them or is through with the last.
     Books(&'bytes Books),
     /// The executor's clock reached a [`Output::Timer`] instant, or later.
     Tick,
@@ -158,11 +168,15 @@ pub enum Output {
     },
     ReplacementSettled(ReplacementAnswer),
     Outcome(BookOutcome),
+    /// With [`AfterBooks::GoOn`], in place of the end. As in [`SessionEnd::outcomes`].
+    BooksDone {
+        outcomes: Box<[BookOutcome]>,
+    },
     Trace(ProtocolTrace),
     End(SessionEnd),
 }
 
-/// An answer names its question, so that it can't settle another one.
+/// An answer names its question, so that it can't settle another one of the same send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ReplacementQuestion {
     /// Every book in [`OnReader::different`].
@@ -186,7 +200,8 @@ pub struct DeviceIdentity {
     pub device_version: DeviceText,
 }
 
-/// The books to be sent that the reader has by its own list, in order. A book of a format that it
+/// The books to be sent that the reader has, by what it was sent on this connection or else by its
+/// own list, in order. A book of a format that it
 /// doesn't accept isn't compared.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct OnReader {
@@ -232,7 +247,7 @@ pub enum ListFault {
 }
 
 /// `outcomes` has exactly one entry per planned book, in order; none when the session ended without
-/// books.
+/// books, or after [`Output::BooksDone`] had told theirs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SessionEnd {
     pub reason: EndReason,

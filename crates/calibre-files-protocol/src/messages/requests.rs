@@ -3,7 +3,7 @@
 
 use serde::{Serialize, Serializer};
 
-use super::{BookLength, Empty, FreeSpaceBarrier, Opcode, WireMetadata};
+use super::{BookLength, Empty, Opcode, WireMetadata};
 use crate::{Frame, Lpath};
 
 /// The calibre version calibre-files advertises: the one every recorded session ran against,
@@ -93,11 +93,7 @@ impl core::fmt::Debug for Challenge {
 }
 
 impl Eject {
-    pub(crate) fn after(_answered: FreeSpaceBarrier) -> Self {
-        Self(())
-    }
-
-    pub(crate) fn before_books(_nothing_written: crate::session::NoBookBytes) -> Self {
+    pub(crate) fn over(_link: crate::session::Quiet) -> Self {
         Self(())
     }
 }

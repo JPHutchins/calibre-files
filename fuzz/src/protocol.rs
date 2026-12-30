@@ -4,11 +4,12 @@
 use core::num::NonZeroU16;
 
 use calibre_files_protocol::{
-    Answer, Authentication, Authors, BookCountReply, BookLength, BookUuid, Books, Challenge,
-    Confirmation, Decision, DeviceInformationReply, Empty, EndReason, Frame, FrameDecoder,
-    FreeSpaceReply, InitializationInfoReply, Input, ListFault, ListedBook, Lpath, Millis, Opcode,
-    OutgoingBook, Output, Password, Plan, Replacement, ReplacementQuestion, Session, Timestamp,
-    WireMetadata, WireText, announcement, decode_answer, decode_unprompted, parse_hello,
+    AfterBooks, Answer, Authentication, Authors, BookCountReply, BookLength, BookUuid, Books,
+    Challenge, Confirmation, Decision, DeviceInformationReply, Empty, EndReason, Frame,
+    FrameDecoder, FreeSpaceReply, InitializationInfoReply, Input, ListFault, ListedBook, Lpath,
+    Millis, Opcode, OutgoingBook, Output, Password, Plan, ProtocolTrace, Replacement,
+    ReplacementQuestion, Session, Timestamp, WireMetadata, WireText, announcement, decode_answer,
+    decode_unprompted, parse_hello,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -95,9 +96,9 @@ pub fn discovery(input: &[u8]) {
 
 /// # Panics
 ///
-/// Unless the session ends exactly once, with exactly one outcome per book, or none when it never
-/// took the books, never ejects in the
-/// same step as book bytes, fails no handshake once the device has identified itself, and says
+/// Unless the session ends exactly once, tells exactly one outcome per book each time that it takes
+/// them, never ejects in the same step as book bytes, nor after a book before it was told the
+/// free space, fails no handshake once the device has identified itself, and says
 /// nothing after.
 pub fn session(input: &[u8]) {
     let Some((setup, script)) = input.split_first() else {
@@ -136,8 +137,23 @@ pub fn session(input: &[u8]) {
         })
         .collect();
     assert_eq!(ends.len(), 1);
-    let settled = ends.iter().map(|end| end.outcomes.len()).sum::<usize>();
-    assert!(settled == books || (settled == 0 && !starts_with_them));
+    let settled: Vec<usize> = outputs
+        .iter()
+        .flatten()
+        .filter_map(|output| match output {
+            Output::BooksDone { outcomes } => Some(outcomes.len()),
+            Output::End(end) => Some(end.outcomes.len()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        settled
+            .iter()
+            .all(|&outcomes| outcomes == books || outcomes == 0)
+    );
+    assert!(!starts_with_them || settled.first() == Some(&books));
+    assert!(settled.len() == 1 || setup & 0b1000_0000 != 0);
+    let settled: usize = settled.into_iter().sum();
     assert!(
         !(ends
             .iter()
@@ -163,13 +179,17 @@ pub fn session(input: &[u8]) {
     assert_eq!(outcome_count, settled);
     assert_eq!(
         outcomes,
-        (0..u32::try_from(settled).expect("few books")).collect()
+        (0..u32::try_from(settled.min(books)).expect("few books")).collect()
     );
     assert!(outputs.iter().all(|step| {
         !(step
             .iter()
             .any(|output| matches!(output, Output::Stream { .. }))
             && step.iter().any(is_eject))
+    }));
+    let told: Vec<&Output> = outputs.iter().flatten().collect();
+    assert!(told.iter().enumerate().all(|(index, output)| {
+        !is_eject(output) || told.get(..index).is_some_and(is_past_the_books)
     }));
     assert!(
         outputs
@@ -179,6 +199,23 @@ pub fn session(input: &[u8]) {
             .nth(1)
             .is_none()
     );
+}
+
+/// Whether the last request that belongs to a book, if any, was for the free space, and is answered.
+fn is_past_the_books(before: &[&Output]) -> bool {
+    let asks = |output: &&Output, opcode| matches!(output, Output::Send(frame) if frame.body().starts_with(opcode));
+    before
+        .iter()
+        .rposition(|output| asks(output, b"[8,"))
+        .is_none_or(|book| {
+            before
+                .iter()
+                .skip(book)
+                .skip_while(|output| !asks(output, b"[5,"))
+                .any(|output| {
+                    matches!(output, Output::Trace(ProtocolTrace::FrameReceived { opcode, .. }) if *opcode != u8::from(Opcode::Noop))
+                })
+        })
 }
 
 fn is_eject(output: &Output) -> bool {
@@ -209,6 +246,11 @@ fn plan(setup: u8, books: Option<Books>) -> Plan {
             _ => Replacement::Ask {
                 timeout: Millis(120_000),
             },
+        },
+        after: if setup & 0b1000_0000 == 0 {
+            AfterBooks::Eject
+        } else {
+            AfterBooks::GoOn
         },
     }
 }

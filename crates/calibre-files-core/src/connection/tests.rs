@@ -58,8 +58,8 @@ fn a_book_and_a_link_that_fail_alike_are_told_apart() {
 
 fn plan() -> Plan {
     use calibre_files_protocol::{
-        Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Lpath, OutgoingBook,
-        Replacement, Timestamp, WireMetadata, WireText,
+        AfterBooks, Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Lpath,
+        OutgoingBook, Replacement, Timestamp, WireMetadata, WireText,
     };
 
     let text = |text| WireText::new(text).unwrap();
@@ -82,6 +82,7 @@ fn plan() -> Plan {
         authentication: Authentication::Open,
         confirmation: Confirmation::Skip,
         replacement: Replacement::Always,
+        after: AfterBooks::Eject,
     }
 }
 

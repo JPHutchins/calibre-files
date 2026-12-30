@@ -3,12 +3,13 @@
 
 use serde::de::DeserializeOwned;
 
-use super::list::List;
+use super::comparison::Delivered;
+use super::list::{List, Verdict};
 pub(super) use super::phase::{About, Ending, Keepalive, Limits, Owed, Phase, StaleReply};
 pub(super) use super::transition::Transition;
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
-    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, REPLY_DEADLINE,
+    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, Quiet, REPLY_DEADLINE,
     ReplacementAnswer, ReplacementQuestion, SessionEnd, SessionError,
 };
 use crate::messages::Request;
@@ -25,11 +26,14 @@ pub struct Session {
     pub(super) fates: Box<[Fate]>,
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
+    /// None from a `SEND_BOOK` until the reader answers the `FREE_SPACE` after the last book.
+    pub(super) quiet: Option<Quiet>,
     pub(super) list: List,
-    /// The question that `list` led to, open or settled.
+    pub(super) verdict: Verdict,
+    pub(super) delivered: Delivered,
+    /// The last question that `list` led to, open or settled.
     pub(super) asked: Option<ReplacementQuestion>,
-    /// Set by a graceful cancel, by declining the reader, or by leaving every book out for a list
-    /// that couldn't be read; every clean close ends with it.
+    /// Every clean close ends with it.
     pub(super) ending: Ending,
 }
 
@@ -50,7 +54,10 @@ impl Session {
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
+            quiet: Some(Quiet::before_any_book()),
             list: List::NotRead,
+            verdict: Verdict::Open,
+            delivered: Delivered::default(),
             asked: None,
             ending: Ending::Completed,
         })
@@ -305,20 +312,9 @@ impl Session {
     }
 
     pub(super) fn end(self, reason: EndReason) -> Transition {
-        let in_flight = matches!(self.phase, Phase::AwaitingSendOk { .. } | Phase::Streaming);
         let decided = self.fates.len();
         let unconfirmed = self.unconfirmed;
-        let outcomes: Box<[BookOutcome]> = (0..self.planned().len())
-            .map(|index| BookOutcome {
-                book: BookIndex::of(index),
-                fate: match self.fates.get(index) {
-                    _ if unconfirmed == Some(index) => Fate::PossiblyPartial,
-                    Some(fate) => fate.clone(),
-                    None if index == decided && in_flight => Fate::PossiblyPartial,
-                    None => Fate::NotSent,
-                },
-            })
-            .collect();
+        let outcomes = self.outcomes();
         let unknown = self.unknown_fields_of_the_list_read_so_far();
         Transition::idle(self)
             .unknown_fields(Opcode::Ok.into(), unknown)
@@ -331,6 +327,22 @@ impl Session {
                     .map(|(_, outcome)| Output::Outcome(outcome.clone())),
             )
             .push(Output::End(SessionEnd { reason, outcomes }))
+    }
+
+    /// Of every planned book, if the session ended now.
+    pub(super) fn outcomes(&self) -> Box<[BookOutcome]> {
+        let in_flight = matches!(self.phase, Phase::AwaitingSendOk { .. } | Phase::Streaming);
+        (0..self.planned().len())
+            .map(|index| BookOutcome {
+                book: BookIndex::of(index),
+                fate: match self.fates.get(index) {
+                    _ if self.unconfirmed == Some(index) => Fate::PossiblyPartial,
+                    Some(fate) => fate.clone(),
+                    None if index == self.fates.len() && in_flight => Fate::PossiblyPartial,
+                    None => Fate::NotSent,
+                },
+            })
+            .collect()
     }
 
     pub(super) fn wake(&self) -> Option<Millis> {

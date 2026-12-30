@@ -19,6 +19,7 @@ ORACLE = "nix develop ..#oracle -c uv run python -m wire_oracle"
 CHOOSE = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.choosing"
 OURS = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.ours"
 SHIPPED = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.shipped"
+GO_ON = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.going_on"
 REPLACE = "nix develop ..#oracle-calibre-files -c uv run python -m wire_oracle.replacing"
 TARGET = Path(__file__).parent.parent / "target"
 PYTHON = by_suffix((".py",))
@@ -86,10 +87,12 @@ replace_chain = Sequential(
 choose_chain = Sequential(
 	*(Task(f"{CHOOSE} check {name} --variant {variant}") for name in CHOOSING for variant in VARIANTS)
 )
+go_on_chain = Sequential(*(Task(f"{GO_ON} --variant {variant}") for variant in VARIANTS))
 ours_chain = Sequential(
 	*ours((*RECORDED, *scripted_runs())),
 	replace_chain,
 	choose_chain,
+	go_on_chain,
 	loopback_reference,
 	loopback_shipped_reference,
 )

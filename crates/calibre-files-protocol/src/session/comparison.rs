@@ -18,6 +18,10 @@ pub(super) struct Comparison {
     unknown: IgnoredFields,
 }
 
+/// What was sent on this connection, whatever the reader's list says.
+#[derive(Default)]
+pub(super) struct Delivered(BTreeMap<Name, Listed>);
+
 /// In lower case: the storage of many readers doesn't tell `A.epub` from `a.epub`.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Name(Box<str>);
@@ -104,13 +108,29 @@ impl Comparison {
         self.found.get(&Name::of(lpath))
     }
 
+    pub(super) fn is_of_every_name(&self) -> bool {
+        self.wanted.is_none()
+    }
+
+    /// Its unknown fields were traced.
+    pub(super) fn traced(self) -> Self {
+        Self {
+            unknown: IgnoredFields::default(),
+            ..self
+        }
+    }
+
     pub(super) fn on_reader<'plan>(
         &self,
+        delivered: &Delivered,
         books: impl Iterator<Item = (BookIndex, &'plan OutgoingBook)>,
     ) -> OnReader {
         let (same, different): (Vec<_>, Vec<_>) = books
             .filter_map(|(index, book)| {
-                Some((index, self.find(&book.lpath)?.version(book.metadata.uuid)))
+                let listed = delivered
+                    .find(&book.lpath)
+                    .or_else(|| self.find(&book.lpath))?;
+                Some((index, listed.version(book.metadata.uuid)))
             })
             .partition(|(_, version)| *version == Version::Same);
         let indices =
@@ -119,6 +139,21 @@ impl Comparison {
             same: indices(same),
             different: indices(different),
         }
+    }
+}
+
+impl Delivered {
+    pub(super) fn with<'plan>(self, books: impl Iterator<Item = &'plan OutgoingBook>) -> Self {
+        Self(
+            self.0
+                .into_iter()
+                .chain(books.map(|book| (Name::of(&book.lpath), Listed(Some(book.metadata.uuid)))))
+                .collect(),
+        )
+    }
+
+    pub(super) fn find(&self, lpath: &Lpath) -> Option<&Listed> {
+        self.0.get(&Name::of(lpath))
     }
 }
 

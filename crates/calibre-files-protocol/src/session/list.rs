@@ -18,52 +18,63 @@ use crate::{
 pub(super) enum List {
     NotRead,
     Reading(Comparison),
-    /// Before the books are known.
+    /// Every name on it, and not only those of the books to be sent.
     Read(Comparison),
+    /// It isn't asked for again.
+    GivenUp(ListFault),
+}
+
+/// On the books to be sent.
+pub(super) enum Verdict {
+    /// Every book is left out when the list was given up.
+    Open,
     /// Each book in it is left out.
     Different(Box<[BookIndex]>),
-    /// Every book is left out.
-    GivenUp(ListFault),
-    /// The user said to send whatever it says.
+    /// The user said to send whatever the list says.
     Overruled,
 }
 
 impl Session {
     pub(super) fn list_or_books(self, now: Millis) -> Transition {
-        match (&self.plan.books, self.plan.replacement, &self.list) {
-            (None, _, List::NotRead) => self.read_the_list(now),
-            (None, _, _) => self.wait_for_the_books(Keepalive::next(now)),
-            (Some(_), Replacement::Ask { .. } | Replacement::Never, List::NotRead)
-                if self.accepted_books().next().is_some() =>
-            {
-                self.read_the_list(now)
+        match (
+            &self.plan.books,
+            self.plan.replacement,
+            &self.verdict,
+            &self.list,
+        ) {
+            (None, _, _, List::NotRead) => self.read_the_list(now),
+            (None, _, _, List::Reading(_) | List::Read(_) | List::GivenUp(_)) => {
+                self.wait_for_the_books(Keepalive::next(now))
             }
-            (Some(_), Replacement::Always, _)
-            | (
-                Some(_),
-                Replacement::Ask { .. } | Replacement::Never,
-                List::NotRead | List::Different(_) | List::Overruled,
-            ) => self.next_book(now),
             (
                 Some(_),
                 Replacement::Ask { .. } | Replacement::Never,
+                Verdict::Open,
+                List::NotRead,
+            ) if self.accepted_books().next().is_some() => self.read_the_list(now),
+            (Some(_), Replacement::Always, _, _)
+            | (Some(_), _, Verdict::Different(_) | Verdict::Overruled, _)
+            | (Some(_), _, Verdict::Open, List::NotRead) => self.next_book(now),
+            (
+                Some(_),
+                Replacement::Ask { .. } | Replacement::Never,
+                Verdict::Open,
                 List::Reading(_) | List::Read(_) | List::GivenUp(_),
-            ) => self.leave_every_book_out(now),
+            ) => self.leave_every_book_out(now, Keepalive::next(now)),
         }
     }
 
-    /// What the reader has under `lpath`, without regard to the case of ASCII letters. None as well
-    /// before its list is read, once the books are known, and for a format that it doesn't accept.
+    /// What the reader has under `lpath`, without regard to the case of ASCII letters: what it was
+    /// sent on this connection, or else what its list says. None as well before its whole list is
+    /// read, and for a format that it doesn't accept.
     #[must_use]
     pub fn listed(&self, lpath: &Lpath) -> Option<&Listed> {
         match &self.list {
-            List::Read(comparison) if self.accepts(lpath) => comparison.find(lpath),
-            List::Read(_)
-            | List::NotRead
-            | List::Reading(_)
-            | List::Different(_)
-            | List::GivenUp(_)
-            | List::Overruled => None,
+            List::Read(comparison) if self.accepts(lpath) => self
+                .delivered
+                .find(lpath)
+                .or_else(|| comparison.find(lpath)),
+            List::Read(_) | List::NotRead | List::Reading(_) | List::GivenUp(_) => None,
         }
     }
 
@@ -103,9 +114,9 @@ impl Session {
             Phase::DrainingList { .. } if is_empty_ok(frame) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::ListDrained))
                 .and(|session| match session.ending {
-                    Ending::Completed => session.next_book(now),
+                    Ending::Completed => session.list_or_books(now),
                     Ending::Declined(_) | Ending::Cancelled | Ending::AllLeftOut => {
-                        session.eject_before_books(now)
+                        session.eject(now)
                     }
                 }),
             Phase::Asking {
@@ -165,14 +176,9 @@ impl Session {
                 ..self
             }
             .give_up(now, ListFault::Broken),
-            (
-                _,
-                list @ (List::NotRead
-                | List::Read(_)
-                | List::Different(_)
-                | List::GivenUp(_)
-                | List::Overruled),
-            ) => Self { list, ..self }.give_up(now, ListFault::Broken),
+            (_, list @ (List::NotRead | List::Read(_) | List::GivenUp(_))) => {
+                Self { list, ..self }.give_up(now, ListFault::Broken)
+            }
         }
     }
 
@@ -196,7 +202,7 @@ impl Session {
 
     fn read(self, now: Millis, comparison: Comparison) -> Transition {
         if self.plan.books.is_some() {
-            self.compared(now, &comparison, Keepalive::next(now))
+            self.compared(now, comparison, Keepalive::next(now))
         } else {
             Transition::idle(Self {
                 list: List::Read(comparison),
@@ -210,10 +216,10 @@ impl Session {
     pub(super) fn compared(
         self,
         now: Millis,
-        comparison: &Comparison,
+        comparison: Comparison,
         keepalive: Keepalive,
     ) -> Transition {
-        let on_reader = comparison.on_reader(self.accepted_books());
+        let on_reader = comparison.on_reader(&self.delivered, self.accepted_books());
         let read = ProtocolTrace::ListRead {
             listed: comparison.listed(),
             unnamed: comparison.unnamed(),
@@ -222,14 +228,21 @@ impl Session {
             unknown: comparison.unknown().clone(),
         };
         let nothing_differs = on_reader.different.is_empty();
+        let list = if comparison.is_of_every_name() {
+            List::Read(comparison.traced())
+        } else {
+            List::NotRead
+        };
         match self.plan.replacement {
             Replacement::Always => Transition::idle(Self {
-                list: List::Overruled,
+                list,
+                verdict: Verdict::Overruled,
                 ..self
             })
             .push(Output::Trace(read)),
             Replacement::Ask { .. } | Replacement::Never => Transition::idle(Self {
-                list: List::Different(on_reader.different.clone()),
+                list,
+                verdict: Verdict::Different(on_reader.different.clone()),
                 ..self
             })
             .push(Output::Trace(read))
@@ -250,26 +263,32 @@ impl Session {
     }
 
     pub(super) fn give_up(self, now: Millis, fault: ListFault) -> Transition {
+        use super::AfterBooks;
+
         let unknown = self.unknown_fields_of_the_list_read_so_far();
         Transition::idle(Self {
             list: List::GivenUp(fault),
             ..self
         })
         .push(Output::Trace(ProtocolTrace::ListGivenUp { fault, unknown }))
-        .and(
-            |session| match (&session.plan.books, session.plan.replacement) {
-                (Some(_), Replacement::Never) => session.leave_every_book_out(now),
-                (Some(_), Replacement::Ask { .. } | Replacement::Always) => {
-                    Transition::idle(session)
-                        .send(&Request::Keepalive)
-                        .and(|session| session.unread(now, fault, Keepalive::behind_the_list(now)))
+        .and(|session| {
+            match (
+                &session.plan.books,
+                session.plan.replacement,
+                session.plan.after,
+            ) {
+                (Some(_), Replacement::Never, AfterBooks::Eject) => {
+                    session.leave_every_book_out(now, Keepalive::behind_the_list(now))
                 }
-                (None, _) => Transition::idle(session)
+                (Some(_), _, _) => Transition::idle(session)
+                    .send(&Request::Keepalive)
+                    .and(|session| session.unread(now, fault, Keepalive::behind_the_list(now))),
+                (None, _, _) => Transition::idle(session)
                     .send(&Request::Keepalive)
                     .push(Output::ListUnread(fault))
                     .and(|session| session.wait_for_the_books(Keepalive::behind_the_list(now))),
-            },
-        )
+            }
+        })
     }
 
     pub(super) fn unread(self, now: Millis, fault: ListFault, keepalive: Keepalive) -> Transition {
@@ -281,9 +300,9 @@ impl Session {
                 },
                 keepalive,
             ),
-            Replacement::Never => self.leave_every_book_out(now),
+            Replacement::Never => self.leave_every_book_out(now, keepalive),
             Replacement::Ask { .. } | Replacement::Always => Self {
-                list: List::Overruled,
+                verdict: Verdict::Overruled,
                 ..self
             }
             .go_on(now, keepalive),
@@ -294,20 +313,19 @@ impl Session {
     pub(super) fn unknown_fields_of_the_list_read_so_far(&self) -> IgnoredFields {
         match &self.list {
             List::Reading(comparison) | List::Read(comparison) => comparison.unknown().clone(),
-            List::NotRead | List::Different(_) | List::GivenUp(_) | List::Overruled => {
-                IgnoredFields::default()
-            }
+            List::NotRead | List::GivenUp(_) => IgnoredFields::default(),
         }
     }
 
     pub(super) fn left_out(&self, index: usize) -> Option<LeftOut> {
-        match &self.list {
-            List::Different(books) => books
+        match (&self.verdict, &self.list) {
+            (Verdict::Different(books), _) => books
                 .binary_search(&BookIndex::of(index))
                 .is_ok()
                 .then_some(LeftOut::DifferentOnReader),
-            List::GivenUp(fault) => Some(LeftOut::ListUnread(*fault)),
-            List::NotRead | List::Reading(_) | List::Read(_) | List::Overruled => None,
+            (Verdict::Open, List::GivenUp(fault)) => Some(LeftOut::ListUnread(*fault)),
+            (Verdict::Open, List::NotRead | List::Reading(_) | List::Read(_))
+            | (Verdict::Overruled, _) => None,
         }
     }
 }

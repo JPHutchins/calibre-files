@@ -15,6 +15,7 @@ mod helper;
 mod hooks;
 mod marking;
 mod observe;
+mod options;
 mod picked;
 mod prepare;
 mod reading;
@@ -29,12 +30,12 @@ use core::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 pub use api::{
-    Admission, AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel, Chosen,
-    ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice, Deadline, DeadlineKind, Discovery,
+    AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel, Chosen,
+    ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice, Deadline, DeadlineKind,
     ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, Listen, MarkBooks, MarkError,
-    Marked, Milliseconds, ProblemKind, Replace, ReportReason, SendChosen, SendChosenError,
-    SendOptions, SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped,
-    UnknownSession, ValidateInputs, Validated,
+    Marked, Milliseconds, ProblemKind, ReportReason, SendChosen, SendChosenError, SessionId,
+    SessionReport, StartFailure, StartSend, StartSendError, Stopped, UnknownSession,
+    ValidateInputs, Validated,
 };
 pub use calibre_files_protocol::{
     BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,
@@ -44,6 +45,7 @@ pub use event::{Address, AttemptFailure, Departure, DiscoveryStatus, Event, Even
 pub use helper::HELPER_THREAD;
 pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};
 pub use observe::Observer;
+pub use options::{Admission, AfterSend, Discovery, Replace, SendOptions};
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;
 pub use sources::{Ipv4Net, Prefix, Source, SourcePolicy, classify};

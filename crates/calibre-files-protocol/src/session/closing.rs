@@ -11,8 +11,10 @@ use crate::{
 
 impl Session {
     /// Nothing is left to cancel once no book after the current one would be sent: the current
-    /// book, the barrier and the eject go on.
+    /// book, the barrier and the eject go on, also in a session that would have gone on.
     pub(super) fn cancel(self, now: Millis) -> Transition {
+        use super::{AfterBooks, Plan};
+
         match (self.phase, self.ending) {
             (
                 Phase::AwaitingSendOk { .. }
@@ -20,9 +22,14 @@ impl Session {
                 | Phase::AwaitingFreeSpace { .. }
                 | Phase::AwaitingEjectReply { .. },
                 Ending::Completed,
-            ) if self.nothing_to_send_after_the_current_book() => {
-                Transition::idle(self).push(Output::Trace(ProtocolTrace::CancelAfterBooks))
-            }
+            ) if self.nothing_to_send_after_the_current_book() => Transition::idle(Self {
+                plan: Plan {
+                    after: AfterBooks::Eject,
+                    ..self.plan
+                },
+                ..self
+            })
+            .push(Output::Trace(ProtocolTrace::CancelAfterBooks)),
             (
                 Phase::AwaitingSendOk { .. }
                 | Phase::Streaming
@@ -61,7 +68,7 @@ impl Session {
             Phase::Asking {
                 keepalive: Keepalive::Due(_),
                 ..
-            } => closing.eject_before_books(now),
+            } => closing.eject(now),
             Phase::Asking {
                 keepalive: Keepalive::Owed(deadline),
                 ..
@@ -110,13 +117,16 @@ impl Session {
         }
     }
 
-    pub(super) fn eject_before_books(self, now: Millis) -> Transition {
-        if let Some(nothing_written) = self.phase.no_book_bytes() {
-            Transition::idle(self)
-                .send(&Request::Eject(Eject::before_books(nothing_written)))
-                .enter(Phase::AwaitingEjectReply {
-                    deadline: now.after(REPLY_DEADLINE),
-                })
+    pub(super) fn eject(self, now: Millis) -> Transition {
+        if let Some(quiet) = self.quiet {
+            Transition::idle(Self {
+                quiet: None,
+                ..self
+            })
+            .send(&Request::Eject(Eject::over(quiet)))
+            .enter(Phase::AwaitingEjectReply {
+                deadline: now.after(REPLY_DEADLINE),
+            })
         } else {
             let reason = self.ending.reason();
             self.end(reason)
@@ -139,17 +149,14 @@ impl Session {
                         owed: Owed::InitializationInfo(StaleReply::Discarded),
                     }),
                 (true, StaleReply::Discarded) => self.fail(SessionError::RepeatedStaleReply),
-                (false, _) => self.answer::<InitializationInfoReply>(frame, |session, _| {
-                    session.eject_before_books(now)
-                }),
+                (false, _) => {
+                    self.answer::<InitializationInfoReply>(frame, |session, _| session.eject(now))
+                }
             },
-            Owed::DeviceInformation => self
-                .answer::<DeviceInformationReply>(frame, |session, _| {
-                    session.eject_before_books(now)
-                }),
-            Owed::Keepalive => {
-                self.answer::<Empty>(frame, |session, _| session.eject_before_books(now))
+            Owed::DeviceInformation => {
+                self.answer::<DeviceInformationReply>(frame, |session, _| session.eject(now))
             }
+            Owed::Keepalive => self.answer::<Empty>(frame, |session, _| session.eject(now)),
         }
     }
 
@@ -184,9 +191,7 @@ impl Session {
         self.lost(SessionError::ReplyTimeout { awaiting })
     }
 
-    /// Once the user has stopped the session, or no book will be sent because the reader's list
-    /// couldn't be read, the link failing on the way to the eject, or the eject's reply failing,
-    /// doesn't change how it ends; nor does the reader closing after an eject.
+    /// An error that comes too late to change why the session ends is only traced.
     pub(super) fn lost(self, error: SessionError) -> Transition {
         let as_planned = match (self.phase, &error) {
             (Phase::AwaitingEjectReply { .. }, SessionError::PeerClosed { .. }) => true,

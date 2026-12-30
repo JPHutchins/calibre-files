@@ -3,10 +3,11 @@
 
 //! The listener and the discovery socket live exactly as long as this future.
 
-use core::cell::OnceCell;
+use core::cell::RefCell;
 use core::net::Ipv4Addr;
 use std::io;
 use std::net::{TcpListener, UdpSocket};
+use std::rc::Rc;
 
 use async_channel::Receiver;
 use async_io::Async;
@@ -15,13 +16,13 @@ use calibre_files_protocol::{Confirmation, Millis, Password};
 use crate::Core;
 use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartFailure,
-    StartSendError,
+    BookFile, IoKind, ReportReason, SessionId, SessionReport, StartFailure, StartSendError,
 };
 use crate::control::Control;
 use crate::drive::{self, Ended};
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::options::{Admission, SendOptions};
 use crate::picked::Picked;
 use crate::reading::{Extension, Reading, extended, read, refuse_extensions};
 use crate::ready::Ready;
@@ -39,9 +40,7 @@ pub(crate) async fn session<H: Hooks>(
     control: Receiver<Control>,
     abort: &Abort,
 ) -> Result<SessionReport, StartSendError> {
-    use core::cell::RefCell;
     use core::num::NonZeroU16;
-    use std::rc::Rc;
     use std::time::Instant;
 
     use crate::drive::Fixed;
@@ -67,7 +66,7 @@ pub(crate) async fn session<H: Hooks>(
         Ok(started) => started,
         Err(failure) => return Err(not_started(core, id, picked, &control, Vec::new(), failure)),
     };
-    let ready = OnceCell::new();
+    let ready = RefCell::new(None);
     let (ended, helper) = match read_first(core, id, picked, &ready, &helper, &control).await {
         Err(ended) => (*ended, helper),
         Ok((picked, extensions)) => {
@@ -81,7 +80,10 @@ pub(crate) async fn session<H: Hooks>(
                     return Err(not_started(core, id, picked, &control, extensions, failure));
                 }
             };
-            let connect_timeout = extended(Millis::from(options.connect_timeout), extensions);
+            let connect_timeout = Millis::from(options.connect_timeout);
+            let connect_deadline = picked
+                .is_some()
+                .then(|| extended(connect_timeout, extensions));
             drive::drive(
                 Fixed {
                     core,
@@ -95,12 +97,14 @@ pub(crate) async fn session<H: Hooks>(
                     password,
                     confirmation,
                     replacement: options.replace.into(),
+                    after: options.after,
                     control: &control,
                     abort,
                     helper: RefCell::new(helper),
                     start: Instant::now(),
                 },
                 picked,
+                connect_deadline,
             )
             .await
         }
@@ -110,7 +114,8 @@ pub(crate) async fn session<H: Hooks>(
         Some((helper, _)) => helper.retire(),
         None => {}
     }
-    let plan_to_user = ready.get().map_or(&[][..], |ready| &ready.plan_to_user);
+    let ready = ready.into_inner();
+    let plan_to_user = ready.as_ref().map_or(&[][..], |ready| &ready.plan_to_user);
     Ok(closed(
         core,
         &control,
@@ -124,7 +129,7 @@ async fn read_first<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     picked: Option<Picked>,
-    ready: &OnceCell<Ready>,
+    ready: &RefCell<Option<Rc<Ready>>>,
     helper: &Lease<'_, H>,
     control: &Receiver<Control>,
 ) -> Result<(Option<Picked>, Vec<Extension>), Box<Ended>> {
@@ -148,7 +153,7 @@ async fn read_first<H: Hooks>(
                 .as_ref()
                 .and_then(|picked| Ready::of(&picked.prepared))
             {
-                ready.get_or_init(|| found);
+                ready.replace(Some(Rc::new(found)));
                 Ok((picked, all.extensions))
             } else {
                 refuse_extensions(core, all.extensions);
@@ -176,8 +181,8 @@ fn listen<H: Hooks>(
     options: &SendOptions,
 ) -> Result<Listening, StartFailure> {
     use crate::addresses;
-    use crate::api::Discovery;
     use crate::event::{DiscoveryStatus, EventKind};
+    use crate::options::Discovery;
 
     let listener = bind(options.port)?;
     let port = listener

@@ -6,8 +6,10 @@ import asyncio
 import hashlib
 import os
 import signal
+from contextlib import suppress
 from pathlib import Path
 from typing import Final, NamedTuple
+lazy from collections.abc import Iterator
 
 import msgspec
 from msgspec import UNSET, UnsetType
@@ -16,6 +18,7 @@ from wire_oracle.fixture import Variant
 from wire_oracle.messages.metadata import KeptMetadata, Model
 
 PATCH: Final = Path(__file__).parent.parent / "koreader" / "patches" / "2-oracle.lua"
+READS_COVERS_S: Final = 10.0
 
 
 class KoreaderConfig(NamedTuple):
@@ -160,6 +163,7 @@ async def run_prepared(prepared: KoreaderRun, config: KoreaderConfig, workdir: P
 			start_new_session=True,
 		)
 		exit_code = await exited(process, config.timeout_s)
+	await cover_reader_ended(workdir / "home")
 	return prepared._replace(
 		exit_code=exit_code,
 		log=tuple((workdir / "koreader.log").read_bytes().decode(errors="replace").splitlines()),
@@ -173,6 +177,32 @@ async def exited(process: asyncio.subprocess.Process, timeout_s: float) -> int |
 		os.killpg(process.pid, signal.SIGKILL)
 		await process.wait()
 		return None
+
+
+async def cover_reader_ended(home: Path, within_s: float = READS_COVERS_S) -> None:
+	"""KOReader reads covers in a process with a group of its own, which outlives it and writes to `home`."""
+	try:
+		await asyncio.wait_for(none_left(home), within_s)
+	except TimeoutError:
+		for process in processes(home):
+			with suppress(ProcessLookupError):
+				os.kill(process, signal.SIGKILL)
+		with suppress(TimeoutError):
+			await asyncio.wait_for(none_left(home), 1.0)
+
+
+async def none_left(home: Path) -> None:
+	if any(processes(home)):
+		await asyncio.sleep(0.1)
+		await none_left(home)
+
+
+def processes(home: Path) -> Iterator[int]:
+	needle = f"KO_HOME={home}".encode()
+	for process in Path("/proc").glob("[0-9]*"):
+		with suppress(OSError):
+			if needle in (process / "environ").read_bytes().split(b"\0"):
+				yield int(process.name)
 
 
 def sha256(path: Path) -> str:

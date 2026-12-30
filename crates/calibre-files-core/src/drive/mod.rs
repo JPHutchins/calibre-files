@@ -1,68 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use core::cell::{OnceCell, RefCell};
 use core::net::{Ipv4Addr, SocketAddr};
 use std::io;
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::TcpStream;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
-use async_channel::{Receiver, Sender};
+use async_channel::Sender;
 use async_io::{Async, Timer};
-use calibre_files_protocol::{
-    Authentication, BookIndex, Confirmation, DeviceIdentity, Input, Millis, Password, Plan,
-    Replacement,
-};
+use calibre_files_protocol::{DeviceIdentity, Input, Millis};
 use futures_lite::{FutureExt, StreamExt, future, stream};
 
-use crate::abort::Abort;
-use crate::api::{ReportReason, SessionId, Stopped};
+use crate::Core;
+use crate::api::{ReportReason, Stopped};
 use crate::connection::{self, Connection};
 use crate::control::{Control, respond};
-use crate::event::EventKind;
 use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::marking::{Looked, Marking};
 use crate::picked::Picked;
 use crate::prepare::Prepared;
 use crate::reading::Extension;
-use crate::ready::Ready;
 use crate::trace::CoreTrace;
-use crate::{Core, SourcePolicy};
 
 mod accept;
 mod chosen;
 mod control;
 mod discover;
+mod fixed;
 mod marks;
+pub(crate) mod sent;
 
 use accept::{accepted, refused};
 use control::on_control;
 use discover::{discovered, receive};
+pub(crate) use fixed::Fixed;
 
 /// At most this many connections may fail their handshake before the session gives up.
 pub(crate) const MAX_ATTEMPTS: u8 = 10;
-
-pub(crate) struct Fixed<'a, H: Hooks> {
-    pub(crate) core: &'a Core<H>,
-    pub(crate) id: SessionId,
-    pub(crate) listener: Async<TcpListener>,
-    pub(crate) discovery: Option<Async<UdpSocket>>,
-    pub(crate) announcement: Option<Box<[u8]>>,
-    pub(crate) sources: SourcePolicy,
-    pub(crate) connect_timeout: Millis,
-    /// Set once, when the books are read.
-    pub(crate) ready: &'a OnceCell<Ready>,
-    pub(crate) password: Option<Password>,
-    pub(crate) confirmation: Confirmation,
-    pub(crate) replacement: Replacement,
-    pub(crate) control: &'a Receiver<Control>,
-    pub(crate) abort: &'a Abort,
-    /// Of the latest marks until the books are chosen, then of those.
-    pub(crate) helper: RefCell<Rc<Lease<'a, H>>>,
-    pub(crate) start: Instant,
-}
 
 pub(crate) struct Ended {
     /// `None` when they weren't chosen.
@@ -110,11 +85,12 @@ enum Wake {
 pub(crate) async fn drive<H: Hooks>(
     fixed: Fixed<'_, H>,
     picked: Option<Picked>,
+    connect_deadline: Option<Millis>,
 ) -> (Ended, Rc<Lease<'_, H>>) {
     use core::convert::identity;
 
     let first = Loop {
-        connect_deadline: picked.is_some().then_some(fixed.connect_timeout),
+        connect_deadline,
         picked,
         marking: None,
         connection: None,
@@ -270,77 +246,6 @@ async fn tick<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
         }
         None => Next::Continue(state),
         Some(_) => connection::feed(fixed, state, Input::Tick).await,
-    }
-}
-
-impl<'a, H: Hooks> Fixed<'a, H> {
-    pub(crate) fn now(&self) -> Millis {
-        Millis(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
-    }
-
-    pub(crate) fn instant(&self, at: Millis) -> Instant {
-        self.start
-            .checked_add(Duration::from_millis(at.0))
-            .unwrap_or(self.start)
-    }
-
-    pub(crate) fn remaining(&self, until: Millis) -> crate::api::Milliseconds {
-        crate::api::Milliseconds(until.0.saturating_sub(self.now().0))
-    }
-
-    /// Every chosen book was read, and none can be sent.
-    pub(crate) fn nothing_to_send(&self, state: &Loop) -> bool {
-        self.ready.get().is_none() && state.picked.as_ref().is_some_and(Picked::all_read)
-    }
-
-    pub(crate) fn connect_deadline(&self) -> Millis {
-        Millis(self.now().0.saturating_add(self.connect_timeout.0))
-    }
-
-    pub(crate) fn helper(&self) -> Rc<Lease<'a, H>> {
-        Rc::clone(&self.helper.borrow())
-    }
-
-    /// `false` when no thread could be started: the helper is then the one from before.
-    fn renew_helper(&self) -> bool {
-        self.core
-            .helper()
-            .inspect_err(|error| {
-                self.core.trace_core(CoreTrace::HelperFailed {
-                    kind: error.kind().into(),
-                });
-            })
-            .map(|helper| self.helper.replace(Rc::new(helper)))
-            .is_ok()
-    }
-
-    /// With a challenge of its own, so that the answer to an earlier one can't be repeated. `None`
-    /// without randomness for it.
-    fn plan(&self) -> Option<Plan> {
-        use crate::challenge::challenge;
-
-        Some(Plan {
-            books: self.ready.get().map(|ready| ready.books.clone()),
-            authentication: match &self.password {
-                None => Authentication::Open,
-                Some(password) => Authentication::Password {
-                    password: password.clone(),
-                    challenge: challenge()?,
-                },
-            },
-            confirmation: self.confirmation,
-            replacement: self.replacement,
-        })
-    }
-
-    pub(crate) fn emit(&self, kind: EventKind) {
-        self.core.emit(self.id, kind);
-    }
-
-    pub(crate) fn user_index(&self, book: BookIndex) -> BookIndex {
-        self.ready
-            .get()
-            .map_or(book, |ready| ready.user_index(book))
     }
 }
 

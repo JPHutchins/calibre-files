@@ -606,7 +606,9 @@ mod tests {
     }
 
     fn options() -> crate::SendOptions {
-        use crate::{Admission, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy};
+        use crate::{
+            Admission, AfterSend, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+        };
 
         SendOptions {
             port: 0,
@@ -615,6 +617,7 @@ mod tests {
             sources: SourcePolicy::default(),
             discovery: Discovery::Off,
             replace: Replace::Always,
+            after: AfterSend::End,
         }
     }
 }

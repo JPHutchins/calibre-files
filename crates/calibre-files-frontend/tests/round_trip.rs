@@ -183,6 +183,7 @@ fn kinds() -> Vec<EventKind> {
             index: BookIndex(0),
             outcome: BookOutcome::Unnameable,
         },
+        EventKind::SendEnded { report: report() },
         EventKind::SessionEnded { report: report() },
     ]
 }

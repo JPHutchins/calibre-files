@@ -4,8 +4,10 @@
 use core::ops::Range;
 
 use super::machine::{Ending, Phase, Session, Transition};
-use super::{BOOK_DEADLINE, BookIndex, BookOutcome, Books, Fate, Millis, Output, REPLY_DEADLINE};
-use crate::messages::{Eject, FreeSpaceBarrier, Request};
+use super::{
+    BOOK_DEADLINE, BookIndex, BookOutcome, Books, Fate, Millis, Output, Quiet, REPLY_DEADLINE,
+};
+use crate::messages::{FreeSpaceBarrier, Request};
 use crate::{Answer, BookLength, Empty, Frame, FreeSpaceReply, Lpath, OutgoingBook, ProtocolTrace};
 
 impl Session {
@@ -92,13 +94,16 @@ impl Session {
                     this_book: self.sent_among(0..self.fates.len()),
                     total_books: self.sent_among(0..self.planned().len()),
                 };
-                Transition::idle(self)
-                    .send(&request)
-                    .enter(Phase::AwaitingSendOk {
-                        deadline,
-                        book: index,
-                        length,
-                    })
+                Transition::idle(Self {
+                    quiet: None,
+                    ..self
+                })
+                .send(&request)
+                .enter(Phase::AwaitingSendOk {
+                    deadline,
+                    book: index,
+                    length,
+                })
             }
             None => Transition::idle(self)
                 .send(&Request::FreeSpace)
@@ -196,17 +201,17 @@ impl Session {
         .and(|session| session.next_book(now))
     }
 
-    /// The eject is built only from the barrier's reply, so it can never share a write with book bytes.
+    /// After book bytes, the eject is built only from the barrier's reply, so it can never share a
+    /// write with them.
     pub(super) fn free_space(self, now: Millis, frame: &Frame) -> Transition {
         self.answer::<FreeSpaceReply>(frame, |session, answer| {
-            session
-                .confirm()
-                .send(&Request::Eject(Eject::after(FreeSpaceBarrier::answered(
-                    &answer,
-                ))))
-                .enter(Phase::AwaitingEjectReply {
-                    deadline: now.after(REPLY_DEADLINE),
-                })
+            session.confirm().and(|session| {
+                Self {
+                    quiet: Some(Quiet::after_the_books(FreeSpaceBarrier::answered(&answer))),
+                    ..session
+                }
+                .through_the_books(now)
+            })
         })
     }
 }

@@ -12,7 +12,7 @@ use core::fmt;
 use std::path::PathBuf;
 
 use calibre_files_core::{
-    Admission, BookFile, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+    Admission, AfterSend, BookFile, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
 };
 use calibre_files_frontend::Place;
 use calibre_files_protocol::Password;
@@ -85,6 +85,7 @@ pub fn plan(
                 Discovery::Off
             },
             replace: replace(args, config, asks && asking.about_books),
+            after: AfterSend::End,
         },
         settings: Settings {
             format: args.format,

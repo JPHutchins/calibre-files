@@ -20,12 +20,12 @@ use crate::abort::Abort;
 use crate::api::{
     AnswerError, AnswerReplacement, BookFile, Cancel, Chosen, ConfirmDevice, ConfirmError,
     Confirmation, Deadline, ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind,
-    Listen, MarkBooks, MarkError, Marked, ProblemKind, SendChosen, SendChosenError, SendOptions,
-    SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs,
-    Validated,
+    Listen, MarkBooks, MarkError, Marked, ProblemKind, SendChosen, SendChosenError, SessionId,
+    SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
 };
 use crate::control::Control;
 use crate::hooks::Hooks;
+use crate::options::SendOptions;
 use crate::{Core, run};
 
 pub type Pending<'core, R> =

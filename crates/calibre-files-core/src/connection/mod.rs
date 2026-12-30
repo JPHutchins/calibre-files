@@ -326,7 +326,7 @@ pub(crate) async fn apply<H: Hooks>(
     let applied = outputs.iter().fold(
         Applied {
             connection,
-            device: state.device.clone(),
+            state,
             wire: Vec::new(),
             stream: None,
             end: None,
@@ -365,15 +365,11 @@ pub(crate) async fn apply<H: Hooks>(
         },
         None => applied.connection,
     };
-    let state = Loop {
-        device: applied.device,
-        ..state
-    };
     match applied.end {
-        Some(end) => ended(fixed, state, &connection, end),
+        Some(end) => ended(fixed, applied.state, &connection, end),
         None => Next::Continue(Loop {
             connection: Some(connection),
-            ..state
+            ..applied.state
         }),
     }
 }
@@ -394,14 +390,13 @@ async fn start_streaming<H: Hooks>(
         })
         .await;
     if let Some(lpath) = fixed
-        .ready
-        .get()
+        .ready()
         .zip(planned)
-        .and_then(|(ready, planned)| ready.lpaths.get(planned))
+        .and_then(|(ready, planned)| ready.lpaths.get(planned).cloned())
     {
         fixed.emit(EventKind::BookStarted {
             index: fixed.user_index(book),
-            lpath: lpath.clone(),
+            lpath,
             length,
         });
     }
@@ -420,10 +415,9 @@ async fn opened<H: Hooks>(
     use std::path::PathBuf;
 
     match fixed
-        .ready
-        .get()
+        .ready()
         .zip(planned)
-        .and_then(|(ready, planned)| ready.files.get(planned))
+        .and_then(|(ready, planned)| ready.files.get(planned).cloned())
     {
         Some(book) => {
             let path = PathBuf::from(&*book.0);

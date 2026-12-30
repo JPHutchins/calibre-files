@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use calibre_files_protocol::{
-    Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Input, Lpath, Millis,
-    OutgoingBook, Output, Plan, Replacement, Session, SessionEnd, Timestamp, WireMetadata,
+    AfterBooks, Authentication, Authors, BookLength, BookUuid, Books, Confirmation, Input, Lpath,
+    Millis, OutgoingBook, Output, Plan, Replacement, Session, SessionEnd, Timestamp, WireMetadata,
     WireText,
 };
 
@@ -47,6 +47,7 @@ pub fn plan(lpaths: &[&str]) -> Plan {
         authentication: Authentication::Open,
         confirmation: Confirmation::Skip,
         replacement: Replacement::Always,
+        after: AfterBooks::Eject,
     }
 }
 

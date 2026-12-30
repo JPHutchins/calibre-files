@@ -30,6 +30,10 @@ pub struct Scenario {
     /// Listens without the books, and chooses them this long after the reader has told its list
     /// and they are marked. One that leaves before is waited for again.
     pub chooses_after: Option<Milliseconds>,
+    /// Chosen after the first send, once the reader has told its list and they are marked; the
+    /// session is stopped after them. Only for a session that goes on.
+    #[serde(default)]
+    pub then: Box<[BookFile]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -66,6 +70,16 @@ pub struct Verdict {
     /// While the books were chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen: Option<ChosenVerdict>,
+    /// Those after which the session went on.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub sends: Box<[SendVerdict]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendVerdict {
+    pub reason: Reason,
+    pub books: Box<[BookVerdict]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +170,7 @@ impl From<&SessionReport> for Verdict {
                 })
                 .collect(),
             chosen: None,
+            sends: Box::new([]),
         }
     }
 }
@@ -191,7 +206,9 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
             }),
         );
     }
-    let (observer, choosing, seen) = (core.observe(), core.observe(), core.observe());
+    let [observer, choosing, seen, ended] = core::array::from_fn(|_| core.observe());
+    let then = scenario.then;
+    let marks = scenario.chooses_after.is_some() || !then.is_empty();
     let books = scenario.send.books.clone();
     match scenario.chooses_after {
         None => core.request(scenario.send),
@@ -204,13 +221,17 @@ pub async fn run(scenario: Scenario) -> Result<Verdict, StartSendError> {
             if let Some(after) = scenario.chooses_after {
                 choose(&core, &choosing, &books, after).await;
             }
+            if !then.is_empty() {
+                choose_more(&core, &choosing, &then).await;
+            }
         })
         .await;
         future::pending().await
     })
     .await
     .map(|report| Verdict {
-        chosen: scenario.chooses_after.map(|_| while_choosing(&seen)),
+        chosen: marks.then(|| while_choosing(&seen)),
+        sends: sends(&ended),
         ..Verdict::from(&report)
     })
 }
@@ -256,6 +277,21 @@ async fn choose<H: Hooks>(
     }
 }
 
+async fn choose_more<H: Hooks>(core: &Core<H>, observer: &Observer<Event>, books: &[BookFile]) {
+    use calibre_files_core::{Cancel, SessionId};
+
+    let sent = |kind: &EventKind| matches!(kind, EventKind::SendEnded { .. });
+    once(observer, sent).await;
+    choose(core, observer, books, Milliseconds(0)).await;
+    once(observer, sent).await;
+    let stopped = core
+        .request(Cancel {
+            session: SessionId(1),
+        })
+        .await;
+    tracing::info!(?stopped, "scripted user: stopped");
+}
+
 /// Never, when the session ends first.
 async fn once(observer: &Observer<Event>, wanted: impl Fn(&EventKind) -> bool) {
     match observer.next().await {
@@ -265,8 +301,24 @@ async fn once(observer: &Observer<Event>, wanted: impl Fn(&EventKind) -> bool) {
     }
 }
 
+fn sends(ended: &Observer<Event>) -> Box<[SendVerdict]> {
+    so_far(ended)
+        .filter_map(|event| match event.kind {
+            EventKind::SendEnded { report } => {
+                let Verdict { reason, books, .. } = Verdict::from(&report);
+                Some(SendVerdict { reason, books })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn so_far(observer: &Observer<Event>) -> impl Iterator<Item = Event> {
+    core::iter::from_fn(|| future::block_on(future::poll_once(observer.next())).flatten())
+}
+
 fn while_choosing(seen: &Observer<Event>) -> ChosenVerdict {
-    core::iter::from_fn(|| future::block_on(future::poll_once(seen.next())).flatten()).fold(
+    so_far(seen).fold(
         ChosenVerdict {
             readers_gone: 0,
             marks: Box::new([]),
@@ -358,8 +410,8 @@ mod tests {
         use std::net::TcpListener;
 
         use calibre_files_core::{
-            Admission, Discovery, Replace, SendOptions, SourcePolicy, StartFailure, StartSend,
-            StartSendError,
+            Admission, AfterSend, Discovery, Replace, SendOptions, SourcePolicy, StartFailure,
+            StartSend, StartSendError,
         };
         use futures_lite::FutureExt;
 
@@ -380,11 +432,13 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
             },
             answer: None,
             stop: None,
             chooses_after: None,
+            then: Box::new([]),
         };
         let outcome = async_io::block_on(run(scenario).or(async {
             async_io::Timer::after(Duration::from_millis(crate::CONNECT_TIMEOUT.0)).await;

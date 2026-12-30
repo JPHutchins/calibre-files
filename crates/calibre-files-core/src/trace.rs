@@ -101,6 +101,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | ProtocolTrace::ListGivenUp { .. }
             | ProtocolTrace::ListDrained
             | ProtocolTrace::CancelAfterBooks
+            | ProtocolTrace::BooksDone { .. }
             | ProtocolTrace::ErrorWhileClosing { .. } => Verbosity::Debug,
             ProtocolTrace::PasswordVerified => Verbosity::Info,
         },
