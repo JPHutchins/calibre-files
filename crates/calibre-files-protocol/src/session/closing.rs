@@ -11,8 +11,10 @@ use crate::{
 
 impl Session {
     /// Nothing is left to cancel once no book after the current one would be sent: the current
-    /// book, the barrier and the eject go on.
+    /// book, the barrier and the eject go on, also in a session that would have gone on.
     pub(super) fn cancel(self, now: Millis) -> Transition {
+        use super::{AfterBooks, Plan};
+
         match (self.phase, self.ending) {
             (
                 Phase::AwaitingSendOk { .. }
@@ -20,9 +22,14 @@ impl Session {
                 | Phase::AwaitingFreeSpace { .. }
                 | Phase::AwaitingEjectReply { .. },
                 Ending::Completed,
-            ) if self.nothing_to_send_after_the_current_book() => {
-                Transition::idle(self).push(Output::Trace(ProtocolTrace::CancelAfterBooks))
-            }
+            ) if self.nothing_to_send_after_the_current_book() => Transition::idle(Self {
+                plan: Plan {
+                    after: AfterBooks::Eject,
+                    ..self.plan
+                },
+                ..self
+            })
+            .push(Output::Trace(ProtocolTrace::CancelAfterBooks)),
             (
                 Phase::AwaitingSendOk { .. }
                 | Phase::Streaming

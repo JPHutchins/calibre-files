@@ -49,7 +49,7 @@ pub(super) enum Phase {
     AwaitingEjectReply {
         deadline: Millis,
     },
-    /// Closing before any book bytes: the eject goes out once the reply owed now arrives.
+    /// Closing with no book in hand: the eject goes out once the reply owed now arrives.
     Closing {
         deadline: Millis,
         owed: Owed,

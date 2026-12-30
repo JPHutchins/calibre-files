@@ -330,6 +330,7 @@ impl<'a, H: Hooks> Fixed<'a, H> {
             },
             confirmation: self.confirmation,
             replacement: self.replacement,
+            after: calibre_files_protocol::AfterBooks::Eject,
         })
     }
 

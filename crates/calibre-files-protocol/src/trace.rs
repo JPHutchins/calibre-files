@@ -51,6 +51,11 @@ pub enum ProtocolTrace {
     },
     /// The end of what was left of a list, whose messages aren't traced either.
     ListDrained,
+    /// The reader stays for the next ones.
+    BooksDone {
+        delivered: usize,
+        of: usize,
+    },
     ClientNoop,
     StaleReplyDiscarded,
     /// A cancel that arrived once every book was through; the session closes as it would have.

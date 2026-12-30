@@ -28,6 +28,60 @@ impl Session {
         }
     }
 
+    /// A stop asked for since the books were chosen still ejects.
+    pub(super) fn through_the_books(self, now: Millis) -> Transition {
+        use super::AfterBooks;
+
+        match (self.plan.after, self.ending) {
+            (AfterBooks::GoOn, Ending::Completed) => self
+                .without_its_books()
+                .and(|session| session.list_or_books(now)),
+            (AfterBooks::Eject, _)
+            | (AfterBooks::GoOn, Ending::Declined(_) | Ending::Cancelled | Ending::AllLeftOut) => {
+                self.eject(now)
+            }
+        }
+    }
+
+    /// As it was before they were chosen, but for what the reader now has.
+    pub(super) fn without_its_books(self) -> Transition {
+        use super::list::Verdict;
+        use super::{Fate, Output};
+        use crate::ProtocolTrace;
+
+        let outcomes = self.outcomes();
+        let delivered = self
+            .plan
+            .books
+            .iter()
+            .flat_map(Books::as_slice)
+            .zip(&self.fates)
+            .filter(|(_, fate)| **fate == Fate::Delivered)
+            .map(|(book, _)| book);
+        let trace = ProtocolTrace::BooksDone {
+            delivered: delivered.clone().count(),
+            of: outcomes.len(),
+        };
+        let known = match self.list {
+            List::GivenUp(fault) => Some(Output::ListUnread(fault)),
+            List::Read(_) => Some(Output::ListRead),
+            List::NotRead | List::Reading(_) => None,
+        };
+        Transition::idle(Self {
+            delivered: self.delivered.with(delivered),
+            plan: Plan {
+                books: None,
+                ..self.plan
+            },
+            fates: Box::new([]),
+            verdict: Verdict::Open,
+            ..self
+        })
+        .push(Output::Trace(trace))
+        .push(Output::BooksDone { outcomes })
+        .extend(known)
+    }
+
     fn chosen(self, now: Millis) -> Transition {
         match (self.phase, self.plan.confirmation) {
             (
@@ -55,11 +109,9 @@ impl Session {
                     list: List::NotRead,
                     ..self
                 }
-                .compared(now, &comparison, keepalive),
+                .compared(now, comparison, keepalive),
                 List::GivenUp(fault) => self.unread(now, fault, keepalive),
-                List::NotRead | List::Reading(_) | List::Different(_) | List::Overruled => {
-                    self.go_on(now, keepalive)
-                }
+                List::NotRead | List::Reading(_) => self.go_on(now, keepalive),
             },
             _ => Transition::idle(self),
         }

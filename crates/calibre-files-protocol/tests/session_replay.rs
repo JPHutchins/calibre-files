@@ -10,9 +10,9 @@ mod common;
 use std::path::Path;
 
 use calibre_files_protocol::{
-    Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation, EndReason,
-    HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan, ProtocolTrace,
-    Replacement, Series, SeriesIndex, Timestamp, WireMetadata, WireText,
+    AfterBooks, Authentication, Authors, BookLength, BookUuid, Books, Challenge, Confirmation,
+    EndReason, HandshakeFailure, Input, Lpath, Opcode, OutgoingBook, Output, Password, Plan,
+    ProtocolTrace, Replacement, Series, SeriesIndex, Timestamp, WireMetadata, WireText,
 };
 use common::calibre::{AnyRequest, BookMetadata, Field, SendBookArgs};
 use common::driver::{Run, sent};
@@ -125,6 +125,7 @@ fn plan(recorded: &Recorded) -> Plan {
         },
         confirmation: Confirmation::Skip,
         replacement: Replacement::Always,
+        after: AfterBooks::Eject,
     }
 }
 

@@ -97,7 +97,7 @@ impl Applied {
                 fixed.emit(EventKind::ListUnread { fault: *fault });
                 self
             }
-            Output::Outcome(_) => self,
+            Output::Outcome(_) | Output::BooksDone { .. } => self,
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {

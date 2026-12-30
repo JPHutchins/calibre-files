@@ -210,7 +210,7 @@ impl Session {
                     quiet: Some(Quiet::after_the_books(FreeSpaceBarrier::answered(&answer))),
                     ..session
                 }
-                .eject(now)
+                .through_the_books(now)
             })
         })
     }

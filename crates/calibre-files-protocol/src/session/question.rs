@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use super::list::List;
 use super::machine::{About, Ending, Keepalive, Limits, Phase, Session, Transition};
 use super::{LIST_DEADLINE, Millis, Output, ReplacementAnswer, ReplacementQuestion};
 
@@ -27,11 +26,13 @@ impl Session {
         keepalive: Keepalive,
         answer: ReplacementAnswer,
     ) -> Transition {
+        use super::list::Verdict;
+
         Transition::idle(self)
             .push(Output::ReplacementSettled(answer))
             .and(|session| match (answer, question) {
                 (ReplacementAnswer::Accepted, _) => Self {
-                    list: List::Overruled,
+                    verdict: Verdict::Overruled,
                     ..session
                 }
                 .go_on(now, keepalive),
@@ -42,13 +43,20 @@ impl Session {
                 (
                     ReplacementAnswer::Declined | ReplacementAnswer::Unanswered,
                     ReplacementQuestion::SendAnyway { .. },
-                ) => session.leave_every_book_out(now),
+                ) => session.leave_every_book_out(now, keepalive),
             })
     }
 
-    pub(super) fn leave_every_book_out(self, now: Millis) -> Transition {
+    pub(super) fn leave_every_book_out(self, now: Millis, keepalive: Keepalive) -> Transition {
+        use super::AfterBooks;
+
         self.pass_over_books()
-            .and(|session| session.close(now, Ending::AllLeftOut))
+            .and(|session| match session.plan.after {
+                AfterBooks::Eject => session.close(now, Ending::AllLeftOut),
+                AfterBooks::GoOn => session
+                    .without_its_books()
+                    .and(|session| session.wait_for_the_books(keepalive)),
+            })
     }
 
     /// Once no reply is owed any more.
