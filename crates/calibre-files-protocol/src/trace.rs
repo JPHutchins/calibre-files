@@ -58,11 +58,10 @@ pub enum ProtocolTrace {
     },
     ClientNoop,
     StaleReplyDiscarded,
-    /// A cancel that arrived once every book was through; the session closes as it would have.
+    /// A cancel with no book left to send after the current one; the session closes, also when it
+    /// would have gone on.
     CancelAfterBooks,
-    /// An error after a stop, after declining the reader, or after leaving every book out for a
-    /// list that couldn't be read, or the reader closing after the eject; the session still ends for
-    /// its planned reason.
+    /// An error that didn't change why the session ends.
     ErrorWhileClosing {
         error: SessionError,
     },

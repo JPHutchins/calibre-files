@@ -191,9 +191,7 @@ impl Session {
         self.lost(SessionError::ReplyTimeout { awaiting })
     }
 
-    /// Once the user has stopped the session, or no book will be sent because the reader's list
-    /// couldn't be read, the link failing on the way to the eject, or the eject's reply failing,
-    /// doesn't change how it ends; nor does the reader closing after an eject.
+    /// An error that comes too late to change why the session ends is only traced.
     pub(super) fn lost(self, error: SessionError) -> Transition {
         let as_planned = match (self.phase, &error) {
             (Phase::AwaitingEjectReply { .. }, SessionError::PeerClosed { .. }) => true,

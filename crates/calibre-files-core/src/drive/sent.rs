@@ -4,10 +4,9 @@
 use calibre_files_protocol::BookOutcome;
 
 use crate::api::ReportReason;
-use crate::event::EventKind;
 use crate::hooks::Hooks;
 
-use super::{Ended, Fixed, Loop};
+use super::{Fixed, Loop};
 
 /// The session is then as one that listens before its books are chosen.
 pub(crate) fn ended<H: Hooks>(
@@ -16,6 +15,8 @@ pub(crate) fn ended<H: Hooks>(
     reason: ReportReason,
     outcomes: Box<[BookOutcome]>,
 ) -> Loop {
+    use super::Ended;
+    use crate::event::EventKind;
     use crate::report::report;
 
     let ready = fixed.ready.take();

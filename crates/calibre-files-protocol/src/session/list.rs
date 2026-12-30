@@ -5,8 +5,8 @@ use super::comparison::{Comparison, Listed};
 use super::handshake::is_empty_ok;
 use super::machine::{About, Ending, Keepalive, Limits, Phase, Session, Transition};
 use super::{
-    AfterBooks, BookIndex, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, Output,
-    Replacement, ReplacementQuestion,
+    BookIndex, LIST_DEADLINE, LeftOut, ListFault, MAX_LISTED, Millis, Output, Replacement,
+    ReplacementQuestion,
 };
 use crate::messages::{Request, decode_book_count, decode_listed_book};
 use crate::{
@@ -263,6 +263,8 @@ impl Session {
     }
 
     pub(super) fn give_up(self, now: Millis, fault: ListFault) -> Transition {
+        use super::AfterBooks;
+
         let unknown = self.unknown_fields_of_the_list_read_so_far();
         Transition::idle(Self {
             list: List::GivenUp(fault),
