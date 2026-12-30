@@ -120,10 +120,10 @@ pub struct SendArgs {
     /// Send without asking to confirm the reader.
     #[arg(long, short = 'y')]
     pub yes: bool,
-    /// Replace the reader's different versions of these books without asking.
+    /// Replace the reader's different versions of the books without asking, throughout this run.
     #[arg(long)]
     pub replace: bool,
-    /// Ask for the wireless password now, for this send only.
+    /// Ask for the wireless password now, for this run only.
     #[arg(long)]
     pub password: bool,
     /// Don't answer discovery: only a reader set to this computer's address connects.
@@ -139,7 +139,8 @@ pub struct SendArgs {
     pub confirmation_timeout: Option<Seconds>,
     /// A live screen or printed lines [default: the TUI at a terminal, the console elsewhere].
     ///
-    /// After a send that wasn't stopped, the TUI stays open until it is closed.
+    /// After a send that wasn't stopped, the TUI stays open, and Enter leads to the list of books,
+    /// to send more. Its exit code is then that of the worst send.
     #[arg(long, value_enum)]
     pub ui: Option<Ui>,
     /// Also print each book's progress; for the console.

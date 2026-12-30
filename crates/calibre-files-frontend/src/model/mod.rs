@@ -5,19 +5,24 @@ mod choosing;
 mod end;
 mod notices;
 mod question;
+mod result;
 mod stop;
 
 use calibre_files_core::{BookFile, BookIndex, Event, EventKind, SessionId, StartSendError};
 
-use crate::boundary::{Action, Begin, Ending, Input, Output, Timer, Unstarted};
-use crate::pick::{Picker, Place};
+use crate::boundary::{Action, Begin, Input, Output, Timer, Unstarted};
+use crate::pick::{Named, Picker, Place};
 use crate::view::{Book, BookState, Choosing, Confirming, Listening, Reader, ReadersList, View};
+
+use result::Aside;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Model {
     view: View,
+    /// `None` while the list is on the screen, and for a run that ends with its send.
+    aside: Option<Aside>,
     session: Session,
-    /// The session began before the books were chosen.
+    /// The session waits, or waited, for books to be chosen.
     listens_early: bool,
     stops: u8,
     stage: Stage,
@@ -46,13 +51,16 @@ impl Session {
 enum Stage {
     Choosing {
         rising: bool,
+        sought: Option<BookFile>,
     },
     Checking,
     /// Checked before the session was heard of.
     Ready,
-    /// Until the reader is let go.
-    Leaving(Ending),
     Running,
+    /// A reader that connects here is asked about once the list is back.
+    Result {
+        asks: bool,
+    },
     UnstartedEnded,
     UnstartedRefused(StartSendError),
     Over,
@@ -73,6 +81,7 @@ impl Model {
                 confirmation: Confirming::NotAsked,
                 replacement: Confirming::NotAsked,
             },
+            aside: None,
             session: Session::None,
             listens_early: false,
             stops: 0,
@@ -83,25 +92,49 @@ impl Model {
     /// A reader can connect while the books are being chosen, from the folder at `start` on.
     #[must_use]
     pub fn choosing(start: Place) -> (Self, Vec<Output>) {
-        let Picker { view, rising } = Picker::open(start.clone()).0;
+        let Picker {
+            view,
+            rising,
+            sought,
+        } = Picker::open(start.clone()).0;
         let nothing_chosen = Self::new(Box::new([]));
         (
             Self {
                 view: View {
-                    choosing: Some(Choosing {
-                        picking: view,
-                        marks: Box::new([]),
-                        list: ReadersList::NotRead,
-                        halted: None,
-                    }),
+                    choosing: Some(Choosing::unmarked(view)),
                     ..nothing_chosen.view
                 },
                 session: Session::Awaited,
                 listens_early: true,
-                stage: Stage::Choosing { rising },
+                stage: Stage::Choosing { rising, sought },
                 ..nothing_chosen
             },
             vec![Output::Read(start), Output::Begin(Begin::Listening)],
+        )
+    }
+
+    /// The result of sending `books` leads to the list, too.
+    #[must_use]
+    pub fn going_on(books: Box<[BookFile]>, Named { folder, files }: Named) -> (Self, Vec<Output>) {
+        use crate::pick::{Picking, koreader_takes};
+
+        let check = Output::Check(books.clone());
+        (
+            Self {
+                aside: Some(Aside {
+                    choosing: Choosing::unmarked(Picking {
+                        ticked: files
+                            .iter()
+                            .filter(|file| koreader_takes(&file.0))
+                            .cloned()
+                            .collect(),
+                        ..Picker::open(folder).0.view
+                    }),
+                    sent: files,
+                }),
+                ..Self::new(books)
+            },
+            vec![check],
         )
     }
 
@@ -118,10 +151,16 @@ impl Model {
             Input::Pick(input) => self.picked(input),
             Input::Event(event) => self.observed(event),
             Input::Action(Action::Stop) => self.stopped(),
+            Input::Action(Action::Back) => self.back(),
             Input::Action(Action::Answer(answer)) => match self.view.asking().cloned() {
                 Some(question) => self.answered(&question, answer),
                 None => (self, Vec::new()),
             },
+            Input::Due(Timer::FirewallHint)
+                if matches!(self.stage, Stage::Choosing { .. } | Stage::Result { .. }) =>
+            {
+                (self, Vec::new())
+            }
             Input::Due(Timer::FirewallHint) => {
                 let hint = self.hint();
                 (self, hint.into_iter().collect())
@@ -137,10 +176,12 @@ impl Model {
                     Vec::new(),
                 )
             }
-            Input::Unstarted(Unstarted::Refused(error)) => self.over(end::refused(error)),
-            Input::Unstarted(Unstarted::Invalid(inputs)) => {
-                self.leaving(end::problems(&inputs), Ending::Invalid(inputs))
+            Input::Unstarted(Unstarted::Refused(error)) => {
+                self.without_session().over(end::refused(error))
             }
+            Input::Unstarted(Unstarted::Invalid(inputs)) => self
+                .without_the_missing(&inputs)
+                .unsendable(end::invalid(&inputs)),
             Input::Unstarted(Unstarted::NotTaken(error)) => self.not_taken(error),
         }
     }
@@ -238,33 +279,34 @@ impl Model {
             EventKind::BookFinished { index, outcome } => {
                 self.book(*index, |state| state.finished(outcome.clone()))
             }
-            EventKind::SessionEnded { report } => self.seen(|view| View {
-                books: view
-                    .books
-                    .into_iter()
-                    .zip(
-                        report
-                            .books
-                            .iter()
-                            .map(Some)
-                            .chain(core::iter::repeat(None)),
-                    )
-                    .map(|(book, reported)| match reported {
-                        Some(reported) => Book {
-                            state: book.state.finished(reported.outcome.clone()),
-                            ..book
-                        },
-                        None => book,
-                    })
-                    .collect(),
-                ..view
-            }),
+            EventKind::SessionEnded { report } | EventKind::SendEnded { report } => {
+                self.seen(|view| View {
+                    books: view
+                        .books
+                        .into_iter()
+                        .zip(
+                            report
+                                .books
+                                .iter()
+                                .map(Some)
+                                .chain(core::iter::repeat(None)),
+                        )
+                        .map(|(book, reported)| match reported {
+                            Some(reported) => Book {
+                                state: book.state.finished(reported.outcome.clone()),
+                                ..book
+                            },
+                            None => book,
+                        })
+                        .collect(),
+                    ..view
+                })
+            }
             EventKind::BooksCompared { same, different } => self.compared(same, different),
             EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
-            | EventKind::ReplacementRequested { .. }
-            | EventKind::SendEnded { .. } => self,
+            | EventKind::ReplacementRequested { .. } => self,
         }
     }
 
@@ -280,8 +322,7 @@ impl Model {
             EventKind::ConfirmationRequested { .. }
                 if self.view.confirmation == Confirming::NotAsked =>
             {
-                let question = self.confirmation();
-                self.asked(question)
+                self.asked_about_the_reader()
             }
             EventKind::ReplacementRequested { question, .. }
                 if self.asks_about_the_readers_books() =>
@@ -290,6 +331,7 @@ impl Model {
                 self.asked(question)
             }
             EventKind::SessionEnded { report } => self.ended(report.clone()),
+            EventKind::SendEnded { report } => self.sent(report.clone()),
             EventKind::SessionCreated { .. }
             | EventKind::Listening { .. }
             | EventKind::DeviceDiscovered { .. }
@@ -304,8 +346,7 @@ impl Model {
             | EventKind::ReplacementSettled { .. }
             | EventKind::BookStarted { .. }
             | EventKind::Progress { .. }
-            | EventKind::BookFinished { .. }
-            | EventKind::SendEnded { .. } => (self, Vec::new()),
+            | EventKind::BookFinished { .. } => (self, Vec::new()),
         }
     }
 

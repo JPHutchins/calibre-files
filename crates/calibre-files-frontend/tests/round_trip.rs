@@ -301,6 +301,7 @@ fn every_input_reads_back() {
             .chain([
                 Input::Checked,
                 Input::Action(Action::Stop),
+                Input::Action(Action::Back),
                 Input::Action(Action::Answer(Answer::No)),
                 Input::Due(Timer::FirewallHint),
                 Input::Unstarted(Unstarted::Refused(StartSendError::TooManyBooks {
@@ -361,6 +362,7 @@ fn every_output_reads_back() {
                 Output::Check(Box::new([file()])),
                 Output::Begin(Begin::Listening),
                 Output::Begin(Begin::Sending(Box::new([file()]))),
+                Output::SendOver(Ending::Report(report())),
                 Output::Ended(Ending::Report(report())),
                 Output::Ended(Ending::Refused(StartSendError::SessionBusy)),
                 Output::Ended(Ending::Invalid(invalid())),

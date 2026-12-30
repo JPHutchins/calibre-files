@@ -18,14 +18,14 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use calibre_files_core::{Core, Event, EventKind};
-use calibre_files_frontend::{Frontend, Notice, Output, Place, Timer, View};
+use calibre_files_frontend::{Frontend, Notice, Output, Timer, View};
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
 use crate::console::{Line, Moment, Renderer, Settings, Verbosity};
 use crate::exit::Exit;
-use crate::send::Plan;
 use crate::send::run::{Failed, after};
+use crate::send::{Plan, Start};
 use keys::Keys;
 use screen::{Palette, Scene};
 use terminal::{Device, Held, Tty};
@@ -34,25 +34,30 @@ use terminal::{Device, Held, Tty};
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
 
-pub fn run(plan: Plan, start: Option<Place>, palette: Palette, sink: &impl Sink) -> Exit {
+pub fn run(plan: Plan, start: Start, palette: Palette, sink: &impl Sink) -> Exit {
+    use calibre_files_core::{AfterSend, SendOptions};
+    use calibre_files_frontend::Model;
+
     use crate::folders;
-    use crate::send::run::{choose_with, run_with};
+    use crate::send::run::run_from;
 
     let Plan { books, options, .. } = plan;
     let mut tui = Tui::new(Tty::default(), palette, sink);
-    let keys = Keys::new(Rc::clone(&tui.room));
-    let (core, hint_after) = (Core::new(), after(Timer::FirewallHint));
-    let ended = match start {
-        None => run_with(&core, books, options, &keys, &mut tui, hint_after).map(Some),
-        Some(start) => choose_with(
-            &core,
-            (start, folders::read),
-            options,
-            &keys,
-            &mut tui,
-            hint_after,
-        ),
-    };
+    let ended = run_from(
+        &Core::new(),
+        match start {
+            Start::Folder(place) => Model::choosing(place),
+            Start::Books(named) => Model::going_on(books, named),
+        },
+        SendOptions {
+            after: AfterSend::GoOn,
+            ..options
+        },
+        folders::read,
+        &Keys::new(Rc::clone(&tui.room)),
+        &mut tui,
+        after(Timer::FirewallHint),
+    );
     exit(ended, tui.choosing, sink)
 }
 
@@ -122,8 +127,6 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
 impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     type Error = io::Error;
 
-    const STAYS_OPEN: bool = true;
-
     fn setup(&mut self) -> io::Result<()> {
         self.held = Held::new();
         terminal::hold_panics(&self.held);
@@ -132,8 +135,12 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
 
     fn present(&mut self, outputs: &[Output], view: &View) -> io::Result<()> {
         let told: Vec<Notice> = outputs.iter().filter_map(told).collect();
-        self.choosing = view.choosing.is_some();
-        self.closing.hear(&told);
+        let choosing = view.choosing.is_some();
+        if choosing && !self.choosing {
+            self.notices.clear();
+        }
+        self.choosing = choosing;
+        self.closing.hear(&told, view);
         self.notices.extend(told);
         if due(outputs, self.drawn, Instant::now()) {
             let scene = Scene {
@@ -152,14 +159,11 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
         Ok(())
     }
 
-    /// What must outlast the screen is printed once it is closed. Without a send, that is nothing.
+    /// What must outlast the screen is printed once it is closed: what was told of each send.
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
-        let Closing { lines, .. } = core::mem::take(&mut self.closing);
-        if !self.choosing {
-            for line in lines {
-                line.write(self.sink);
-            }
+        for line in core::mem::take(&mut self.closing).of_the_sends() {
+            line.write(self.sink);
         }
         self.print_held();
         closed.inspect_err(|error| self.sink.err(&terminal::stuck(error)))
@@ -169,6 +173,8 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
 struct Closing {
     renderer: Renderer,
     lines: Vec<Line>,
+    /// How many of the lines were there when the last send ended; `None` during one.
+    of_the_ended: Option<usize>,
 }
 
 impl Default for Closing {
@@ -180,13 +186,16 @@ impl Default for Closing {
                 timestamps: false,
             }),
             lines: Vec::new(),
+            of_the_ended: Some(0),
         }
     }
 }
 
 impl Closing {
     /// Advice for a session that is still going isn't worth keeping, nor what a question was about.
-    fn hear(&mut self, told: &[Notice]) {
+    fn hear(&mut self, told: &[Notice], view: &View) {
+        use calibre_files_frontend::Run;
+
         let lasting: Vec<Output> = told
             .iter()
             .filter(|notice| {
@@ -205,6 +214,16 @@ impl Closing {
             self.renderer = renderer;
             self.lines.extend(lines);
         }
+        self.of_the_ended = match (&view.choosing, view.run) {
+            (None, Run::Underway) => None,
+            (None, Run::Ended) => self.of_the_ended.or(Some(self.lines.len())),
+            (Some(_), _) | (None, Run::Stopped) => self.of_the_ended,
+        };
+    }
+
+    fn of_the_sends(self) -> impl Iterator<Item = Line> {
+        let kept = self.of_the_ended.unwrap_or(self.lines.len());
+        self.lines.into_iter().take(kept)
     }
 }
 
@@ -219,6 +238,7 @@ fn told(output: &Output) -> Option<Notice> {
         | Output::Read(_)
         | Output::Check(_)
         | Output::Begin(_)
+        | Output::SendOver(_)
         | Output::Ended(_) => None,
         Output::Notice(notice) => Some(notice.clone()),
     }

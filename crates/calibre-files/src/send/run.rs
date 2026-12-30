@@ -5,20 +5,18 @@
 //! answer, a key, a timer) arrives on one channel.
 
 use core::fmt::Display;
-use core::pin::Pin;
 use core::time::Duration;
 use std::time::Instant;
 
-use async_channel::Receiver;
 use async_executor::LocalExecutor;
 use async_signal::{Signal, Signals};
 use calibre_files_core::{BookFile, Core, Event, Hooks, Observer, SendOptions};
-use calibre_files_frontend::{Action, Ending, Frontend, Input, Model, Output, Place, Timer, View};
+use calibre_files_frontend::{Action, Frontend, Input, Model, Output, Timer, View};
 use futures_lite::{StreamExt, future, stream};
 
 use super::Plan;
 use super::confirm::{Asker, Press};
-use super::early::{EarlyPresses, UNREAD};
+use super::early::EarlyPresses;
 use super::perform::Session;
 use crate::console::Console;
 use crate::console::sink::Sink;
@@ -33,6 +31,7 @@ pub(super) enum Heard {
 struct Underway {
     model: Model,
     early: EarlyPresses,
+    worst: Option<Exit>,
 }
 
 impl Underway {
@@ -77,7 +76,8 @@ pub fn run(plan: Plan, asker: &impl Asker, sink: &impl Sink) -> Exit {
 /// # Errors
 ///
 /// The frontend's, from `setup` or `present`, which ends the run; `teardown` is still tried after
-/// `present`. Once the session has ended, a frontend that fails changes nothing about how.
+/// `present`. Between sends, and once the last has ended, a frontend that fails changes nothing about
+/// how they went.
 pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     core: &Core<H>,
     books: Box<[BookFile]>,
@@ -89,7 +89,7 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     use crate::folders;
 
     let check = Output::Check(books.clone());
-    begun(
+    run_from(
         core,
         (Model::new(books), vec![check]),
         options,
@@ -101,31 +101,12 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     .map(|exit| exit.unwrap_or(Exit::Aborted))
 }
 
-/// `None` when no press can come any more and no book was chosen.
+/// The worst of the sends; `None` when no press can come any more and no book was chosen.
 ///
 /// # Errors
 ///
 /// As for [`run_with`].
-pub fn choose_with<H: Hooks, F: Frontend<Error: Display>>(
-    core: &Core<H>,
-    (start, read): (Place, Read),
-    options: SendOptions,
-    asker: &impl Asker,
-    frontend: &mut F,
-    hint_after: Duration,
-) -> Result<Option<Exit>, Failed<F::Error>> {
-    begun(
-        core,
-        Model::choosing(start),
-        options,
-        read,
-        asker,
-        frontend,
-        hint_after,
-    )
-}
-
-fn begun<H: Hooks, F: Frontend<Error: Display>>(
+pub fn run_from<H: Hooks, F: Frontend<Error: Display>>(
     core: &Core<H>,
     (model, first): (Model, Vec<Output>),
     options: SendOptions,
@@ -171,30 +152,33 @@ fn begun<H: Hooks, F: Frontend<Error: Display>>(
             .teardown()
             .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down")),
     );
-    ended.map(|ending| ending.as_ref().map(Exit::of_ending))
+    ended
 }
 
 pub(crate) fn after(timer: Timer) -> Duration {
     Duration::from_millis(timer.after().0)
 }
 
-enum Halt<E> {
-    Ended(Box<Ended>),
-    Failed(E),
-    Unheard,
-}
-
-struct Ended {
-    ending: Ending,
-    model: Model,
-    shown: bool,
-}
-
+/// A press can't be meant for one that has only just taken the place of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Closed {
-    Dismissed,
-    Stopped,
-    Undrawn,
+enum Shown {
+    Send,
+    Result,
+    List,
+    QuestionOverTheList,
+}
+
+impl Shown {
+    fn by(view: &View) -> Self {
+        use calibre_files_frontend::Run;
+
+        match (&view.choosing, view.run) {
+            (Some(_), _) if view.asking().is_some() => Self::QuestionOverTheList,
+            (Some(_), _) => Self::List,
+            (None, Run::Ended) => Self::Result,
+            (None, Run::Underway | Run::Stopped) => Self::Send,
+        }
+    }
 }
 
 impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
@@ -204,9 +188,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         observer: &'executor Observer<Event>,
         interrupts: Option<&'executor Signals>,
         frontend: &mut F,
-    ) -> Result<Option<Ending>, F::Error> {
-        use calibre_files_frontend::Run;
-
+    ) -> Result<Option<Exit>, F::Error> {
         let (inputs, received) = async_channel::unbounded::<Heard>();
         if let Some(signals) = interrupts {
             self.forward(
@@ -227,23 +209,26 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         for output in &first {
             self.perform(output, &inputs);
         }
-        let mut received = core::pin::pin!(received);
-        let halted = received
-            .as_mut()
+        let halted = core::pin::pin!(received)
             .map(Ok)
             .try_fold(
                 Underway {
                     model,
                     early: EarlyPresses::default(),
+                    worst: None,
                 },
                 |underway, heard| {
                     let too_soon = underway.ignores(&heard);
-                    let Underway { model, early } = underway;
+                    let Underway {
+                        model,
+                        early,
+                        worst,
+                    } = underway;
                     if matches!(heard, Heard::Press(Press::Gone)) && model.view().choosing.is_some()
                     {
-                        return Err(Halt::Unheard);
+                        return Err(Ok(worst));
                     }
-                    let was_over_the_list = over_the_list(model.view());
+                    let before = Shown::by(model.view());
                     let (model, outputs) = if too_soon {
                         (model, Vec::new())
                     } else {
@@ -254,22 +239,32 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                         .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
                     let early = early.after(
                         &outputs,
-                        too_soon || was_over_the_list != over_the_list(model.view()),
+                        too_soon || before != Shown::by(model.view()),
                         Instant::now(),
                     );
-                    match (ending_of(&outputs), presented) {
-                        (None, Err(error)) => Err(Halt::Failed(error)),
-                        (ending, presented) => {
+                    let worst = outputs.iter().fold(worst, worse);
+                    let over = outputs
+                        .iter()
+                        .any(|output| matches!(output, Output::Ended(_)));
+                    match presented {
+                        Err(error)
+                            if !over
+                                && (worst.is_none() || Shown::by(model.view()) == Shown::Send) =>
+                        {
+                            Err(Err(error))
+                        }
+                        presented => {
                             for output in &outputs {
                                 self.perform(output, &inputs);
                             }
-                            match ending {
-                                Some(ending) => Err(Halt::Ended(Box::new(Ended {
-                                    ending,
+                            if over || presented.is_err() {
+                                Err(Ok(worst))
+                            } else {
+                                Ok(Underway {
                                     model,
-                                    shown: presented.is_ok(),
-                                }))),
-                                None => Ok(Underway { model, early }),
+                                    early,
+                                    worst,
+                                })
                             }
                         }
                     }
@@ -277,26 +272,34 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             )
             .await;
         match halted {
-            Err(Halt::Ended(ended)) => {
-                let Ended {
-                    ending,
-                    model,
-                    shown,
-                } = *ended;
-                if let Ending::Stopped { books } = ending {
-                    tracing::info!(books, "stopped before a session had the books");
-                }
-                if F::STAYS_OPEN && shown && model.view().run == Run::Ended {
-                    tracing::debug!("the end stays open");
-                    let closed = closed(received, model.view(), frontend).await;
-                    tracing::debug!(?closed, "the end is closed");
-                }
-                Ok(Some(ending))
-            }
-            Err(Halt::Failed(error)) => Err(error),
-            Err(Halt::Unheard) => Ok(None),
+            Err(ended) => ended,
             Ok(_) => future::pending().await,
         }
+    }
+}
+
+/// Leaving the list of books adds nothing to a send.
+fn worse(worst: Option<Exit>, output: &Output) -> Option<Exit> {
+    use calibre_files_frontend::Ending;
+
+    match output {
+        Output::Ended(Ending::Stopped { books: 0 }) => worst.or(Some(Exit::Stopped)),
+        Output::SendOver(ending) | Output::Ended(ending) => {
+            if let Ending::Stopped { books } = ending {
+                tracing::info!(books, "stopped before a session had the books");
+            }
+            let exit = Exit::of_ending(ending);
+            tracing::debug!(?exit, "a send is over");
+            worst.max(Some(exit))
+        }
+        Output::Observed(_)
+        | Output::Notice(_)
+        | Output::Ask(_)
+        | Output::Request(_)
+        | Output::Start(_)
+        | Output::Read(_)
+        | Output::Check(_)
+        | Output::Begin(_) => worst,
     }
 }
 
@@ -317,8 +320,11 @@ fn meant(press: Press, view: &View) -> Option<Input> {
 
     match press {
         Press::Action(action) => Some(Input::Action(action)),
-        Press::Enter if view.choosing.is_some() && view.asking().is_none() => {
+        Press::Enter if Shown::by(view) == Shown::List => {
             Some(Input::Pick(PickInput::Action(PickAction::Enter)))
+        }
+        Press::Enter | Press::Dismiss if Shown::by(view) == Shown::Result => {
+            Some(Input::Action(Action::Back))
         }
         Press::Enter | Press::Dismiss => Some(Input::Action(Action::Answer(Answer::No))),
         Press::Pick(action) => {
@@ -328,49 +334,6 @@ fn meant(press: Press, view: &View) -> Option<Input> {
         Press::Gone => Some(Input::Action(Action::Stop)),
         Press::Redraw => None,
     }
-}
-
-fn over_the_list(view: &View) -> Option<bool> {
-    view.choosing.as_ref().map(|_| view.asking().is_some())
-}
-
-fn ending_of(outputs: &[Output]) -> Option<Ending> {
-    outputs.iter().find_map(|output| match output {
-        Output::Ended(ending) => Some(ending.clone()),
-        Output::Observed(_)
-        | Output::Notice(_)
-        | Output::Ask(_)
-        | Output::Request(_)
-        | Output::Start(_)
-        | Output::Read(_)
-        | Output::Check(_)
-        | Output::Begin(_) => None,
-    })
-}
-
-/// `None` can't happen while anything can still be heard.
-async fn closed<F: Frontend<Error: Display>>(
-    mut received: Pin<&mut Receiver<Heard>>,
-    view: &View,
-    frontend: &mut F,
-) -> Option<Closed> {
-    let shown = Instant::now();
-    received
-        .find_map(|heard| match heard {
-            Heard::Press(Press::Action(Action::Stop) | Press::Gone) => Some(Closed::Stopped),
-            Heard::Press(Press::Enter | Press::Dismiss) => {
-                (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed)
-            }
-            Heard::Press(Press::Redraw) => frontend
-                .present(&[], view)
-                .inspect_err(|error| tracing::error!(%error, "the end can't be shown any more"))
-                .err()
-                .map(|_| Closed::Undrawn),
-            Heard::Input(_) | Heard::Press(Press::Action(Action::Answer(_)) | Press::Pick(_)) => {
-                None
-            }
-        })
-        .await
 }
 
 #[cfg(test)]
@@ -394,7 +357,7 @@ mod tests {
     use futures_lite::{Stream, stream};
     use rstest::rstest;
 
-    use super::{Failed, Plan, UNREAD, after, run_with};
+    use super::{Failed, Plan, after, run_from, run_with};
     use crate::cli::Format;
     use crate::console::sink::Sink;
     use crate::console::{Console, Settings, Verbosity};
@@ -1020,43 +983,39 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Drawing {
         Works,
-        FailsAtTheEnd,
-        FailsAfterwards,
+        FailsOverTheResult,
+        FailsOverTheList,
     }
 
-    struct Staying {
-        ended: Sender<()>,
+    /// Tells of the first result, and whether the list was shown.
+    struct GoingOn {
+        over: Sender<()>,
         drawing: Drawing,
-        afterwards: Vec<Vec<Output>>,
+        listed: bool,
     }
 
-    impl Frontend for Staying {
+    impl Frontend for GoingOn {
         type Error = Stage;
-
-        const STAYS_OPEN: bool = true;
 
         fn setup(&mut self) -> Result<(), Stage> {
             Ok(())
         }
 
         fn present(&mut self, outputs: &[Output], view: &View) -> Result<(), Stage> {
-            use calibre_files_frontend::Run;
-
-            if outputs
+            let over = outputs
                 .iter()
-                .any(|output| matches!(output, Output::Ended(_)))
-            {
-                self.ended.try_send(()).unwrap();
-                if self.drawing == Drawing::FailsAtTheEnd {
-                    return Err(Stage::End);
-                }
-            } else if view.run != Run::Underway {
-                self.afterwards.push(outputs.to_vec());
-                if self.drawing == Drawing::FailsAfterwards {
-                    return Err(Stage::End);
-                }
+                .any(|output| matches!(output, Output::SendOver(_)));
+            if over {
+                self.over.try_send(()).unwrap();
             }
-            Ok(())
+            self.listed |= view.choosing.is_some();
+            if over && self.drawing == Drawing::FailsOverTheResult
+                || view.choosing.is_some() && self.drawing == Drawing::FailsOverTheList
+            {
+                Err(Stage::End)
+            } else {
+                Ok(())
+            }
         }
 
         fn teardown(&mut self) -> Result<(), Stage> {
@@ -1064,27 +1023,35 @@ mod tests {
         }
     }
 
-    /// Of a send that no reader comes for. On a thread of its own, so that an end that nothing
-    /// closes fails instead.
-    fn stayed(
+    /// Of a send that no reader comes for. On a thread of its own, so that a run that nothing ends
+    /// fails instead.
+    fn went_on(
         presses: &'static [(Duration, Press)],
         drawing: Drawing,
-        hint_after: Duration,
-    ) -> (Result<Exit, Failed<Stage>>, Vec<Vec<Output>>) {
+    ) -> (Result<Option<Exit>, Failed<Stage>>, bool) {
+        use calibre_files_frontend::{Listing, Model, Named, Place};
+
         let (sent, closed) = mpsc::channel();
         std::thread::spawn(move || {
             let dir = tempfile::tempdir().unwrap();
             let book = dir.path().join("Hobbit - Tolkien.txt");
             std::fs::write(&book, b"A small book.\n").unwrap();
-            let (ended, once_it_ended) = async_channel::bounded(1);
-            let mut frontend = Staying {
-                ended,
+            let books: Box<[BookFile]> = Box::new([BookFile(book.to_str().unwrap().into())]);
+            let (over, once_it_is_over) = async_channel::bounded(1);
+            let mut frontend = GoingOn {
+                over,
                 drawing,
-                afterwards: Vec::new(),
+                listed: false,
             };
-            let returned = run_with(
+            let returned = run_from(
                 &Core::new(),
-                Box::new([BookFile(book.to_str().unwrap().into())]),
+                Model::going_on(
+                    books.clone(),
+                    Named {
+                        folder: Place::Drives,
+                        files: books,
+                    },
+                ),
                 SendOptions {
                     port: 0,
                     connect_timeout: Milliseconds(100),
@@ -1092,16 +1059,23 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
-                    after: AfterSend::End,
+                    after: AfterSend::GoOn,
+                },
+                |_| {
+                    Ok(Listing {
+                        entries: Box::new([]),
+                        left_out: 0,
+                        days: None,
+                    })
                 },
                 &Afterwards {
                     presses,
-                    moment: once_it_ended,
+                    moment: once_it_is_over,
                 },
                 &mut frontend,
-                hint_after,
+                after(Timer::FirewallHint),
             );
-            sent.send((returned, frontend.afterwards)).unwrap();
+            sent.send((returned, frontend.listed)).unwrap();
         });
         closed.recv_timeout(Duration::from_secs(20)).unwrap()
     }
@@ -1109,70 +1083,58 @@ mod tests {
     const AT_ONCE: Duration = Duration::ZERO;
     const STOP: Press = Press::Action(Action::Stop);
 
-    #[test]
-    fn an_end_that_stays_open_is_only_drawn_again_until_it_is_closed() {
+    #[rstest]
+    fn a_result_leads_to_the_list_only_once_it_was_there_to_be_read(
+        #[values(Press::Enter, Press::Dismiss)] press: Press,
+    ) {
+        let early: &'static [_] = Box::leak(Box::new([(AT_ONCE, press), (AT_ONCE, STOP)]));
         assert_eq!(
-            stayed(
-                &[
-                    (AT_ONCE, Press::Dismiss),
-                    (AT_ONCE, Press::Action(Action::Answer(Answer::No))),
-                    (AT_ONCE, Press::Redraw),
-                    (AT_ONCE, STOP),
-                    (AT_ONCE, Press::Redraw),
-                ],
-                Drawing::Works,
-                after(Timer::FirewallHint),
-            ),
-            (Ok(Exit::NoDevice), vec![vec![]])
+            went_on(early, Drawing::Works),
+            (Ok(Some(Exit::NoDevice)), false)
+        );
+        let read: &'static [_] = Box::leak(Box::new([(READ, press), (READ, STOP)]));
+        assert_eq!(
+            went_on(read, Drawing::Works),
+            (Ok(Some(Exit::NoDevice)), true)
+        );
+    }
+
+    #[rstest]
+    #[case::over_the_result(Drawing::FailsOverTheResult)]
+    #[case::over_the_list(Drawing::FailsOverTheList)]
+    fn what_cant_be_shown_after_a_send_changes_nothing_about_how_it_went(#[case] drawing: Drawing) {
+        assert_eq!(
+            went_on(&[(READ, Press::Enter)], drawing).0,
+            Ok(Some(Exit::NoDevice))
         );
     }
 
     #[test]
-    fn an_end_that_was_there_to_be_read_can_be_dismissed() {
-        assert_eq!(
-            stayed(
-                &[
-                    (UNREAD, Press::Redraw),
-                    (AT_ONCE, Press::Dismiss),
-                    (AT_ONCE, Press::Redraw),
-                ],
-                Drawing::Works,
-                after(Timer::FirewallHint),
-            ),
-            (Ok(Exit::NoDevice), vec![vec![]])
-        );
+    fn keys_that_cant_be_read_any_more_end_the_list_with_what_went_before() {
+        let gone: &[(Duration, Press)] = const { &[(READ, Press::Enter), (READ, Press::Gone)] };
+        assert_eq!(went_on(gone, Drawing::Works).0, Ok(Some(Exit::NoDevice)));
     }
 
     #[test]
-    fn an_end_that_cant_be_shown_any_more_is_closed() {
-        assert_eq!(
-            stayed(
-                &[(AT_ONCE, Press::Redraw)],
-                Drawing::FailsAfterwards,
-                after(Timer::FirewallHint)
-            ),
-            (Ok(Exit::NoDevice), vec![vec![]])
-        );
-    }
+    fn the_worst_send_gives_the_exit_code_and_leaving_the_list_none() {
+        use calibre_files_core::StartSendError;
+        use calibre_files_frontend::Ending;
 
-    #[test]
-    fn an_end_that_was_never_shown_doesnt_stay_open() {
-        assert_eq!(
-            stayed(&[], Drawing::FailsAtTheEnd, after(Timer::FirewallHint)),
-            (Ok(Exit::NoDevice), vec![])
-        );
-    }
+        use super::worse;
 
-    #[test]
-    fn a_hint_that_is_due_after_the_end_is_never_given() {
-        assert_eq!(
-            stayed(
-                const { &[(Duration::from_millis(600), Press::Redraw), (AT_ONCE, STOP)] },
-                Drawing::Works,
-                Duration::from_millis(400),
-            ),
-            (Ok(Exit::NoDevice), vec![vec![]])
-        );
+        let quit = Output::Ended(Ending::Stopped { books: 0 });
+        let nothing_sent = Output::SendOver(Ending::Refused(StartSendError::NoBooks));
+        let stopped = Output::Ended(Ending::Stopped { books: 1 });
+        let exit = |outputs: &[&Output]| {
+            outputs
+                .iter()
+                .fold(None, |worst, output| worse(worst, output))
+        };
+        assert_eq!(exit(&[]), None);
+        assert_eq!(exit(&[&quit]), Some(Exit::Stopped));
+        assert_eq!(exit(&[&nothing_sent, &quit]), Some(Exit::Usage));
+        assert_eq!(exit(&[&nothing_sent, &stopped]), Some(Exit::Stopped));
+        assert_eq!(exit(&[&stopped, &nothing_sent]), Some(Exit::Stopped));
     }
 
     /// Starts the reader once the session listens.

@@ -12,7 +12,7 @@ use std::io;
 use calibre_files_frontend::{Entry, Listing, PickInput, Place};
 use jiff::tz::TimeZone;
 
-pub use start::{given, start};
+pub use start::{given, named, start};
 
 pub type Read = fn(&Place) -> io::Result<Listing>;
 

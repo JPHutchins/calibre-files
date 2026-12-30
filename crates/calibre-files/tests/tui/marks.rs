@@ -58,9 +58,9 @@ fn a_reader_accepted_over_the_list_shows_its_marks_and_gets_the_books() {
     accept(&terminal);
     terminal.wait_for("version");
     terminal.press(&format!("{DOWN}{DOWN}\r"));
-    assert_eq!(finished(reader).books.len(), 1);
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(finished(reader).books.len(), 1);
 }
 
 #[test]
@@ -74,9 +74,9 @@ fn a_book_that_takes_hours_to_compare_holds_up_neither_the_keys_nor_another_book
     terminal.press(&format!("{DOWN}{DOWN}{DOWN} "));
     terminal.wait_for("\u{1b}[7mx");
     terminal.press("\r");
-    assert_eq!(finished(reader).books.len(), 1);
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(finished(reader).books.len(), 1);
 }
 
 #[test]
@@ -133,9 +133,9 @@ fn an_enter_that_repeats_doesnt_answer_a_question_that_just_opened(#[case] chose
     if !chosen {
         choose();
     }
-    assert_eq!(finished(reader).books.len(), 1);
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(finished(reader).books.len(), 1);
 }
 
 #[rstest]

@@ -165,7 +165,8 @@ impl Renderer {
                 | Output::Start(_)
                 | Output::Read(_)
                 | Output::Check(_)
-                | Output::Begin(_),
+                | Output::Begin(_)
+                | Output::SendOver(_),
                 _,
             ) => (self, Vec::new()),
         }

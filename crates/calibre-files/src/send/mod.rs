@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use calibre_files_core::{
     Admission, AfterSend, BookFile, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
 };
-use calibre_files_frontend::Place;
+use calibre_files_frontend::{Named, Place};
 use calibre_files_protocol::Password;
 
 use crate::cli::{Format, SendArgs};
@@ -28,6 +28,14 @@ pub struct Plan {
     pub books: Box<[BookFile]>,
     pub options: SendOptions,
     pub settings: Settings,
+}
+
+/// Where the list of books begins.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    Folder(Place),
+    /// After a send of these.
+    Books(Named),
 }
 
 #[derive(Debug)]
@@ -102,15 +110,15 @@ pub fn plan(
 /// # Errors
 ///
 /// When the folder's whole path isn't UTF-8.
-pub fn start(files: &[PathBuf]) -> Result<Option<Place>, Refusal> {
+pub fn start(files: &[PathBuf]) -> Result<Start, Refusal> {
     use crate::folders;
 
     match files {
-        [] => Ok(Some(folders::start())),
-        [folder] if folder.is_dir() => folders::given(folder).map(Some).ok_or_else(|| {
+        [] => Ok(Start::Folder(folders::start())),
+        [folder] if folder.is_dir() => folders::given(folder).map(Start::Folder).ok_or_else(|| {
             Refusal::NotUtf8(std::path::absolute(folder).unwrap_or_else(|_| folder.clone()))
         }),
-        _ => Ok(None),
+        books => Ok(Start::Books(folders::named(books))),
     }
 }
 

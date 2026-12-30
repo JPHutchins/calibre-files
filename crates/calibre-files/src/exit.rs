@@ -6,7 +6,8 @@ use std::process::ExitCode;
 use calibre_files_core::{ReportReason, SessionReport, StartSendError};
 use calibre_files_frontend::{Delivered, Ending};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The later, the worse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Exit {
     /// Also a command other than `send` that succeeded.
     Success,
@@ -99,6 +100,21 @@ mod tests {
     #[case(Exit::Network, 6)]
     fn each_ending_has_its_own_code(#[case] exit: Exit, #[case] code: u8) {
         assert_eq!(exit.code(), code);
+    }
+
+    #[test]
+    fn a_worse_ending_has_a_higher_code() {
+        let from_the_best = [
+            Exit::Success,
+            Exit::Partial,
+            Exit::Usage,
+            Exit::NoDevice,
+            Exit::Stopped,
+            Exit::Aborted,
+            Exit::Network,
+        ];
+        assert!(from_the_best.is_sorted());
+        assert!(from_the_best.map(Exit::code).is_sorted());
     }
 
     fn book(outcome: BookOutcome) -> BookReport {

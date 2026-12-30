@@ -248,6 +248,41 @@ fn a_failed_attempt_is_not_printed_when_no_book_was_chosen() {
 }
 
 #[test]
+fn each_send_is_printed_and_what_was_told_over_the_list_after_it_isnt() {
+    use calibre_files_frontend::{Action, Input, Named, Place};
+
+    let printed = Recording::default();
+    let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);
+    let missing = Input::Unstarted(calibre_files_frontend::Unstarted::Invalid(InvalidInputs {
+        problems: Box::new([InputProblem {
+            book: BookFile("Dune.epub".into()),
+            kind: ProblemKind::NotFound,
+        }]),
+    }));
+    let (model, _) = Model::going_on(
+        Box::new([BookFile("Dune.epub".into())]),
+        Named {
+            folder: Place::Drives,
+            files: Box::new([]),
+        },
+    );
+    tui.present(&[], model.view()).unwrap();
+    let (result, outputs) = model.step(missing);
+    tui.present(&outputs, result.view()).unwrap();
+    let list = result.step(Input::Action(Action::Back)).0;
+    tui.present(&[], list.view()).unwrap();
+    assert_eq!(tui.notices, const { &[] as &[Notice] });
+    let ignored = Notice::ReaderIgnored {
+        from: core::net::Ipv4Addr::LOCALHOST,
+    };
+    let told = finished("/b/Emma.epub", BookOutcome::TooLarge);
+    tui.present(&[Output::Notice(ignored), told], list.view())
+        .unwrap();
+    tui.teardown().unwrap();
+    assert_eq!(printed.0.into_inner(), ["stderr: Dune.epub: not found"]);
+}
+
+#[test]
 fn a_terminal_can_be_opened_again() {
     let printed = Recording::default();
     let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);

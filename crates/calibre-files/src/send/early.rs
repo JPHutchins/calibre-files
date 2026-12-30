@@ -8,9 +8,9 @@ use calibre_files_frontend::{Action, Output, Question};
 
 use super::confirm::Press;
 
-/// A press meant for a question that the end took away mustn't close the end unread, and one from
+/// A press meant for a question that the end took away mustn't leave the result unread, and one from
 /// before a question about the reader's books mustn't answer it. Between the list of books, a
-/// question over it and what follows it, none may take a press meant for another. An answer as soon
+/// question over it, a send and its result, none may take a press meant for another. An answer as soon
 /// after an ignored one may be the same key, still held down.
 pub const UNREAD: Duration = Duration::from_secs(1);
 
@@ -23,7 +23,7 @@ impl EarlyPresses {
     #[must_use]
     pub fn ignore(self, press: Press, now: Instant) -> bool {
         match press {
-            Press::Action(Action::Answer(_)) | Press::Enter | Press::Dismiss => {
+            Press::Action(Action::Answer(_) | Action::Back) | Press::Enter | Press::Dismiss => {
                 self.ignored_until.is_some_and(|until| now < until)
             }
             Press::Action(Action::Stop) | Press::Pick(_) | Press::Redraw | Press::Gone => false,

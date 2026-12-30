@@ -15,7 +15,7 @@ use crate::pick::Picking;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
     pub run: Run,
-    /// `None` once the books are chosen.
+    /// `None` from when the books are chosen until their result leads back to the list.
     pub choosing: Option<Choosing>,
     /// `None` before it listens, and again once it no longer does.
     pub listening: Option<Listening>,
@@ -52,9 +52,10 @@ impl View {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Run {
     Underway,
+    /// Or, where that leads back to the list of books, only the send.
     Ended,
-    /// The user had asked for a stop, even if that isn't what ended it. While the books are being
-    /// chosen, also when the reader is still being let go.
+    /// The user had asked for a stop, even if that isn't what ended it. Without a send under way,
+    /// also when the reader is still being let go.
     Stopped,
 }
 
@@ -66,6 +67,17 @@ pub struct Choosing {
     pub list: ReadersList,
     /// Why no reader can connect before the books are chosen.
     pub halted: Option<Halted>,
+}
+
+impl Choosing {
+    pub(crate) fn unmarked(picking: Picking) -> Self {
+        Self {
+            picking,
+            marks: Box::new([]),
+            list: ReadersList::NotRead,
+            halted: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

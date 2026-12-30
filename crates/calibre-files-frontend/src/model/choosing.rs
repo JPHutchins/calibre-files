@@ -15,11 +15,12 @@ type Step = (Model, Vec<Output>);
 impl Model {
     /// While a question is open, or the reader is let go, the list takes no action but quitting.
     pub(super) fn picked(self, input: PickInput) -> Step {
-        let (Stage::Choosing { rising }, Some(choosing)) = (&self.stage, &self.view.choosing)
+        let (Stage::Choosing { rising, sought }, Some(choosing)) =
+            (&self.stage, &self.view.choosing)
         else {
             return (self, Vec::new());
         };
-        let rising = *rising;
+        let (rising, sought) = (*rising, sought.clone());
         let fresh = matches!(
             &input,
             PickInput::Read { place, result: Ok(_) } if choosing.picking.is_reading(place)
@@ -30,18 +31,31 @@ impl Model {
                 (self, Vec::new())
             }
             input @ (PickInput::Action(_) | PickInput::Read { .. }) => {
-                self.listed(input, rising, fresh)
+                self.listed(input, (rising, sought), fresh)
             }
         }
     }
 
-    fn listed(self, input: PickInput, rising: bool, fresh: bool) -> Step {
+    fn listed(
+        self,
+        input: PickInput,
+        (rising, sought): (bool, Option<BookFile>),
+        fresh: bool,
+    ) -> Step {
         let Some(choosing) = self.view.choosing else {
             return (self, Vec::new());
         };
-        let (Picker { view, rising }, output) = Picker {
+        let (
+            Picker {
+                view,
+                rising,
+                sought,
+            },
+            output,
+        ) = Picker {
             view: choosing.picking,
             rising,
+            sought,
         }
         .step(input);
         let model = Self {
@@ -57,7 +71,7 @@ impl Model {
                 }),
                 ..self.view
             },
-            stage: Stage::Choosing { rising },
+            stage: Stage::Choosing { rising, sought },
             ..self
         };
         match output {
@@ -73,6 +87,7 @@ impl Model {
     }
 
     fn chose(self, books: Box<[BookFile]>) -> Step {
+        use super::result::Aside;
         use crate::view::Book;
 
         let hint = self
@@ -84,8 +99,13 @@ impl Model {
             .into_iter()
             .chain(hint)
             .collect();
+        let aside = self.view.choosing.clone().map(|choosing| Aside {
+            choosing,
+            sent: books.clone(),
+        });
         (
             Self {
+                aside,
                 stage: Stage::Checking,
                 ..self.seen(|view| View {
                     choosing: None,
@@ -103,7 +123,10 @@ impl Model {
             .session
             .known()
             .map(|session| super::stop::request(session, self.stops));
-        if self.stops == 0 && matches!(self.view.reader, Reader::Connected { .. }) {
+        if self.stops == 0
+            && request.is_some()
+            && matches!(self.view.reader, Reader::Connected { .. })
+        {
             (
                 self.counted().seen(|view| View {
                     run: Run::Stopped,
@@ -125,8 +148,9 @@ impl Model {
     /// The books in the list that a reader's own list is there to be compared with, in place of
     /// those of the last folder.
     pub(super) fn marking(&self) -> Option<Output> {
-        let choosing = self.view.choosing.as_ref()?;
-        (self.stops == 0 && choosing.list == ReadersList::Read)
+        let choosing = self.list()?;
+        let takes_marks = matches!(self.stage, Stage::Choosing { .. } | Stage::Result { .. });
+        (self.stops == 0 && takes_marks && choosing.list == ReadersList::Read)
             .then(|| self.session.known())
             .flatten()
             .map(|session| {
@@ -138,29 +162,23 @@ impl Model {
     }
 
     pub(super) fn heard_of_the_list(self, list: ReadersList) -> Self {
-        self.seen(|view| View {
-            choosing: view.choosing.map(|choosing| Choosing { list, ..choosing }),
-            ..view
-        })
+        self.listing(|choosing| Choosing { list, ..choosing })
     }
 
     pub(super) fn marked(self, marks: &[Mark]) -> Self {
         use std::collections::HashSet;
 
-        self.seen(|view| View {
-            choosing: view.choosing.map(|choosing| {
-                let shown: HashSet<&str> = files(&choosing).map(|file| &*file.0).collect();
-                let new: Vec<Mark> = marks
-                    .iter()
-                    .filter(|mark| shown.contains(&*mark.file.0))
-                    .cloned()
-                    .collect();
-                Choosing {
-                    marks: choosing.marks.into_iter().chain(new).collect(),
-                    ..choosing
-                }
-            }),
-            ..view
+        self.listing(|choosing| {
+            let shown: HashSet<&str> = files(&choosing).map(|file| &*file.0).collect();
+            let new: Vec<Mark> = marks
+                .iter()
+                .filter(|mark| shown.contains(&*mark.file.0))
+                .cloned()
+                .collect();
+            Choosing {
+                marks: choosing.marks.into_iter().chain(new).collect(),
+                ..choosing
+            }
         })
     }
 
@@ -176,20 +194,26 @@ impl Model {
             | Reader::Gone { .. }
             | Reader::Failed { .. }) => unconnected.clone(),
         };
-        self.without_reader(reader)
+        let model = self.without_reader(reader);
+        Self {
+            stage: match model.stage {
+                Stage::Result { .. } => Stage::Result { asks: false },
+                elsewhere => elsewhere,
+            },
+            ..model
+        }
     }
 
     /// The next reader is asked about again, and its list read.
-    fn without_reader(self, reader: Reader) -> Self {
+    pub(super) fn without_reader(self, reader: Reader) -> Self {
         self.seen(|view| View {
             reader,
             confirmation: Confirming::NotAsked,
-            choosing: view.choosing.map(|choosing| Choosing {
-                marks: Box::new([]),
-                list: ReadersList::NotRead,
-                ..choosing
-            }),
             ..view
+        })
+        .listing(|choosing| Choosing {
+            halted: choosing.halted,
+            ..Choosing::unmarked(choosing.picking)
         })
     }
 
@@ -200,14 +224,7 @@ impl Model {
         } else {
             self.view.reader.clone()
         };
-        let model = Self {
-            session: Session::None,
-            listens_early: false,
-            ..self.without_reader(reader).seen(|view| View {
-                listening: None,
-                ..view
-            })
-        };
+        let model = self.without_reader(reader).without_session();
         match (&model.stage, model.stops) {
             (Stage::Choosing { .. }, 0) => (
                 model.seen(|view| View {
@@ -219,12 +236,10 @@ impl Model {
                 }),
                 Vec::new(),
             ),
-            (Stage::Choosing { .. }, _) => model.over(vec![Output::Ended(NOTHING_CHOSEN)]),
-            (Stage::Leaving(ending), _) => {
-                let ending = ending.clone();
-                model.over(vec![Output::Ended(ending)])
+            (Stage::Choosing { .. } | Stage::Result { .. }, 1..) => {
+                model.over(vec![Output::Ended(NOTHING_CHOSEN)])
             }
-            (Stage::Checking, 0) => (model, Vec::new()),
+            (Stage::Checking | Stage::Result { .. }, 0) => (model, Vec::new()),
             (Stage::Ready | Stage::Running, 0) => model.sending(),
             (
                 Stage::Checking
@@ -286,27 +301,6 @@ impl Model {
             },
             vec![Output::Begin(Begin::Sending(books))],
         )
-    }
-
-    /// Lets go of the reader that is there, which `ending` then waits for. A stop has done so
-    /// already, and is then what ends the run.
-    pub(super) fn leaving(self, notices: Vec<Output>, ending: Ending) -> Step {
-        match self.session {
-            Session::Known(session) if self.stops == 0 => (
-                Self {
-                    stage: Stage::Leaving(ending),
-                    ..self
-                },
-                notices
-                    .into_iter()
-                    .chain([super::stop::request(session, 0)])
-                    .collect(),
-            ),
-            Session::Known(_) => (self, Vec::new()),
-            Session::Awaited | Session::None => {
-                self.over(notices.into_iter().chain([Output::Ended(ending)]).collect())
-            }
-        }
     }
 
     fn files(&self) -> Box<[BookFile]> {

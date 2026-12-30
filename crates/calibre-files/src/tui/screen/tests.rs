@@ -166,8 +166,8 @@ fn numbered(index: u32, of: usize, file: &str) -> Numbered {
     Run::Underway,
     "└ y/n answer · q or Ctrl+C stop (twice: stop at once) ─"
 )]
-#[case::ended(Run::Ended, "└ q, Enter, Esc or Ctrl+C close ─")]
-#[case::stopped(Run::Stopped, "└ q, Enter, Esc or Ctrl+C close ─")]
+#[case::ended(Run::Ended, "└ Enter choose more books · q quit ─")]
+#[case::letting_the_reader_go(Run::Stopped, "└ q quit at once ─")]
 fn the_bottom_line_says_what_the_keys_do_now(#[case] run: Run, #[case] keys: &str) {
     let view = View {
         run,

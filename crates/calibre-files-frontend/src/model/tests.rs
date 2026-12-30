@@ -3,6 +3,7 @@
 
 mod choosing;
 mod replacement;
+mod result;
 
 use core::net::Ipv4Addr;
 

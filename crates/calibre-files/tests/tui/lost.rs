@@ -43,10 +43,10 @@ fn a_send_whose_terminal_is_gone_is_stopped(#[case] keys: &str) {
 #[case::after_a_key("x")]
 #[case::after_an_unknown_key("\u{1b}[E")]
 fn an_end_whose_terminal_is_gone_is_closed(#[case] keys: &str) {
-    use crate::pty::CLOSING;
+    use crate::pty::RESULT;
 
     let (command, _folder) = send("Missing.txt");
-    let status = hung_up_after(CLOSING, keys, command);
+    let status = hung_up_after(RESULT, keys, command);
     assert_eq!(status.code(), Some(2), "{status:?}");
 }
 

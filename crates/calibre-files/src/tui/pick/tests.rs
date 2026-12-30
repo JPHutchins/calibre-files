@@ -11,7 +11,7 @@ use calibre_files_core::{
     Admission, AfterSend, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions,
     SourcePolicy,
 };
-use calibre_files_frontend::{Answer, Entry, Listing, Place};
+use calibre_files_frontend::{Answer, Entry, Listing, Model, Place};
 use futures_lite::{Stream, StreamExt, stream};
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
@@ -20,7 +20,7 @@ use rstest::rstest;
 
 use crate::exit::Exit;
 use crate::send::confirm::{Asker, Press};
-use crate::send::run::{Failed, choose_with};
+use crate::send::run::{Failed, run_from};
 use crate::tui::Tui;
 use crate::tui::keys::{Struck, pressed};
 use crate::tui::screen::Palette;
@@ -144,9 +144,9 @@ fn run_here(
         Palette::Colour,
         &printed,
     );
-    let ended = choose_with(
+    let ended = run_from(
         &Core::new(),
-        (start, read),
+        Model::choosing(start),
         SendOptions {
             port: 0,
             connect_timeout: Milliseconds(10_000),
@@ -154,8 +154,9 @@ fn run_here(
             sources: SourcePolicy::default(),
             discovery: Discovery::Off,
             replace: Replace::Always,
-            after: AfterSend::End,
+            after: AfterSend::GoOn,
         },
+        read,
         &Typing {
             seen,
             script,

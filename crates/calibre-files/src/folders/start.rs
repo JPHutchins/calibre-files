@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use calibre_files_frontend::Place;
+use calibre_files_core::BookFile;
+use calibre_files_frontend::{Named, Place};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Start {
@@ -11,6 +12,45 @@ enum Start {
     InTheHomeFolder,
     WhereItRuns,
     TheRoot,
+}
+
+/// As typed where a listing couldn't have it.
+#[must_use]
+pub fn named(books: &[PathBuf]) -> Named {
+    let listed: Vec<Option<(Box<str>, BookFile)>> = books.iter().map(|book| listed(book)).collect();
+    Named {
+        folder: listed
+            .iter()
+            .flatten()
+            .next()
+            .map_or_else(start, |(folder, _)| Place::Folder(folder.clone())),
+        files: listed
+            .into_iter()
+            .zip(books)
+            .map(|(listed, typed)| {
+                listed.map_or_else(
+                    || BookFile(typed.to_string_lossy().into()),
+                    |(_, book)| book,
+                )
+            })
+            .collect(),
+    }
+}
+
+fn listed(book: &Path) -> Option<(Box<str>, BookFile)> {
+    use std::path::absolute;
+
+    let whole = if cfg!(windows) {
+        spelled(book).or_else(|_| absolute(book))
+    } else {
+        absolute(book)
+    }
+    .ok()?;
+    let Place::Folder(folder) = given(whole.parent()?)? else {
+        return None;
+    };
+    let file = Path::new(&*folder).join(whole.file_name()?);
+    Some((folder, BookFile(file.to_str()?.into())))
 }
 
 #[must_use]
@@ -206,6 +246,23 @@ mod tests {
         assert_eq!(given, Some(place(&real.join("Novels"))));
         assert!(!format!("{given:?}").contains(".."), "{given:?}");
         assert_ne!(super::given(Path::new(".")), Some(place(Path::new("."))));
+    }
+
+    #[test]
+    fn named_books_are_as_the_folder_of_the_first_one_lists_them() {
+        use calibre_files_frontend::Entry;
+
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("Novels")).unwrap();
+        std::fs::write(folder.path().join("Dune.txt"), "x").unwrap();
+        let dotted = folder.path().join("Novels").join("..");
+        let named = super::named(&[dotted.join("Dune.txt"), dotted.join("Novels/Emma.txt")]);
+        let listing = crate::folders::read(&named.folder).unwrap();
+        assert!(listing.entries.iter().any(|entry| matches!(
+            entry,
+            Entry::Book { file, .. } if *file == named.files[0]
+        )));
+        assert!(named.files[1].0.ends_with("Emma.txt"));
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

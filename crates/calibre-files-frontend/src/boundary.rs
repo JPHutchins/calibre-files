@@ -28,6 +28,8 @@ pub enum Input {
 pub enum Action {
     /// Once stops gracefully; again stops at once.
     Stop,
+    /// From the result of a send to the list of books.
+    Back,
     Answer(Answer),
 }
 
@@ -78,6 +80,8 @@ pub enum Output {
     /// With `ValidateInputs`.
     Check(Box<[BookFile]>),
     Begin(Begin),
+    /// As [`Output::Ended`], but its result leads back to the list of books.
+    SendOver(Ending),
     /// Nothing follows the batch that holds it.
     Ended(Ending),
 }
