@@ -11,7 +11,7 @@ mod pick;
 mod view;
 
 pub use boundary::{
-    Action, Answer, Begin, CoreRequest, Ending, Input, Output, Question, Timer, Unstarted,
+    Action, Answer, Begin, CoreRequest, Ending, HandOver, Input, Output, Question, Timer, Unstarted,
 };
 pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, shown_path, size, tenths};

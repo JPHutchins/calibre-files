@@ -227,6 +227,13 @@ pub enum Notice {
     },
     /// ```
     /// # use calibre_files_frontend::Notice;
+    /// assert_eq!(Notice::Joined { books: 2 }.to_string(), "2 more book(s) joined this send.");
+    /// ```
+    Joined {
+        books: usize,
+    },
+    /// ```
+    /// # use calibre_files_frontend::Notice;
     /// assert_eq!(Notice::NobodyAnswered.to_string(), "Nobody answered in time.");
     /// ```
     NobodyAnswered,

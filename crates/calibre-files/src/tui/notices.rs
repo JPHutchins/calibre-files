@@ -33,6 +33,7 @@ fn colour(notice: &Notice) -> Color {
         | Notice::Discovery { .. }
         | Notice::ReaderFound { .. }
         | Notice::Connected { .. }
+        | Notice::Joined { .. }
         | Notice::Sending { .. }
         | Notice::Progress { .. }
         | Notice::Tally { .. }

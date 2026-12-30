@@ -62,6 +62,9 @@ impl fmt::Display for Notice {
             Self::DifferentVersion { book } => {
                 write!(formatter, "The reader has a different version of {book}.")
             }
+            Self::Joined { books } => {
+                write!(formatter, "{books} more book(s) joined this send.")
+            }
             Self::NobodyAnswered => formatter.write_str("Nobody answered in time."),
             Self::KeptUnasked { book, why } => write!(
                 formatter,

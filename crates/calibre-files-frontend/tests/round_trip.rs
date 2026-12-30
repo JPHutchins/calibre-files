@@ -235,6 +235,7 @@ fn notices() -> Vec<Notice> {
             on_reader: Some(OnReader::Same),
         },
         Notice::DifferentVersion { book: numbered() },
+        Notice::Joined { books: 2 },
         Notice::NobodyAnswered,
         Notice::KeptUnasked {
             book: numbered(),
@@ -295,6 +296,7 @@ fn notices() -> Vec<Notice> {
 
 #[test]
 fn every_input_reads_back() {
+    use calibre_files_core::AddBooksError;
     use calibre_files_frontend::{PickAction, PickInput};
 
     round_trips(
@@ -315,6 +317,8 @@ fn every_input_reads_back() {
                     most: 10_000,
                 })),
                 Input::Pick(PickInput::Action(PickAction::Enter)),
+                Input::Handed(Box::new([file()])),
+                Input::NotAdded(AddBooksError::ReaderConnected),
             ])
             .collect::<Vec<_>>(),
     );
@@ -322,8 +326,8 @@ fn every_input_reads_back() {
 
 #[test]
 fn every_output_reads_back() {
-    use calibre_files_core::{MarkBooks, SendChosen};
-    use calibre_files_frontend::{Begin, Place};
+    use calibre_files_core::{AddBooks, MarkBooks, SendChosen};
+    use calibre_files_frontend::{Begin, HandOver, Place};
 
     let cancel = Cancel {
         session: SessionId(7),
@@ -356,6 +360,10 @@ fn every_output_reads_back() {
                     session: SessionId(7),
                     books: Box::new([file()]),
                 })),
+                Output::Request(CoreRequest::Add(AddBooks {
+                    session: SessionId(7),
+                    books: Box::new([file()]),
+                })),
                 Output::Request(CoreRequest::Mark(MarkBooks {
                     session: SessionId(7),
                     books: Box::new([]),
@@ -366,6 +374,8 @@ fn every_output_reads_back() {
                 Output::Begin(Begin::Listening),
                 Output::Begin(Begin::Sending(Box::new([file()]))),
                 Output::SendOver(Ending::Report(report())),
+                Output::HandedOver(HandOver::Taken),
+                Output::HandedOver(HandOver::Refused),
                 Output::Ended(Ending::Report(report())),
                 Output::Ended(Ending::Refused(StartSendError::SessionBusy)),
                 Output::Ended(Ending::Invalid(invalid())),

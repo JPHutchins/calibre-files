@@ -239,6 +239,7 @@ fn told(output: &Output) -> Option<Notice> {
         | Output::Check(_)
         | Output::Begin(_)
         | Output::SendOver(_)
+        | Output::HandedOver(_)
         | Output::Ended(_) => None,
         Output::Notice(notice) => Some(notice.clone()),
     }

@@ -299,7 +299,8 @@ fn worse(worst: Option<Exit>, output: &Output) -> Option<Exit> {
         | Output::Start(_)
         | Output::Read(_)
         | Output::Check(_)
-        | Output::Begin(_) => worst,
+        | Output::Begin(_)
+        | Output::HandedOver(_) => worst,
     }
 }
 

@@ -43,8 +43,8 @@ impl Model {
                 from: *from,
                 reason: reason.clone(),
             }],
+            EventKind::BooksAdded { books } => vec![Notice::Joined { books: books.len() }],
             EventKind::SessionCreated { .. }
-            | EventKind::BooksAdded { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::ReaderGone { .. }
             | EventKind::ListRead

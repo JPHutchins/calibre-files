@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod arriving;
 mod choosing;
 mod end;
 mod notices;
@@ -14,6 +15,7 @@ use crate::boundary::{Action, Begin, Input, Output, Timer, Unstarted};
 use crate::pick::{Named, Picker, Place};
 use crate::view::{Book, BookState, Choosing, Confirming, Listening, Reader, ReadersList, View};
 
+use arriving::Arriving;
 use result::Aside;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +28,7 @@ pub struct Model {
     listens_early: bool,
     stops: u8,
     stage: Stage,
+    arriving: Arriving,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +89,7 @@ impl Model {
             listens_early: false,
             stops: 0,
             stage: Stage::Checking,
+            arriving: Arriving::None,
         }
     }
 
@@ -145,11 +149,19 @@ impl Model {
 
     #[must_use]
     pub fn step(self, input: Input) -> (Self, Vec<Output>) {
+        let (model, outputs) = self.stepped(input);
+        let (model, arrived) = model.arrived();
+        (model, outputs.into_iter().chain(arrived).collect())
+    }
+
+    fn stepped(self, input: Input) -> (Self, Vec<Output>) {
         match input {
+            Input::Handed(books) => self.handed(books),
             _ if self.stage == Stage::Over => (self, Vec::new()),
             Input::Checked => self.checked(),
             Input::Pick(input) => self.picked(input),
             Input::Event(event) => self.observed(event),
+            Input::NotAdded(_) => self.not_added(),
             Input::Action(Action::Stop) => self.stopped(),
             Input::Action(Action::Back) => self.back(),
             Input::Action(Action::Answer(answer)) => match self.view.asking().cloned() {
@@ -316,6 +328,7 @@ impl Model {
             EventKind::Listening { .. } if self.view.choosing.is_none() => {
                 (self, vec![Output::Start(Timer::FirewallHint)])
             }
+            EventKind::BooksAdded { books } => self.added(books),
             EventKind::ListRead => {
                 let marking = self.marking();
                 (self, marking.into_iter().collect())
@@ -334,7 +347,6 @@ impl Model {
             EventKind::SessionEnded { report } => self.ended(report.clone()),
             EventKind::SendEnded { report } => self.sent(report.clone()),
             EventKind::SessionCreated { .. }
-            | EventKind::BooksAdded { .. }
             | EventKind::Listening { .. }
             | EventKind::DeviceDiscovered { .. }
             | EventKind::DeviceConnected { .. }
