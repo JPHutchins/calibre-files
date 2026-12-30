@@ -30,12 +30,12 @@ use core::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 pub use api::{
-    AnswerError, AnswerReplacement, BookFile, BookOutcome, BookReport, Cancel, Chosen,
-    ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice, Deadline, DeadlineKind,
-    ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind, Listen, MarkBooks, MarkError,
-    Marked, Milliseconds, ProblemKind, ReportReason, SendChosen, SendChosenError, SessionId,
-    SessionReport, StartFailure, StartSend, StartSendError, Stopped, UnknownSession,
-    ValidateInputs, Validated,
+    AddBooks, AddBooksError, Added, AnswerError, AnswerReplacement, BookFile, BookOutcome,
+    BookReport, Cancel, Chosen, ConfirmDevice, ConfirmError, Confirmation, ConnectedDevice,
+    Deadline, DeadlineKind, ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind,
+    Listen, MarkBooks, MarkError, Marked, Milliseconds, ProblemKind, ReportReason, SendChosen,
+    SendChosenError, SessionId, SessionReport, StartFailure, StartSend, StartSendError, Stopped,
+    UnknownSession, ValidateInputs, Validated,
 };
 pub use calibre_files_protocol::{
     BookIndex, BookLength, DeclineReason, DeviceIdentity, DeviceText, Fate, HandshakeFailure,

@@ -5,8 +5,8 @@ use async_channel::Sender;
 use calibre_files_protocol::{Millis, ReplacementAnswer, ReplacementQuestion};
 
 use crate::api::{
-    AnswerError, BookFile, Chosen, ConfirmError, Confirmation, Deadline, ExtendError, MarkError,
-    Marked, SendChosenError, Stopped,
+    AddBooksError, Added, AnswerError, BookFile, Chosen, ConfirmError, Confirmation, Deadline,
+    ExtendError, MarkError, Marked, SendChosenError, Stopped,
 };
 use crate::trace::{CoreTrace, RefusedRequest};
 
@@ -30,6 +30,10 @@ pub(crate) enum Control {
     SendChosen {
         books: Box<[BookFile]>,
         reply: Sender<Result<Chosen, SendChosenError>>,
+    },
+    AddBooks {
+        books: Box<[BookFile]>,
+        reply: Sender<Result<Added, AddBooksError>>,
     },
     MarkBooks {
         books: Box<[BookFile]>,
@@ -66,6 +70,12 @@ impl Control {
                 respond(&reply, Err(SendChosenError::UnknownSession));
                 CoreTrace::RequestRefused {
                     request: RefusedRequest::SendChosen,
+                }
+            }
+            Self::AddBooks { reply, .. } => {
+                respond(&reply, Err(AddBooksError::UnknownSession));
+                CoreTrace::RequestRefused {
+                    request: RefusedRequest::AddBooks,
                 }
             }
             Self::MarkBooks { reply, .. } => {

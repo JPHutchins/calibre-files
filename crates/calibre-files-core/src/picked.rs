@@ -4,7 +4,7 @@
 use calibre_files_protocol::BookIndex;
 
 use crate::Core;
-use crate::api::{BookFile, SessionId};
+use crate::api::{AddBooksError, BookFile, SessionId};
 use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::prepare::{Prepared, Preparing, Reader};
@@ -18,16 +18,16 @@ pub(crate) struct Picked {
 }
 
 impl Picked {
-    pub(crate) fn read_so_far(files: Box<[BookFile]>, prepared: Vec<Prepared>) -> Self {
+    pub(crate) fn unread(files: Box<[BookFile]>) -> Self {
         Self {
             files,
-            prepared,
+            prepared: Vec::new(),
             in_hand: None,
         }
     }
 
     pub(crate) fn being_read<H: Hooks>(files: Box<[BookFile]>, helper: &Lease<'_, H>) -> Self {
-        Self::read_so_far(files, Vec::new()).with_next_in_hand(helper, Reader::default())
+        Self::unread(files).with_next_in_hand(helper, Reader::default())
     }
 
     fn with_next_in_hand<H: Hooks>(self, helper: &Lease<'_, H>, reader: Reader) -> Self {
@@ -38,6 +38,46 @@ impl Picked {
                 .map(|file| crate::prepare::prepare(helper, file.clone(), &reader))
                 .map(|book| (reader, book)),
             ..self
+        }
+    }
+
+    pub(crate) fn cannot_add(&self, books: &[BookFile]) -> Option<AddBooksError> {
+        use calibre_files_protocol::Books;
+
+        if books.is_empty() {
+            Some(AddBooksError::NoBooks)
+        } else if self.files.len().saturating_add(books.len()) > Books::MAX {
+            Some(AddBooksError::TooManyBooks { most: Books::MAX })
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn adding<H: Hooks>(
+        self,
+        core: &Core<H>,
+        id: SessionId,
+        helper: &Lease<'_, H>,
+        books: Box<[BookFile]>,
+    ) -> Self {
+        use crate::event::EventKind;
+        use crate::trace::CoreTrace;
+
+        core.trace_core(CoreTrace::BooksAdded { books: books.len() });
+        core.emit(
+            id,
+            EventKind::BooksAdded {
+                books: books.clone(),
+            },
+        );
+        let more = Self {
+            files: self.files.into_iter().chain(books).collect(),
+            ..self
+        };
+        if more.in_hand.is_some() {
+            more
+        } else {
+            more.with_next_in_hand(helper, Reader::default())
         }
     }
 
@@ -81,7 +121,7 @@ impl Picked {
 }
 
 /// `book` as it goes after `earlier`: left out when it has the name of one of them.
-pub(crate) fn accounted<H: Hooks>(
+fn accounted<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     earlier: &[Prepared],

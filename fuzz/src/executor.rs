@@ -4,8 +4,8 @@
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
-    AnswerReplacement, Cancel, ConfirmDevice, ExtendTimeout, Ipv4Net, Listen, MarkBooks, Prefix,
-    SendChosen, Source, SourcePolicy, StartSend, ValidateInputs, classify,
+    AddBooks, AnswerReplacement, Cancel, ConfirmDevice, ExtendTimeout, Ipv4Net, Listen, MarkBooks,
+    Prefix, SendChosen, Source, SourcePolicy, StartSend, ValidateInputs, classify,
 };
 
 /// # Panics
@@ -63,6 +63,7 @@ pub fn requests(input: &[u8]) {
     drop(serde_json::from_slice::<ExtendTimeout>(input));
     drop(serde_json::from_slice::<Listen>(input));
     drop(serde_json::from_slice::<SendChosen>(input));
+    drop(serde_json::from_slice::<AddBooks>(input));
     drop(serde_json::from_slice::<MarkBooks>(input));
     if let Ok(validate) = serde_json::from_slice::<ValidateInputs>(input) {
         let again: ValidateInputs = serde_json::from_slice(

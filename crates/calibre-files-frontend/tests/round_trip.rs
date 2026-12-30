@@ -142,6 +142,9 @@ fn kinds() -> Vec<EventKind> {
             from: READER,
             why: Departure::TurnedAway,
         },
+        EventKind::BooksAdded {
+            books: Box::new([file()]),
+        },
         EventKind::ListRead,
         EventKind::ListUnread {
             fault: ListFault::Broken,

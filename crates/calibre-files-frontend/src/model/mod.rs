@@ -305,6 +305,7 @@ impl Model {
             EventKind::BooksCompared { same, different } => self.compared(same, different),
             EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
+            | EventKind::BooksAdded { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::ReplacementRequested { .. } => self,
         }
@@ -333,6 +334,7 @@ impl Model {
             EventKind::SessionEnded { report } => self.ended(report.clone()),
             EventKind::SendEnded { report } => self.sent(report.clone()),
             EventKind::SessionCreated { .. }
+            | EventKind::BooksAdded { .. }
             | EventKind::Listening { .. }
             | EventKind::DeviceDiscovered { .. }
             | EventKind::DeviceConnected { .. }

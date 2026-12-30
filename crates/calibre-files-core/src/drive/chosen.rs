@@ -3,7 +3,7 @@
 
 use async_channel::Sender;
 
-use crate::api::{BookFile, Chosen, SendChosenError};
+use crate::api::{AddBooksError, Added, BookFile, Chosen, SendChosenError};
 use crate::hooks::Hooks;
 use crate::picked::Picked;
 use crate::prepare::Prepared;
@@ -43,6 +43,40 @@ pub(super) fn chosen<H: Hooks>(
         picked: Some(Picked::being_read(books, &fixed.helper())),
         marking: None,
         attempts: 0,
+        ..state
+    })
+}
+
+/// A connection takes the books that are there when it is accepted.
+pub(super) fn added<H: Hooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
+    books: Box<[BookFile]>,
+    reply: &Sender<Result<Added, AddBooksError>>,
+) -> Next {
+    use crate::control::respond;
+    use crate::trace::{CoreTrace, RefusedRequest};
+
+    let refusal = match &state.picked {
+        _ if !state.cancels.is_empty() => Some(AddBooksError::UnknownSession),
+        None => Some(AddBooksError::NoneChosen),
+        Some(_) if state.connection.is_some() => Some(AddBooksError::ReaderConnected),
+        Some(picked) => picked.cannot_add(&books),
+    };
+    if let Some(error) = refusal {
+        fixed.core.trace_core(CoreTrace::RequestRefused {
+            request: RefusedRequest::AddBooks,
+        });
+        respond(reply, Err(error));
+        return Next::Continue(state);
+    }
+    respond(reply, Ok(Added));
+    fixed.ready.take();
+    Next::Continue(Loop {
+        picked: state
+            .picked
+            .map(|picked| picked.adding(fixed.core, fixed.id, &fixed.helper(), books)),
+        connect_deadline: None,
         ..state
     })
 }

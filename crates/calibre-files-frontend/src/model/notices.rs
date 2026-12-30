@@ -44,6 +44,7 @@ impl Model {
                 reason: reason.clone(),
             }],
             EventKind::SessionCreated { .. }
+            | EventKind::BooksAdded { .. }
             | EventKind::ConfirmationRequested { .. }
             | EventKind::ReaderGone { .. }
             | EventKind::ListRead
