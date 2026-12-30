@@ -54,6 +54,15 @@ impl Place {
     }
 }
 
+/// Books that were chosen without the list, as it would show them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Of the first.
+    pub folder: Place,
+    /// In the order of the books.
+    pub files: Box<[BookFile]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Entry {
     /// By its path.
@@ -162,6 +171,8 @@ pub struct Picker {
     pub(crate) view: Picking,
     /// Whether going up asked for the last read.
     pub(crate) rising: bool,
+    /// To be highlighted if the next folder has it.
+    pub(crate) sought: Option<BookFile>,
 }
 
 type Step = (Picker, Option<PickOutput>);
@@ -181,6 +192,7 @@ impl Picker {
                     status: PickStatus::Reading(start.clone()),
                 },
                 rising: false,
+                sought: None,
             },
             PickOutput::Read(start),
         )
@@ -304,6 +316,7 @@ impl Picker {
                         ..self.view
                     },
                     rising,
+                    ..self
                 },
                 Some(PickOutput::Read(place)),
             )
@@ -320,7 +333,11 @@ impl Picker {
                 }) => {
                     let rows = order::rows(entries);
                     Picking {
-                        highlighted: order::row_towards(&self.view.place, &rows).unwrap_or(0),
+                        highlighted: self
+                            .sought
+                            .and_then(|sought| order::row_of(&sought, &rows))
+                            .or_else(|| order::row_towards(&self.view.place, &rows))
+                            .unwrap_or(0),
                         place,
                         rows,
                         ticked: self.view.ticked,
@@ -334,6 +351,7 @@ impl Picker {
                     ..self.view
                 },
             },
+            sought: None,
             ..self
         }
     }

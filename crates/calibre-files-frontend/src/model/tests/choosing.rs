@@ -21,24 +21,24 @@ use crate::notice::Notice;
 use crate::pick::{Entry, Listing, PickAction, PickInput, Place};
 use crate::view::{Confirming, Halted, Reader, ReadersList, Run};
 
-const HOBBIT: &str = "/books/Hobbit - Tolkien.epub";
-const DUNE: &str = "/books/Dune - Herbert.epub";
-const ENTER: Input = action(PickAction::Enter);
+pub(super) const HOBBIT: &str = "/books/Hobbit - Tolkien.epub";
+pub(super) const DUNE: &str = "/books/Dune - Herbert.epub";
+pub(super) const ENTER: Input = action(PickAction::Enter);
 const QUIT: Input = action(PickAction::Quit);
-const STOP: Input = Input::Action(Action::Stop);
+pub(super) const STOP: Input = Input::Action(Action::Stop);
 const TICK: Input = action(PickAction::Tick);
 const DOWN: Input = action(PickAction::Forward(1));
 const UP: Input = action(PickAction::Up);
 const OPEN: Input = action(PickAction::Open);
 const TAKEN: StartFailure = StartFailure::PortInUse { port: 9090 };
 const STOPPING: Output = Output::Notice(Notice::Stopping);
-const NOTHING_CHOSEN: Output = Output::Ended(Ending::Stopped { books: 0 });
+pub(super) const NOTHING_CHOSEN: Output = Output::Ended(Ending::Stopped { books: 0 });
 
 const fn action(action: PickAction) -> Input {
     Input::Pick(PickInput::Action(action))
 }
 
-fn place() -> Place {
+pub(super) fn place() -> Place {
     Place::Folder("/books".into())
 }
 
@@ -61,13 +61,13 @@ fn read(place: Place, paths: &[&str]) -> Input {
     })
 }
 
-fn stepped(model: Model, inputs: impl IntoIterator<Item = Input>) -> Model {
+pub(super) fn stepped(model: Model, inputs: impl IntoIterator<Item = Input>) -> Model {
     inputs
         .into_iter()
         .fold(model, |model, input| model.step(input).0)
 }
 
-fn after(inputs: impl IntoIterator<Item = Input>) -> Model {
+pub(super) fn after(inputs: impl IntoIterator<Item = Input>) -> Model {
     stepped(
         Model::choosing(place()).0,
         [event(listening(DiscoveryStatus::Off)), opened()]
@@ -76,11 +76,11 @@ fn after(inputs: impl IntoIterator<Item = Input>) -> Model {
     )
 }
 
-fn opened() -> Input {
+pub(super) fn opened() -> Input {
     read(place(), &[HOBBIT, DUNE])
 }
 
-fn caused(model: &Model, input: Input) -> Vec<Output> {
+pub(super) fn caused(model: &Model, input: Input) -> Vec<Output> {
     model
         .clone()
         .step(input)
@@ -90,11 +90,11 @@ fn caused(model: &Model, input: Input) -> Vec<Output> {
         .collect()
 }
 
-fn asked() -> Input {
+pub(super) fn asked() -> Input {
     event(EventKind::ConfirmationRequested { remaining: None })
 }
 
-fn answer(answer: Answer) -> Input {
+pub(super) fn answer(answer: Answer) -> Input {
     Input::Action(Action::Answer(answer))
 }
 
@@ -102,7 +102,7 @@ fn gone(why: Departure) -> Input {
     event(EventKind::ReaderGone { from: READER, why })
 }
 
-fn left() -> Input {
+pub(super) fn left() -> Input {
     gone(Departure::Left(SessionError::PeerClosed { awaiting: None }))
 }
 
@@ -110,7 +110,7 @@ fn list_read() -> [Input; 2] {
     [event(connected()), event(EventKind::ListRead)]
 }
 
-fn marked(paths: &[&str]) -> Input {
+pub(super) fn marked(paths: &[&str]) -> Input {
     event(EventKind::BooksMarked {
         marks: paths
             .iter()
@@ -122,12 +122,12 @@ fn marked(paths: &[&str]) -> Input {
     })
 }
 
-fn marks(model: &Model) -> Vec<&str> {
+pub(super) fn marks(model: &Model) -> Vec<&str> {
     let choosing = model.view().choosing.as_ref().unwrap();
     choosing.marks.iter().map(|mark| &*mark.file.0).collect()
 }
 
-fn marking(paths: &[&str]) -> Output {
+pub(super) fn marking(paths: &[&str]) -> Output {
     Output::Request(CoreRequest::Mark(MarkBooks {
         session: SESSION,
         books: paths.iter().map(|&path| BookFile(path.into())).collect(),
@@ -144,11 +144,11 @@ fn without_books(reason: ReportReason) -> Input {
     })
 }
 
-fn let_go() -> Input {
+pub(super) fn let_go() -> Input {
     without_books(ReportReason::Cancelled)
 }
 
-fn chosen() -> [Input; 5] {
+pub(super) fn chosen() -> [Input; 5] {
     [DOWN, TICK, DOWN, TICK, ENTER]
 }
 
@@ -372,21 +372,16 @@ fn invalid() -> InvalidInputs {
     Notice::NotStarted(StartSendError::TooManyBooks { most: 1 }),
     Ending::Refused(StartSendError::TooManyBooks { most: 1 })
 )]
-fn books_that_cant_be_sent_let_the_reader_go_before_the_end(
+fn books_that_cant_be_sent_leave_the_reader_there(
     #[case] why: Unstarted,
     #[case] notice: Notice,
     #[case] ending: Ending,
 ) {
-    let (leaving, outputs) =
+    let (result, outputs) =
         after(list_read().into_iter().chain(chosen())).step(Input::Unstarted(why));
-    assert_eq!(
-        outputs,
-        [Output::Notice(notice), cancel(CoreRequest::Cancel)]
-    );
-    assert_eq!(caused(&leaving, let_go()), [Output::Ended(ending)]);
-    let (stopping, outputs) = leaving.step(STOP);
-    assert_eq!(outputs, [STOPPING]);
-    assert_eq!(caused(&stopping, STOP), [cancel(CoreRequest::Abort)]);
+    assert_eq!(outputs, [Output::Notice(notice), Output::SendOver(ending)]);
+    assert!(matches!(result.view().reader, Reader::Connected { .. }));
+    assert_eq!(caused(&result, Input::Action(Action::Back)), []);
 }
 
 const fn not_started(failure: StartFailure) -> ReportReason {

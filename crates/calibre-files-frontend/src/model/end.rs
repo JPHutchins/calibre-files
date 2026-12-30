@@ -6,7 +6,7 @@ use calibre_files_core::{
     StartSendError,
 };
 
-use super::{Model, Stage};
+use super::{Model, Session, Stage};
 use crate::boundary::{Ending, Output};
 use crate::notice::{EndReason, Notice};
 use crate::view::{Confirming, Delivered, delivered};
@@ -16,6 +16,10 @@ impl Model {
         if self.listens_early && report.books.is_empty() {
             return self.ended_without_books(&report);
         }
+        self.without_session().reported(report)
+    }
+
+    fn reported(self, report: SessionReport) -> (Self, Vec<Output>) {
         match (&report.reason, &self.stage) {
             (ReportReason::NotStarted(_), Stage::UnstartedRefused(error)) => {
                 let outputs = refused(error.clone());
@@ -26,8 +30,8 @@ impl Model {
                 Stage::Choosing { .. }
                 | Stage::Checking
                 | Stage::Ready
-                | Stage::Leaving(_)
                 | Stage::Running
+                | Stage::Result { .. }
                 | Stage::UnstartedEnded
                 | Stage::Over,
             ) => (
@@ -51,13 +55,24 @@ impl Model {
                 Stage::Choosing { .. }
                 | Stage::Checking
                 | Stage::Ready
-                | Stage::Leaving(_)
                 | Stage::Running
+                | Stage::Result { .. }
                 | Stage::UnstartedEnded
                 | Stage::UnstartedRefused(_)
                 | Stage::Over,
             ) => self.over(summary(report)),
         }
+    }
+
+    /// The session waits for more books, and the reader with it.
+    pub(super) fn sent(self, report: SessionReport) -> (Self, Vec<Output>) {
+        let (model, outputs) = Self {
+            listens_early: true,
+            ..self
+        }
+        .over(summary(report));
+        let marking = model.marking();
+        (model, outputs.into_iter().chain(marking).collect())
     }
 
     /// A session that is gone tells it with `SessionEnded`.
@@ -69,15 +84,35 @@ impl Model {
             SendChosenError::NoBooks => StartSendError::NoBooks,
             SendChosenError::TooManyBooks { most } => StartSendError::TooManyBooks { most },
         };
-        self.leaving(
-            vec![Output::Notice(Notice::NotStarted(refused.clone()))],
-            Ending::Refused(refused),
-        )
+        self.unsendable(self::refused(refused))
+    }
+
+    /// A stop lets go of the reader, and is then what ends the run.
+    pub(super) fn unsendable(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
+        match self.session {
+            Session::Known(_) if self.stops > 0 => (self, Vec::new()),
+            Session::Known(_) | Session::Awaited | Session::None => self.over(outputs),
+        }
+    }
+
+    pub(super) fn without_session(self) -> Self {
+        use crate::view::View;
+
+        Self {
+            session: Session::None,
+            listens_early: false,
+            ..self.seen(|view| View {
+                listening: None,
+                ..view
+            })
+        }
     }
 
     pub(super) fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
         use crate::view::{Book, BookState, Run, View};
 
+        let leads_back = self.stops == 0 && self.aside.is_some();
+        let asks = matches!(self.view.confirmation, Confirming::Asking(_));
         let run = if self.stops == 0 {
             Run::Ended
         } else {
@@ -85,7 +120,7 @@ impl Model {
         };
         let ended = self.seen(|view| View {
             run,
-            listening: None,
+            listening: view.listening.filter(|_| leads_back),
             books: view
                 .books
                 .into_iter()
@@ -101,13 +136,29 @@ impl Model {
             replacement: closed(view.replacement),
             ..view
         });
-        (
-            Self {
-                stage: Stage::Over,
-                ..ended
-            },
-            outputs,
-        )
+        if leads_back {
+            (
+                Self {
+                    stage: Stage::Result { asks },
+                    ..ended
+                },
+                outputs
+                    .into_iter()
+                    .map(|output| match output {
+                        Output::Ended(ending) => Output::SendOver(ending),
+                        before_or_after => before_or_after,
+                    })
+                    .collect(),
+            )
+        } else {
+            (
+                Self {
+                    stage: Stage::Over,
+                    ..ended
+                },
+                outputs,
+            )
+        }
     }
 }
 
@@ -193,10 +244,11 @@ pub(super) fn stopped(books: usize) -> Vec<Output> {
     ]
 }
 
-pub(super) fn problems(inputs: &InvalidInputs) -> Vec<Output> {
+pub(super) fn invalid(inputs: &InvalidInputs) -> Vec<Output> {
     inputs
         .problems
         .iter()
         .map(|problem| Output::Notice(Notice::Problem(problem.clone())))
+        .chain([Output::Ended(Ending::Invalid(inputs.clone()))])
         .collect()
 }

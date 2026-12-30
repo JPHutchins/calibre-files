@@ -3,6 +3,8 @@
 
 use core::cmp::Reverse;
 
+use calibre_files_core::BookFile;
+
 use super::{Entry, Place};
 
 /// The path itself comes last, so that no two entries rank the same.
@@ -28,6 +30,11 @@ pub(super) fn rows(entries: Box<[Entry]>) -> Box<[Entry]> {
         .collect::<BTreeMap<_, _>>()
         .into_values()
         .collect()
+}
+
+pub(super) fn row_of(book: &BookFile, rows: &[Entry]) -> Option<usize> {
+    rows.iter()
+        .position(|row| matches!(row, Entry::Book { file, .. } if file == book))
 }
 
 pub(super) fn row_towards(place: &Place, rows: &[Entry]) -> Option<usize> {

@@ -336,7 +336,7 @@ fn over_the_list(view: &View) -> Option<bool> {
 
 fn ending_of(outputs: &[Output]) -> Option<Ending> {
     outputs.iter().find_map(|output| match output {
-        Output::Ended(ending) => Some(ending.clone()),
+        Output::SendOver(ending) | Output::Ended(ending) => Some(ending.clone()),
         Output::Observed(_)
         | Output::Notice(_)
         | Output::Ask(_)
@@ -358,7 +358,7 @@ async fn closed<F: Frontend<Error: Display>>(
     received
         .find_map(|heard| match heard {
             Heard::Press(Press::Action(Action::Stop) | Press::Gone) => Some(Closed::Stopped),
-            Heard::Press(Press::Enter | Press::Dismiss) => {
+            Heard::Press(Press::Enter | Press::Dismiss | Press::Action(Action::Back)) => {
                 (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed)
             }
             Heard::Press(Press::Redraw) => frontend

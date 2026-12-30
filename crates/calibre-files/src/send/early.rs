@@ -23,7 +23,7 @@ impl EarlyPresses {
     #[must_use]
     pub fn ignore(self, press: Press, now: Instant) -> bool {
         match press {
-            Press::Action(Action::Answer(_)) | Press::Enter | Press::Dismiss => {
+            Press::Action(Action::Answer(_) | Action::Back) | Press::Enter | Press::Dismiss => {
                 self.ignored_until.is_some_and(|until| now < until)
             }
             Press::Action(Action::Stop) | Press::Pick(_) | Press::Redraw | Press::Gone => false,

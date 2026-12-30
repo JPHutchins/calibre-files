@@ -72,7 +72,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     })
                     .detach();
             }
-            Output::Observed(_) | Output::Notice(_) | Output::Ended(_) => {}
+            Output::Observed(_) | Output::Notice(_) | Output::SendOver(_) | Output::Ended(_) => {}
         }
     }
 

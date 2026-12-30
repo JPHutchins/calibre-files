@@ -9,7 +9,7 @@ use crate::notice::Notice;
 
 impl Model {
     pub(super) fn stopped(self) -> (Self, Vec<Output>) {
-        if matches!(self.stage, Stage::Choosing { .. }) {
+        if matches!(self.stage, Stage::Choosing { .. } | Stage::Result { .. }) {
             return self.quit();
         }
         if self.stage == Stage::Checking && self.session == Session::None {
@@ -17,11 +17,9 @@ impl Model {
             return self.counted().over(end::stopped(books));
         }
         let first = (self.stops == 0).then_some(Output::Notice(Notice::Stopping));
-        let let_go_already = self.stops == 0 && matches!(self.stage, Stage::Leaving(_));
         let request = self
             .session
             .known()
-            .filter(|_| !let_go_already)
             .map(|session| request(session, self.stops));
         (
             self.counted().unasked(),

@@ -33,7 +33,7 @@ fn compared(same: &[u32], different: &[u32]) -> Input {
     })
 }
 
-fn requested(question: ReplacementQuestion) -> Input {
+pub(super) fn requested(question: ReplacementQuestion) -> Input {
     event(EventKind::ReplacementRequested {
         question,
         remaining: Milliseconds(120_000),
