@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+mod again;
 mod asks;
 #[path = "../common/mod.rs"]
 mod common;
