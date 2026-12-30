@@ -331,11 +331,11 @@ fn a_page_is_as_many_rows_as_are_shown() {
         "/many",
         &[
             ("100.epub", PAGE_DOWN),
-            ("122.epub", ENTER),
+            ("121.epub", ENTER),
             ("not found", Q),
         ],
     );
-    chosen(&ran, &["/many/122.epub"]);
+    chosen(&ran, &["/many/121.epub"]);
 }
 
 #[test]

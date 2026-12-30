@@ -144,7 +144,7 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
             self.device.draw(|frame| match &view.choosing {
                 Some(choosing) => self
                     .room
-                    .set(pick::draw(frame, &choosing.picking, self.palette)),
+                    .set(pick::draw(frame, view, choosing, self.palette)),
                 None => screen::draw(frame, &scene),
             })?;
             self.drawn = Some(Instant::now());
