@@ -46,6 +46,7 @@ class Options(Model, frozen=True):
 	sources: Sources
 	discovery: Literal["Answer", "Off"]
 	replace: Literal["Always"]
+	after: Literal["End", "GoOn"] = "End"
 
 
 class StartSend(Model, frozen=True):
@@ -69,6 +70,7 @@ class Scenario(Model, frozen=True):
 	answer: Answer | None = None
 	stop: Stop | None = None
 	chooses_after: int | None = None
+	then: tuple[str, ...] = ()
 
 
 class AnsweringArgs(Model, frozen=True):
@@ -128,12 +130,18 @@ class ChosenVerdict(Model, frozen=True):
 	marks: tuple[Version, ...]
 
 
+class SendVerdict(Model, frozen=True):
+	reason: Reason
+	books: tuple[BookVerdict, ...]
+
+
 class Verdict(Model, frozen=True):
 	reason: Reason
 	attempts: int
 	device: bool
 	books: tuple[BookVerdict, ...]
 	chosen: ChosenVerdict | None = None
+	sends: tuple[SendVerdict, ...] = ()
 
 
 class Running(NamedTuple):
