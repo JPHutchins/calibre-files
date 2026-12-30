@@ -105,7 +105,7 @@ impl Session {
                 .and(|session| match session.ending {
                     Ending::Completed => session.next_book(now),
                     Ending::Declined(_) | Ending::Cancelled | Ending::AllLeftOut => {
-                        session.eject_before_books(now)
+                        session.eject(now)
                     }
                 }),
             Phase::Asking {

@@ -61,7 +61,7 @@ impl Session {
             Phase::Asking {
                 keepalive: Keepalive::Due(_),
                 ..
-            } => closing.eject_before_books(now),
+            } => closing.eject(now),
             Phase::Asking {
                 keepalive: Keepalive::Owed(deadline),
                 ..
@@ -110,13 +110,16 @@ impl Session {
         }
     }
 
-    pub(super) fn eject_before_books(self, now: Millis) -> Transition {
-        if let Some(nothing_written) = self.phase.no_book_bytes() {
-            Transition::idle(self)
-                .send(&Request::Eject(Eject::before_books(nothing_written)))
-                .enter(Phase::AwaitingEjectReply {
-                    deadline: now.after(REPLY_DEADLINE),
-                })
+    pub(super) fn eject(self, now: Millis) -> Transition {
+        if let Some(quiet) = self.quiet {
+            Transition::idle(Self {
+                quiet: None,
+                ..self
+            })
+            .send(&Request::Eject(Eject::over(quiet)))
+            .enter(Phase::AwaitingEjectReply {
+                deadline: now.after(REPLY_DEADLINE),
+            })
         } else {
             let reason = self.ending.reason();
             self.end(reason)
@@ -139,17 +142,14 @@ impl Session {
                         owed: Owed::InitializationInfo(StaleReply::Discarded),
                     }),
                 (true, StaleReply::Discarded) => self.fail(SessionError::RepeatedStaleReply),
-                (false, _) => self.answer::<InitializationInfoReply>(frame, |session, _| {
-                    session.eject_before_books(now)
-                }),
+                (false, _) => {
+                    self.answer::<InitializationInfoReply>(frame, |session, _| session.eject(now))
+                }
             },
-            Owed::DeviceInformation => self
-                .answer::<DeviceInformationReply>(frame, |session, _| {
-                    session.eject_before_books(now)
-                }),
-            Owed::Keepalive => {
-                self.answer::<Empty>(frame, |session, _| session.eject_before_books(now))
+            Owed::DeviceInformation => {
+                self.answer::<DeviceInformationReply>(frame, |session, _| session.eject(now))
             }
+            Owed::Keepalive => self.answer::<Empty>(frame, |session, _| session.eject(now)),
         }
     }
 

@@ -10,6 +10,7 @@ mod list;
 mod machine;
 mod phase;
 mod question;
+mod quiet;
 mod transition;
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,7 @@ use crate::{
 
 pub use comparison::{Listed, Version};
 pub use machine::Session;
-pub(crate) use phase::NoBookBytes;
+pub(crate) use quiet::Quiet;
 
 /// A monotonic instant, or a span, by the executor's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]

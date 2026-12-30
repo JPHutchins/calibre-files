@@ -8,7 +8,7 @@ pub(super) use super::phase::{About, Ending, Keepalive, Limits, Owed, Phase, Sta
 pub(super) use super::transition::Transition;
 use super::{
     Authentication, BookIndex, BookOutcome, Confirmation, Decision, DeclineReason, EndReason, Fate,
-    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, REPLY_DEADLINE,
+    HandshakeFailure, Input, InputKind, ListFault, Millis, Output, Plan, Quiet, REPLY_DEADLINE,
     ReplacementAnswer, ReplacementQuestion, SessionEnd, SessionError,
 };
 use crate::messages::Request;
@@ -25,6 +25,8 @@ pub struct Session {
     pub(super) fates: Box<[Fate]>,
     /// A book whose bytes were written but which the reader hasn't yet answered past.
     pub(super) unconfirmed: Option<usize>,
+    /// None from a `SEND_BOOK` until the reader answers the `FREE_SPACE` after the last book.
+    pub(super) quiet: Option<Quiet>,
     pub(super) list: List,
     /// The question that `list` led to, open or settled.
     pub(super) asked: Option<ReplacementQuestion>,
@@ -50,6 +52,7 @@ impl Session {
             accepted: Box::new([]),
             fates: Box::new([]),
             unconfirmed: None,
+            quiet: Some(Quiet::before_any_book()),
             list: List::NotRead,
             asked: None,
             ending: Ending::Completed,

@@ -66,10 +66,6 @@ pub(super) enum Ending {
     AllLeftOut,
 }
 
-/// Proof that no book bytes have gone out on this connection, so an eject can't be read as one.
-#[derive(Debug)]
-pub(crate) struct NoBookBytes(());
-
 /// A reconnecting reader first sends the reply it owed the last connection; one is allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StaleReply {
@@ -238,25 +234,6 @@ impl Phase {
                 | Self::AwaitingEjectReply { .. }
                 | Self::Closing { .. }
         )
-    }
-
-    /// Only phases before the first `SEND_BOOK` mint the proof; `Closing` is entered only from them.
-    pub(super) fn no_book_bytes(self) -> Option<NoBookBytes> {
-        match self {
-            Self::AwaitingInitializationInfo { .. }
-            | Self::AwaitingDeviceInformation { .. }
-            | Self::Draining { .. }
-            | Self::AwaitingBookCount { .. }
-            | Self::ReadingList { .. }
-            | Self::Asking { .. }
-            | Self::DrainingList { .. }
-            | Self::Closing { .. } => Some(NoBookBytes(())),
-            Self::AwaitingSendOk { .. }
-            | Self::Streaming
-            | Self::AwaitingFreeSpace { .. }
-            | Self::AwaitingEjectReply { .. }
-            | Self::Ended => None,
-        }
     }
 
     /// The reader is sending its list, or what is left of one that was given up.
