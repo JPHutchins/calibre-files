@@ -60,7 +60,10 @@ fn books_from_two_folders_are_sent_in_the_order_they_were_ticked() {
     terminal.press(&format!("{DOWN}{DOWN} {HOME}{RIGHT}"));
     terminal.wait_for("Middlemarch.txt");
     terminal.press(" \r");
-    let received = reader(port, ReaderScript::default()).join().unwrap();
+    let reader = reader(port, ReaderScript::default());
+    terminal.close_with("q");
+    exited(&terminal.end(), 0, "Delivered 2 of 2 book(s).");
+    let received = reader.join().unwrap();
     assert_eq!(
         received
             .books
@@ -69,8 +72,6 @@ fn books_from_two_folders_are_sent_in_the_order_they_were_ticked() {
             .collect::<Vec<_>>(),
         [2, 3]
     );
-    terminal.close_with("q");
-    exited(&terminal.end(), 0, "Delivered 2 of 2 book(s).");
 }
 
 #[test]

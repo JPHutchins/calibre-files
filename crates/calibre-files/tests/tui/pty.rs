@@ -17,8 +17,8 @@ use pty_process::Size;
 use pty_process::blocking::{self, Pty};
 use rustix::termios::{LocalModes, tcgetattr};
 
-/// Of the line that says which keys close the end, the part that is drawn in one piece.
-pub const CLOSING: &str = "close";
+/// Of the line that says what the keys do beside a result, a part that is drawn in one piece.
+pub const RESULT: &str = "choose";
 pub const ENTER: &str = "\u{1b}[?1049h";
 pub const LEAVE: &str = "\u{1b}[?1049l";
 pub const SHOW: &str = "\u{1b}[?25h";
@@ -120,8 +120,12 @@ impl Terminal {
     /// Only a text drawn in one piece can be waited for: a cell that doesn't change isn't written
     /// again, not even the space between two words.
     pub fn wait_for(&self, text: &str) {
+        self.wait_for_times(1, text);
+    }
+
+    pub fn wait_for_times(&self, times: usize, text: &str) {
         let deadline = Instant::now().checked_add(WITHIN).unwrap();
-        while !self.written().contains(text) {
+        while self.written().matches(text).count() < times {
             assert!(
                 Instant::now() < deadline,
                 "no {text:?} in {written:?}",
@@ -136,7 +140,7 @@ impl Terminal {
     }
 
     pub fn close_with(&self, keys: &str) {
-        self.wait_for(CLOSING);
+        self.wait_for(RESULT);
         self.press(keys);
     }
 

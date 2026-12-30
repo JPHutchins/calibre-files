@@ -28,9 +28,6 @@ pub use view::{
 pub trait Frontend {
     type Error;
 
-    /// Whether an end that the user didn't ask for is shown until they close it.
-    const STAYS_OPEN: bool = false;
-
     /// # Errors
     ///
     /// When the frontend can't start; nothing listens yet.

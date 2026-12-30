@@ -29,7 +29,7 @@ pub enum Press {
     Action(Action),
     /// To the list of books, and as [`Press::Dismiss`] everywhere else.
     Enter,
-    /// No to a question; it closes an end that stays open.
+    /// No to a question; from the result of a send, back to the list of books.
     Dismiss,
     /// Only to the list of books.
     Pick(PickAction),

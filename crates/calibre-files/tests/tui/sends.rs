@@ -119,9 +119,9 @@ fn y_sends_the_book_and_the_terminal_is_given_back(
     terminal.wait_for(ASKED);
     assert!(terminal.is_raw());
     terminal.press("y");
-    assert_eq!(reader.join().unwrap().books.len(), 1);
     terminal.close_with("q");
     let ended = terminal.end();
+    assert_eq!(reader.join().unwrap().books.len(), 1);
     exited(&ended, 0, "Delivered 1 of 1 book(s).");
     let colour = ended.written.contains("\u{1b}[38;5;");
     assert_eq!(
@@ -167,9 +167,9 @@ fn a_y_before_the_question_doesnt_answer_it() {
     let reader = reader(port, ReaderScript::default());
     terminal.wait_for(ASKED);
     terminal.press("y");
-    assert_eq!(reader.join().unwrap().books.len(), 1);
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(reader.join().unwrap().books.len(), 1);
 }
 
 #[rstest]
@@ -275,10 +275,10 @@ fn books_without_a_command_are_sent() {
     command.args(["--ui", "tui", "--no-discovery", "--yes", "--port"]);
     command.args([&port.to_string(), "Dune - Herbert.txt"]);
     let terminal = Terminal::run(command);
-    let received = reader(port, ReaderScript::default()).join().unwrap();
-    assert_eq!(received.books.len(), 1);
+    let reader = reader(port, ReaderScript::default());
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(reader.join().unwrap().books.len(), 1);
 }
 
 /// One that hasn't named itself yet still has the main one's name.
@@ -297,6 +297,8 @@ pub fn threads(pid: u32) -> Vec<String> {
 
 #[test]
 fn a_send_adds_one_thread_for_the_keys_and_none_for_the_question() {
+    use crate::pty::RESULT;
+
     let Send {
         terminal,
         port,
@@ -311,12 +313,12 @@ fn a_send_adds_one_thread_for_the_keys_and_none_for_the_question() {
     terminal.press("y");
     let sending: Vec<Vec<String>> = core::iter::from_fn(|| {
         thread::sleep(Duration::from_millis(5));
-        (!reader.is_finished()).then(|| threads(pid))
+        (!terminal.written().contains(RESULT)).then(|| threads(pid))
     })
     .collect();
-    assert_eq!(reader.join().unwrap().books.len(), 1);
     terminal.close_with("q");
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    assert_eq!(reader.join().unwrap().books.len(), 1);
     let budget = BTreeSet::from(["async-io", HELPER_THREAD, KEYS_THREAD]);
     for sample in sending.iter().chain([&asking]) {
         assert!(sample.len() <= budget.len(), "over budget: {sample:?}");

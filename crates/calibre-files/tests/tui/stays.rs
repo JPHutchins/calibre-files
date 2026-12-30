@@ -6,7 +6,7 @@ use core::time::Duration;
 use calibre_files_test_support::ReaderScript;
 use rstest::rstest;
 
-use crate::pty::{CLOSING, Terminal};
+use crate::pty::{RESULT, Terminal};
 use crate::sends::{ASKED, CTRL_C, Send, exited, reader, send};
 
 /// Longer than Enter and Esc must wait after the end.
@@ -21,7 +21,7 @@ fn stays_open(terminal: &mut Terminal, port: u16) {
 
     use crate::sends::threads;
 
-    terminal.wait_for(CLOSING);
+    terminal.wait_for(RESULT);
     assert!(
         terminal.runs_for(A_MOMENT),
         "{written:?}",
@@ -40,21 +40,24 @@ fn stays_open(terminal: &mut Terminal, port: u16) {
 #[rstest]
 #[case::q("q")]
 #[case::ctrl_c(CTRL_C)]
-#[case::enter("\r")]
-#[case::esc("\u{1b}")]
-fn a_delivery_stays_open_until_a_key_closes_it(#[case] key: &str) {
+fn a_delivery_stays_open_and_a_key_that_quits_lets_the_reader_go(#[case] key: &str) {
+    use calibre_files_test_support::Ending;
+
     let Send {
         mut terminal,
         port,
         folder: _folder,
     } = send(100, &["--yes"], &[]);
     let reader = reader(port, ReaderScript::default());
-    assert_eq!(reader.join().unwrap().books.len(), 1);
-    stays_open(&mut terminal, port);
+    terminal.wait_for(RESULT);
     terminal.press("yn x");
     assert!(terminal.runs_for(READ));
+    assert!(!reader.is_finished());
     terminal.press(key);
     exited(&terminal.end(), 0, "Delivered 1 of 1 book(s).");
+    let received = reader.join().unwrap();
+    assert_eq!(received.books.len(), 1);
+    assert_eq!(received.ending, Ending::Ejected);
 }
 
 #[rstest]
@@ -73,8 +76,7 @@ fn a_no_pressed_twice_declines_and_stays_open(#[case] key: &str) {
     terminal.press(key);
     assert!(reader.join().unwrap().books.is_empty());
     stays_open(&mut terminal, port);
-    assert!(terminal.runs_for(READ));
-    terminal.press(key);
+    terminal.press("q");
     exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }
 
@@ -116,10 +118,12 @@ fn a_book_that_the_reader_refused_stays_open() {
         accepted_extensions: Box::new(["epub".into()]),
         ..ReaderScript::default()
     };
-    assert!(reader(port, refusing).join().unwrap().books.is_empty());
-    stays_open(&mut terminal, port);
+    let reader = reader(port, refusing);
+    terminal.wait_for(RESULT);
+    assert!(terminal.runs_for(A_MOMENT));
     terminal.press("q");
     exited(&terminal.end(), 1, "Delivered 0 of 1 book(s).");
+    assert!(reader.join().unwrap().books.is_empty());
 }
 
 fn send_to(port: u16, book: &str) -> (Terminal, tempfile::TempDir) {
@@ -138,7 +142,7 @@ fn send_to(port: u16, book: &str) -> (Terminal, tempfile::TempDir) {
 fn a_send_that_couldnt_start_stays_open() {
     let held = std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     let (mut terminal, _folder) = send_to(held.local_addr().unwrap().port(), "Dune - Herbert.txt");
-    terminal.wait_for(CLOSING);
+    terminal.wait_for(RESULT);
     assert!(terminal.runs_for(A_MOMENT));
     terminal.press("q");
     let ended = terminal.end();
