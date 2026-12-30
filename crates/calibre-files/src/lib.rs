@@ -6,6 +6,7 @@ pub mod config;
 pub mod console;
 pub mod exit;
 pub mod folders;
+pub mod hand_over;
 pub mod logging;
 pub mod password;
 pub mod send;

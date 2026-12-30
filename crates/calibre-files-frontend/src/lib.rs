@@ -4,6 +4,7 @@
 //! No IO happens here.
 
 mod boundary;
+mod handing;
 mod line;
 mod model;
 mod notice;
@@ -12,6 +13,9 @@ mod view;
 
 pub use boundary::{
     Action, Answer, Begin, CoreRequest, Ending, HandOver, Input, Output, Question, Timer, Unstarted,
+};
+pub use handing::{
+    Answered, Click, MOST_HANDED, MOST_OFFER_BYTES, Offer, Untaken, Why, Written, can_be_handed,
 };
 pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, shown_path, size, tenths};

@@ -79,3 +79,22 @@ pub fn requests(input: &[u8]) {
         assert_eq!(again, policy);
     }
 }
+
+/// # Panics
+///
+/// When an accepted offer is over a limit, or names what isn't a book's whole path.
+pub fn handed(input: &[u8]) {
+    use calibre_files_frontend::{
+        Answered, Click, MOST_HANDED, Offer, Untaken, Written, can_be_handed,
+    };
+
+    drop(Click::read(input));
+    let _ = Answered::read(input);
+    drop(Untaken::read(input).map(|untaken| untaken.to_string()));
+    if let Some(offer) = Offer::read(input) {
+        assert!(offer.books.len() <= MOST_HANDED);
+        assert!(offer.books.iter().all(can_be_handed));
+        let written = serde_json::to_vec(&offer).expect("a read offer can be written");
+        assert_eq!(Offer::read(&written), Some(offer));
+    }
+}

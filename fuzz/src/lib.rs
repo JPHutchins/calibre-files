@@ -11,7 +11,7 @@ use calibre_files_naming::{Extension, NamingTrace, name};
 use calibre_files_protocol::Lpath;
 use rawzip::{CompressionMethod, ZipArchiveWriter};
 
-pub use executor::{requests, sources};
+pub use executor::{handed, requests, sources};
 pub use protocol::{discovery, frame, reply, session};
 
 /// # Panics
