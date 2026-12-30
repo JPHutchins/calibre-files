@@ -358,8 +358,8 @@ mod tests {
         use std::net::TcpListener;
 
         use calibre_files_core::{
-            Admission, Discovery, Replace, SendOptions, SourcePolicy, StartFailure, StartSend,
-            StartSendError,
+            Admission, AfterSend, Discovery, Replace, SendOptions, SourcePolicy, StartFailure,
+            StartSend, StartSendError,
         };
         use futures_lite::FutureExt;
 
@@ -380,6 +380,7 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
             },
             answer: None,

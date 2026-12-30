@@ -72,10 +72,13 @@ pub(super) async fn read<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, book: Prep
 
 /// From here the send is like one that started with its books.
 async fn ready<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
+    use std::rc::Rc;
+
     use calibre_files_protocol::Input;
 
     use crate::api::ReportReason;
     use crate::connection::feed;
+    use crate::options::AfterSend;
     use crate::ready::Ready;
 
     match state
@@ -84,16 +87,24 @@ async fn ready<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop) -> Next {
         .and_then(|picked| Ready::of(&picked.prepared))
     {
         Some(ready) => {
+            let ready = Rc::new(ready);
+            fixed.ready.replace(Some(Rc::clone(&ready)));
             feed(
                 fixed,
                 Loop {
                     connect_deadline: Some(fixed.connect_deadline()),
                     ..state
                 },
-                Input::Books(&fixed.ready.get_or_init(|| ready).books),
+                Input::Books(&ready.books),
             )
             .await
         }
+        None if fixed.after == AfterSend::GoOn => Next::Continue(super::sent::ended(
+            fixed,
+            state,
+            ReportReason::NothingToSend,
+            Box::new([]),
+        )),
         None if state.connection.is_none() => Next::Done(state.end(ReportReason::NothingToSend)),
         None => feed(fixed, state, Input::Cancel).await,
     }

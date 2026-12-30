@@ -45,7 +45,7 @@ pub use event::{Address, AttemptFailure, Departure, DiscoveryStatus, Event, Even
 pub use helper::HELPER_THREAD;
 pub use hooks::{CHUNK_BYTES, Hooks, NoHooks, WRITE_DEADLINE};
 pub use observe::Observer;
-pub use options::{Admission, Discovery, Replace, SendOptions};
+pub use options::{Admission, AfterSend, Discovery, Replace, SendOptions};
 pub use requests::{Pending, Request};
 pub use run::DISCOVERY_PORTS;
 pub use sources::{Ipv4Net, Prefix, Source, SourcePolicy, classify};

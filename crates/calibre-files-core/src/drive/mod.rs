@@ -29,6 +29,7 @@ mod control;
 mod discover;
 mod fixed;
 mod marks;
+pub(crate) mod sent;
 
 use accept::{accepted, refused};
 use control::on_control;
@@ -84,11 +85,12 @@ enum Wake {
 pub(crate) async fn drive<H: Hooks>(
     fixed: Fixed<'_, H>,
     picked: Option<Picked>,
+    connect_deadline: Option<Millis>,
 ) -> (Ended, Rc<Lease<'_, H>>) {
     use core::convert::identity;
 
     let first = Loop {
-        connect_deadline: picked.is_some().then_some(fixed.connect_timeout),
+        connect_deadline,
         picked,
         marking: None,
         connection: None,

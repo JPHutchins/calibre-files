@@ -57,6 +57,7 @@ impl Model {
             | EventKind::ReplacementSettled {
                 answer: ReplacementAnswer::Accepted | ReplacementAnswer::Declined,
             }
+            | EventKind::SendEnded { .. }
             | EventKind::SessionEnded { .. } => Vec::new(),
             EventKind::ReplacementRequested {
                 question: ReplacementQuestion::Replace,

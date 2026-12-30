@@ -383,8 +383,8 @@ mod tests {
     use async_channel::{Receiver, Sender};
     use async_io::Async;
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, Event, EventKind, Milliseconds, Replace, SendOptions,
-        SourcePolicy,
+        Admission, AfterSend, BookFile, Core, Discovery, Event, EventKind, Milliseconds, Replace,
+        SendOptions, SourcePolicy,
     };
     use calibre_files_frontend::{Action, Answer, Frontend, Output, Timer, View};
     use calibre_files_test_support::{ReaderScript, Received, session};
@@ -501,6 +501,7 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -574,6 +575,7 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -614,6 +616,7 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
                 settings: Settings {
                     format: Format::Human,
@@ -683,6 +686,7 @@ mod tests {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
                 replace: Replace::Always,
+                after: AfterSend::End,
             };
             let core = Core::new();
             let mut reading = core.request(StartSend {
@@ -821,6 +825,7 @@ mod tests {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
                 replace: Replace::Always,
+                after: AfterSend::End,
             },
             &Pressing {
                 presses,
@@ -941,6 +946,7 @@ mod tests {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
                 replace: Replace::Always,
+                after: AfterSend::End,
             },
             &Pressing {
                 presses: &[],
@@ -1086,6 +1092,7 @@ mod tests {
                     sources: SourcePolicy::default(),
                     discovery: Discovery::Off,
                     replace: Replace::Always,
+                    after: AfterSend::End,
                 },
                 &Afterwards {
                     presses,
@@ -1236,6 +1243,7 @@ mod tests {
                 replace: Replace::Ask {
                     timeout: Milliseconds(10_000),
                 },
+                after: AfterSend::End,
             },
             &Afterwards {
                 presses,

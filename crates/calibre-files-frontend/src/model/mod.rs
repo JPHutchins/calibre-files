@@ -263,7 +263,8 @@ impl Model {
             EventKind::ReplacementSettled { answer } => self.settled(*answer),
             EventKind::SessionCreated { .. }
             | EventKind::ConfirmationRequested { .. }
-            | EventKind::ReplacementRequested { .. } => self,
+            | EventKind::ReplacementRequested { .. }
+            | EventKind::SendEnded { .. } => self,
         }
     }
 
@@ -303,7 +304,8 @@ impl Model {
             | EventKind::ReplacementSettled { .. }
             | EventKind::BookStarted { .. }
             | EventKind::Progress { .. }
-            | EventKind::BookFinished { .. } => (self, Vec::new()),
+            | EventKind::BookFinished { .. }
+            | EventKind::SendEnded { .. } => (self, Vec::new()),
         }
     }
 

@@ -8,7 +8,8 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use calibre_files_core::{
-    Admission, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+    Admission, AfterSend, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions,
+    SourcePolicy,
 };
 use calibre_files_frontend::{Answer, Entry, Listing, Place};
 use futures_lite::{Stream, StreamExt, stream};
@@ -153,6 +154,7 @@ fn run_here(
             sources: SourcePolicy::default(),
             discovery: Discovery::Off,
             replace: Replace::Always,
+            after: AfterSend::End,
         },
         &Typing {
             seen,

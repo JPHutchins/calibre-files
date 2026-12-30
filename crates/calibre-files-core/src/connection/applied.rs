@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use core::net::Ipv4Addr;
-
 use calibre_files_protocol::{
     BookIndex, BookLength, DeviceIdentity, Output, ProtocolTrace, SessionEnd,
 };
 
 use super::{Asked, Connection};
-use crate::drive::Fixed;
+use crate::drive::{Fixed, Loop};
 use crate::event::EventKind;
 use crate::hooks::Hooks;
 
 pub(super) struct Applied {
     pub(super) connection: Connection,
-    pub(super) device: Option<(Ipv4Addr, DeviceIdentity)>,
+    pub(super) state: Loop,
     pub(super) wire: Vec<u8>,
     pub(super) stream: Option<(BookIndex, BookLength)>,
     pub(super) end: Option<SessionEnd>,
@@ -97,7 +95,8 @@ impl Applied {
                 fixed.emit(EventKind::ListUnread { fault: *fault });
                 self
             }
-            Output::Outcome(_) | Output::BooksDone { .. } => self,
+            Output::Outcome(_) => self,
+            Output::BooksDone { outcomes } => self.through_the_books(fixed, outcomes),
             Output::Trace(trace) => {
                 fixed.core.trace(&Trace::Protocol(trace.clone()));
                 Self {
@@ -114,6 +113,20 @@ impl Applied {
                 end: Some(end.clone()),
                 ..self
             },
+        }
+    }
+
+    fn through_the_books<H: Hooks>(
+        self,
+        fixed: &Fixed<'_, H>,
+        outcomes: &[calibre_files_protocol::BookOutcome],
+    ) -> Self {
+        use crate::api::ReportReason;
+        use crate::drive::sent;
+
+        Self {
+            state: sent::ended(fixed, self.state, ReportReason::Completed, outcomes.into()),
+            ..self
         }
     }
 
@@ -134,7 +147,10 @@ impl Applied {
             identity: identity.clone(),
         });
         Self {
-            device: Some((self.connection.from, identity.clone())),
+            state: Loop {
+                device: Some((self.connection.from, identity.clone())),
+                ..self.state
+            },
             connection: Connection {
                 identified: true,
                 ..self.connection

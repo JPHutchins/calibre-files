@@ -233,6 +233,46 @@ fn json_lines_are_the_typed_events_then_one_summary() {
     );
 }
 
+#[test]
+fn json_lines_of_a_whole_send_byte_for_byte() {
+    let (child, _) = sent_to_reader(
+        &["--yes", "--format", "json"],
+        &["Hobbit - Tolkien.txt"],
+        &ReaderScript {
+            version: "v1".into(),
+            ..ReaderScript::default()
+        },
+    );
+    let identity = r#"{"name":"KOReader (Linux)","app_version":"v1","device_version":"v1"}"#;
+    let report = format!(
+        r#"{{"session":1,"reason":"Completed","device":{{"from":"127.0.0.1","identity":{identity}}},"books":[{{"book":"Hobbit - Tolkien.txt","lpath":"Hobbit - Tolkien.txt","outcome":{{"Sent":"Delivered"}}}}],"attempts":0}}"#
+    );
+    let connected =
+        format!(r#"{{"DeviceConnected":{{"from":"127.0.0.1","identity":{identity}}}}}"#);
+    let ended = format!(r#"{{"SessionEnded":{{"report":{report}}}}}"#);
+    let events = [
+        r#"{"SessionCreated":{"books":1}}"#,
+        &connected,
+        r#"{"BooksCompared":{"same":[],"different":[]}}"#,
+        r#"{"BookStarted":{"index":0,"lpath":"Hobbit - Tolkien.txt","length":34}}"#,
+        r#"{"BookFinished":{"index":0,"outcome":{"Sent":"Delivered"}}}"#,
+        &ended,
+    ]
+    .map(|kind| format!(r#"{{"event":{{"session":1,"kind":{kind}}}}}"#));
+    let (own_addresses, lines): (Vec<_>, Vec<_>) = child.stdout.into_iter().partition(|line| {
+        line.starts_with(r#"{"event":{"session":1,"kind":{"Listening":{"port":"#)
+    });
+    assert_eq!(own_addresses.len(), 1);
+    assert_eq!(
+        lines,
+        [
+            events.as_slice(),
+            &[format!(r#"{{"summary":{{"exit":0,"report":{report}}}}}"#)]
+        ]
+        .concat()
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interrupt_while_a_book_is_read_ends_the_send_before_it_listens() {

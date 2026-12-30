@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use calibre_files_protocol::{Password, Replacement};
+use calibre_files_protocol::{AfterBooks, Password, Replacement};
 use serde::{Deserialize, Serialize};
 
 use crate::SourcePolicy;
@@ -17,6 +17,8 @@ pub struct SendOptions {
     pub sources: SourcePolicy,
     pub discovery: Discovery,
     pub replace: Replace,
+    #[serde(default)]
+    pub after: AfterSend,
 }
 
 /// A password replaces the user's confirmation.
@@ -45,6 +47,28 @@ pub enum Replace {
 pub enum Discovery {
     Answer,
     Off,
+}
+
+/// A stop ends the session either way, and so does a send that fails.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AfterSend {
+    #[default]
+    End,
+    /// `SendEnded` tells how it went. The session is then as [`Listen`] starts one, with the reader
+    /// still connected. When none of the books in [`StartSend`] can be sent, it ends nevertheless.
+    ///
+    /// [`StartSend`]: crate::StartSend
+    /// [`Listen`]: crate::Listen
+    GoOn,
+}
+
+impl From<AfterSend> for AfterBooks {
+    fn from(after: AfterSend) -> Self {
+        match after {
+            AfterSend::End => Self::Eject,
+            AfterSend::GoOn => Self::GoOn,
+        }
+    }
 }
 
 impl From<Replace> for Replacement {

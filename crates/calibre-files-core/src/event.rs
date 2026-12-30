@@ -51,12 +51,13 @@ pub enum EventKind {
     ConfirmationRequested {
         remaining: Option<Milliseconds>,
     },
-    /// After `DeviceConnected`, before this reader was offered the books: the session goes on.
+    /// After `DeviceConnected`, while this reader has no books to take: the session goes on.
     ReaderGone {
         from: Ipv4Addr,
         why: Departure,
     },
-    /// While the books are being chosen, [`MarkBooks`] can now be asked for.
+    /// While the books are being chosen, [`MarkBooks`] can now be asked for. It may be told again
+    /// after a send.
     ///
     /// [`MarkBooks`]: crate::MarkBooks
     ListRead,
@@ -64,13 +65,14 @@ pub enum EventKind {
     ListUnread {
         fault: ListFault,
     },
-    /// Some of the books in `MarkBooks`, as they are found on the reader's list. One without a
-    /// mark isn't on it, or wouldn't be compared by a send either.
+    /// Some of the books in `MarkBooks`, as they are found by what the reader was sent on this
+    /// connection, or else on its list. One without a mark is in neither, or wouldn't be compared by
+    /// a send either.
     BooksMarked {
         marks: Box<[Mark]>,
     },
-    /// By the reader's own list. A book in neither isn't on it, has a format the reader doesn't
-    /// accept, or couldn't be read or named.
+    /// By what the reader was sent on this connection, or else by its own list. A book in neither
+    /// isn't there, has a format the reader doesn't accept, or couldn't be read or named.
     BooksCompared {
         same: Box<[BookIndex]>,
         different: Box<[BookIndex]>,
@@ -92,10 +94,15 @@ pub enum EventKind {
         sent: u64,
         length: BookLength,
     },
-    /// Not for every book: only the report in `SessionEnded` always has each one's outcome.
+    /// Not for every book: only the report at the end of its send, in `SendEnded` or `SessionEnded`,
+    /// always has each one's outcome.
     BookFinished {
         index: BookIndex,
         outcome: BookOutcome,
+    },
+    /// In place of `SessionEnded`, when the session goes on after a send.
+    SendEnded {
+        report: SessionReport,
     },
     SessionEnded {
         report: SessionReport,

@@ -68,7 +68,8 @@ fn a_frontend_that_fails_while_a_read_is_stuck_ends_the_run() {
     use async_io::Async;
     use calibre_files::send::run::{Failed, run_with};
     use calibre_files_core::{
-        Admission, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+        Admission, AfterSend, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions,
+        SourcePolicy,
     };
     use calibre_files_test_support::{ReaderScript, session};
 
@@ -102,6 +103,7 @@ fn a_frontend_that_fails_while_a_read_is_stuck_ends_the_run() {
                 sources: SourcePolicy::default(),
                 discovery: Discovery::Off,
                 replace: Replace::Always,
+                after: AfterSend::End,
             },
             &Silent,
             &mut frontend,

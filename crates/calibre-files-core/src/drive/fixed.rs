@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use core::cell::{OnceCell, RefCell};
+use core::cell::RefCell;
 use std::net::{TcpListener, UdpSocket};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use async_channel::Receiver;
 use async_io::Async;
-use calibre_files_protocol::{
-    Authentication, BookIndex, Confirmation, Millis, Password, Plan, Replacement,
-};
+use calibre_files_protocol::{BookIndex, Confirmation, Millis, Password, Plan, Replacement};
 
 use crate::abort::Abort;
 use crate::api::SessionId;
@@ -18,9 +16,8 @@ use crate::control::Control;
 use crate::event::EventKind;
 use crate::helper::Lease;
 use crate::hooks::Hooks;
-use crate::picked::Picked;
+use crate::options::AfterSend;
 use crate::ready::Ready;
-use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
 
 use super::Loop;
@@ -33,11 +30,12 @@ pub(crate) struct Fixed<'a, H: Hooks> {
     pub(crate) announcement: Option<Box<[u8]>>,
     pub(crate) sources: SourcePolicy,
     pub(crate) connect_timeout: Millis,
-    /// Set once, when the books are read.
-    pub(crate) ready: &'a OnceCell<Ready>,
+    /// Of the send that is on, once its books are read.
+    pub(crate) ready: &'a RefCell<Option<Rc<Ready>>>,
     pub(crate) password: Option<Password>,
     pub(crate) confirmation: Confirmation,
     pub(crate) replacement: Replacement,
+    pub(crate) after: AfterSend,
     pub(crate) control: &'a Receiver<Control>,
     pub(crate) abort: &'a Abort,
     /// Of the latest marks until the books are chosen, then of those.
@@ -52,7 +50,7 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 
     pub(crate) fn instant(&self, at: Millis) -> Instant {
         self.start
-            .checked_add(Duration::from_millis(at.0))
+            .checked_add(core::time::Duration::from_millis(at.0))
             .unwrap_or(self.start)
     }
 
@@ -62,7 +60,13 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 
     /// Every chosen book was read, and none can be sent.
     pub(crate) fn nothing_to_send(&self, state: &Loop) -> bool {
-        self.ready.get().is_none() && state.picked.as_ref().is_some_and(Picked::all_read)
+        use crate::picked::Picked;
+
+        self.ready().is_none() && state.picked.as_ref().is_some_and(Picked::all_read)
+    }
+
+    pub(crate) fn ready(&self) -> Option<Rc<Ready>> {
+        self.ready.borrow().clone()
     }
 
     pub(crate) fn connect_deadline(&self) -> Millis {
@@ -75,6 +79,8 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 
     /// `false` when no thread could be started: the helper is then the one from before.
     pub(super) fn renew_helper(&self) -> bool {
+        use crate::trace::CoreTrace;
+
         self.core
             .helper()
             .inspect_err(|error| {
@@ -89,10 +95,12 @@ impl<'a, H: Hooks> Fixed<'a, H> {
     /// With a challenge of its own, so that the answer to an earlier one can't be repeated. `None`
     /// without randomness for it.
     pub(super) fn plan(&self) -> Option<Plan> {
+        use calibre_files_protocol::Authentication;
+
         use crate::challenge::challenge;
 
         Some(Plan {
-            books: self.ready.get().map(|ready| ready.books.clone()),
+            books: self.ready().map(|ready| ready.books.clone()),
             authentication: match &self.password {
                 None => Authentication::Open,
                 Some(password) => Authentication::Password {
@@ -102,7 +110,7 @@ impl<'a, H: Hooks> Fixed<'a, H> {
             },
             confirmation: self.confirmation,
             replacement: self.replacement,
-            after: calibre_files_protocol::AfterBooks::Eject,
+            after: self.after.into(),
         })
     }
 
@@ -111,8 +119,6 @@ impl<'a, H: Hooks> Fixed<'a, H> {
     }
 
     pub(crate) fn user_index(&self, book: BookIndex) -> BookIndex {
-        self.ready
-            .get()
-            .map_or(book, |ready| ready.user_index(book))
+        self.ready().map_or(book, |ready| ready.user_index(book))
     }
 }

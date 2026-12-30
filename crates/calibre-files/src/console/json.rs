@@ -144,6 +144,7 @@ pub fn weight(kind: &EventKind) -> Weight {
             ..
         }
         | EventKind::BookFinished { .. }
+        | EventKind::SendEnded { .. }
         | EventKind::SessionEnded { .. } => Weight::Error,
     }
 }
