@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use core::cell::OnceCell;
+use core::cell::Cell;
 use core::time::Duration;
 use std::io;
+use std::rc::Rc;
 use std::thread;
 
 use async_channel::{Receiver, Sender};
-use calibre_files_frontend::{Action, Answer};
+use calibre_files_frontend::{Action, Answer, PickAction};
 use futures_lite::{Stream, StreamExt, stream};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal;
@@ -28,21 +29,16 @@ pub enum Struck {
     Gone,
 }
 
-/// Needs the terminal in raw mode, as [`super::Tui`] puts it. One thread reads the keys for every
-/// screen that hears them in turn: a second would take keys meant for the first.
-#[derive(Default)]
-pub struct Keys(OnceCell<Receiver<Struck>>);
+/// Needs the terminal in raw mode, as [`super::Tui`] puts it.
+pub struct Keys {
+    /// How many rows the list shows, for a page.
+    room: Rc<Cell<usize>>,
+}
 
 impl Keys {
-    /// A key that one stream wasn't polled for is there for the next.
-    pub fn struck(&self) -> impl Stream<Item = Struck> {
-        use super::hangup::hung_up;
-
-        self.0
-            .get_or_init(|| read(core::iter::repeat_with(next), || terminal::size().ok()))
-            .clone()
-            .chain(stream::once(Struck::Gone))
-            .or(stream::once_future(hung_up()).map(|()| Struck::Gone))
+    #[must_use]
+    pub fn new(room: Rc<Cell<usize>>) -> Self {
+        Self { room }
     }
 }
 
@@ -53,8 +49,12 @@ impl Asker for Keys {
     }
 
     fn presses(&self) -> impl Stream<Item = Press> {
-        self.struck()
-            .filter_map(pressed)
+        use super::hangup::hung_up;
+
+        read(core::iter::repeat_with(next), || terminal::size().ok())
+            .chain(stream::once(Struck::Gone))
+            .or(stream::once_future(hung_up()).map(|()| Struck::Gone))
+            .filter_map(|struck| pressed(struck, self.room.get()))
             .inspect(|press| tracing::debug!(?press, "a key or a resize"))
     }
 }
@@ -125,32 +125,32 @@ fn struck(event: &Event) -> Option<Struck> {
     }
 }
 
-/// Raw mode makes Ctrl+C a key, so the end of the keys is a stop.
+/// Raw mode makes Ctrl+C a key.
 ///
 /// ```
 /// # use calibre_files::send::confirm::Press;
 /// # use calibre_files::tui::keys::{Struck, pressed};
-/// # use calibre_files_frontend::{Action, Answer};
+/// # use calibre_files_frontend::{Action, Answer, PickAction};
 /// # use ratatui::crossterm::event::{KeyCode, KeyModifiers};
-/// let key = |code: KeyCode| pressed(Struck::Key(code, KeyModifiers::NONE));
+/// let key = |code: KeyCode| pressed(Struck::Key(code, KeyModifiers::NONE), 20);
 /// assert_eq!(key(KeyCode::Char('y')), Some(Press::Action(Action::Answer(Answer::Yes))));
 /// assert_eq!(key(KeyCode::Char('n')), Some(Press::Action(Action::Answer(Answer::No))));
-/// assert_eq!(key(KeyCode::Enter), Some(Press::Dismiss));
 /// assert_eq!(key(KeyCode::Char('q')), Some(Press::Action(Action::Stop)));
+/// assert_eq!(key(KeyCode::PageDown), Some(Press::Pick(PickAction::Forward(20))));
 /// assert_eq!(key(KeyCode::Char('x')), None);
-/// assert_eq!(pressed(Struck::Resized), Some(Press::Redraw));
-/// assert_eq!(pressed(Struck::Gone), Some(Press::Action(Action::Stop)));
+/// assert_eq!(pressed(Struck::Resized, 20), Some(Press::Redraw));
+/// assert_eq!(pressed(Struck::Gone, 20), Some(Press::Gone));
 /// ```
 #[must_use]
-pub fn pressed(struck: Struck) -> Option<Press> {
+pub fn pressed(struck: Struck, room: usize) -> Option<Press> {
     match struck {
-        Struck::Key(code, modifiers) => key(code, modifiers),
+        Struck::Key(code, modifiers) => key(code, modifiers, room),
         Struck::Resized => Some(Press::Redraw),
-        Struck::Gone => Some(Press::Action(Action::Stop)),
+        Struck::Gone => Some(Press::Gone),
     }
 }
 
-fn key(code: KeyCode, modifiers: KeyModifiers) -> Option<Press> {
+fn key(code: KeyCode, modifiers: KeyModifiers, room: usize) -> Option<Press> {
     let plain = modifiers.difference(KeyModifiers::SHIFT).is_empty();
     match code {
         KeyCode::Char('c' | 'C') if modifiers.contains(KeyModifiers::CONTROL) => {
@@ -159,7 +159,17 @@ fn key(code: KeyCode, modifiers: KeyModifiers) -> Option<Press> {
         KeyCode::Char('q' | 'Q') if plain => Some(Press::Action(Action::Stop)),
         KeyCode::Char('y' | 'Y') if plain => Some(Press::Action(Action::Answer(Answer::Yes))),
         KeyCode::Char('n' | 'N') if plain => Some(Press::Action(Action::Answer(Answer::No))),
-        KeyCode::Esc | KeyCode::Enter if plain => Some(Press::Dismiss),
+        KeyCode::Enter if plain => Some(Press::Enter),
+        KeyCode::Esc if plain => Some(Press::Dismiss),
+        KeyCode::Char(' ') if plain => Some(Press::Pick(PickAction::Tick)),
+        KeyCode::Right if plain => Some(Press::Pick(PickAction::Open)),
+        KeyCode::Left if plain => Some(Press::Pick(PickAction::Up)),
+        KeyCode::Up if plain => Some(Press::Pick(PickAction::Back(1))),
+        KeyCode::Down if plain => Some(Press::Pick(PickAction::Forward(1))),
+        KeyCode::PageUp if plain => Some(Press::Pick(PickAction::Back(room))),
+        KeyCode::PageDown if plain => Some(Press::Pick(PickAction::Forward(room))),
+        KeyCode::Home if plain => Some(Press::Pick(PickAction::Back(usize::MAX))),
+        KeyCode::End if plain => Some(Press::Pick(PickAction::Forward(usize::MAX))),
         _ => None,
     }
 }
@@ -169,13 +179,14 @@ mod tests {
     use core::cell::{Cell, RefCell};
     use std::io;
 
+    use calibre_files_frontend::PickAction::{Back, Forward, Open, Tick, Up};
     use calibre_files_frontend::{Action, Answer};
     use futures_lite::{StreamExt, future};
     use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     use rstest::rstest;
 
-    use super::{Keys, Struck, listen, pressed, read, strikes, struck};
-    use crate::send::confirm::{Asker, Press};
+    use super::{Struck, listen, pressed, read, strikes, struck};
+    use crate::send::confirm::Press::{self, Pick};
 
     const YES: Option<Press> = Some(Press::Action(Action::Answer(Answer::Yes)));
     const NO: Option<Press> = Some(Press::Action(Action::Answer(Answer::No)));
@@ -188,7 +199,7 @@ mod tests {
     #[case(KeyCode::Char('n'), KeyModifiers::NONE, NO)]
     #[case(KeyCode::Char('N'), KeyModifiers::SHIFT, NO)]
     #[case(KeyCode::Esc, KeyModifiers::NONE, DISMISS)]
-    #[case(KeyCode::Enter, KeyModifiers::NONE, DISMISS)]
+    #[case(KeyCode::Enter, KeyModifiers::NONE, Some(Press::Enter))]
     #[case(KeyCode::Char('q'), KeyModifiers::NONE, STOP)]
     #[case(KeyCode::Char('Q'), KeyModifiers::SHIFT, STOP)]
     #[case(KeyCode::Char('c'), KeyModifiers::CONTROL, STOP)]
@@ -196,15 +207,24 @@ mod tests {
     #[case(KeyCode::Char('y'), KeyModifiers::CONTROL, None)]
     #[case(KeyCode::Char('y'), KeyModifiers::ALT, None)]
     #[case(KeyCode::Char('z'), KeyModifiers::CONTROL, None)]
-    #[case(KeyCode::Char(' '), KeyModifiers::NONE, None)]
-    #[case(KeyCode::Up, KeyModifiers::NONE, None)]
+    #[case(KeyCode::Char(' '), KeyModifiers::NONE, Some(Pick(Tick)))]
+    #[case(KeyCode::Right, KeyModifiers::NONE, Some(Pick(Open)))]
+    #[case(KeyCode::Left, KeyModifiers::NONE, Some(Pick(Up)))]
+    #[case(KeyCode::Up, KeyModifiers::NONE, Some(Pick(Back(1))))]
+    #[case(KeyCode::Down, KeyModifiers::NONE, Some(Pick(Forward(1))))]
+    #[case(KeyCode::PageUp, KeyModifiers::NONE, Some(Pick(Back(9))))]
+    #[case(KeyCode::PageDown, KeyModifiers::NONE, Some(Pick(Forward(9))))]
+    #[case(KeyCode::Home, KeyModifiers::NONE, Some(Pick(Back(usize::MAX))))]
+    #[case(KeyCode::End, KeyModifiers::NONE, Some(Pick(Forward(usize::MAX))))]
+    #[case(KeyCode::Down, KeyModifiers::CONTROL, None)]
     fn each_key_does_one_thing(
         #[case] code: KeyCode,
         #[case] modifiers: KeyModifiers,
         #[case] press: Option<Press>,
     ) {
         let of_kind = |kind| {
-            struck(&Event::Key(KeyEvent::new_with_kind(code, modifiers, kind))).and_then(pressed)
+            struck(&Event::Key(KeyEvent::new_with_kind(code, modifiers, kind)))
+                .and_then(|struck| pressed(struck, 9))
         };
         assert_eq!(of_kind(KeyEventKind::Press), press);
         assert_eq!(of_kind(KeyEventKind::Release), None);
@@ -215,40 +235,16 @@ mod tests {
         Event::Key(code.into())
     }
 
-    fn heard(reads: impl Iterator<Item = io::Result<Option<Event>>> + Send + 'static) -> Keys {
-        Keys(read(reads, || Some((80, 24))).into())
-    }
-
     #[test]
-    fn a_read_error_is_a_stop_and_no_later_key_is_heard() {
-        let keys = heard(
-            [
-                Ok(Some(key(KeyCode::Char('y')))),
-                Err(io::Error::other("gone")),
-                Ok(Some(key(KeyCode::Char('n')))),
-            ]
-            .into_iter(),
-        );
+    fn no_key_is_heard_after_a_read_error() {
+        let reads = [
+            Ok(Some(key(KeyCode::Char('y')))),
+            Err(io::Error::other("gone")),
+            Ok(Some(key(KeyCode::Char('n')))),
+        ];
         assert_eq!(
-            future::block_on(keys.presses().take(2).collect::<Vec<_>>()),
-            [YES, STOP].map(Option::unwrap)
-        );
-    }
-
-    #[test]
-    fn every_key_is_heard_once_when_a_second_screen_takes_over() {
-        let keys = heard(
-            "abyn"
-                .chars()
-                .map(|typed| Ok(Some(key(KeyCode::Char(typed))))),
-        );
-        assert_eq!(
-            future::block_on(keys.struck().take(2).collect::<Vec<_>>()),
-            ['a', 'b'].map(|typed| Struck::Key(KeyCode::Char(typed), KeyModifiers::NONE))
-        );
-        assert_eq!(
-            future::block_on(keys.presses().take(3).collect::<Vec<_>>()),
-            [YES, NO, STOP].map(Option::unwrap)
+            future::block_on(read(reads.into_iter(), || Some((80, 24))).collect::<Vec<_>>()),
+            [Struck::Key(KeyCode::Char('y'), KeyModifiers::NONE)]
         );
     }
 

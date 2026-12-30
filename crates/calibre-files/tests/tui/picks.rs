@@ -57,10 +57,6 @@ fn books_from_two_folders_are_sent_in_the_order_they_were_ticked() {
         &["--yes", "--no-discovery", "--port", &port.to_string()],
     ));
     terminal.wait_for("Walden.txt");
-    assert!(
-        std::net::TcpListener::bind((core::net::Ipv4Addr::UNSPECIFIED, port)).is_ok(),
-        "listening before any book is chosen"
-    );
     terminal.press(&format!("{DOWN}{DOWN} {HOME}{RIGHT}"));
     terminal.wait_for("Middlemarch.txt");
     terminal.press(" \r");

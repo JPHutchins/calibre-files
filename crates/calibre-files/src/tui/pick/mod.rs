@@ -1,194 +1,145 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-pub mod screen;
+use calibre_files_frontend::{Picking, Place, folder_name};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::text::Line;
 
-use std::io;
+use crate::tui::screen::Palette;
 
-use async_channel::Sender;
-use calibre_files_core::BookFile;
-use calibre_files_frontend::{Frontend, Listing, PickAction, PickInput, PickOutput, Picker, Place};
-use futures_lite::Stream;
-use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+const NARROWEST: u16 = 24;
+/// Both borders and a row.
+const LOWEST: u16 = 3;
+/// With the gap before it.
+const SIZE: u16 = 11;
+/// With the gap before it.
+const DATE: u16 = 11;
+const ROOM_FOR_A_SIZE: u16 = 40;
+const ROOM_FOR_A_DATE: u16 = 60;
 
-use super::Tui;
-use super::keys::Struck;
-use super::terminal::Device;
-use crate::console::sink::Sink;
-use crate::send::run::Failed;
+/// How many rows there is room for.
+pub fn draw(frame: &mut Frame<'_>, picking: &Picking, palette: Palette) -> usize {
+    use ratatui::style::Color;
+    use ratatui::widgets::{Block, Padding};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Picked {
-    /// The terminal is still open, for the send.
-    Books(Box<[BookFile]>),
-    Nothing,
-}
-
-type Read = fn(&Place) -> io::Result<Listing>;
-
-enum Heard {
-    Struck(Struck),
-    Interrupted,
-    Read(PickInput),
-}
-
-/// `struck` is asked for once the terminal is open.
-///
-/// # Errors
-///
-/// When the terminal can't be used. It is closed by then.
-pub(super) fn pick<D: Device, S: Sink, K: Stream<Item = Struck>>(
-    tui: &mut Tui<'_, D, S>,
-    struck: impl FnOnce() -> K,
-    start: Place,
-    read: Read,
-) -> Result<Picked, Failed<io::Error>> {
-    use async_signal::{Signal, Signals};
-
-    let interrupts = Signals::new([Signal::Int])
-        .inspect_err(|error| tracing::warn!(%error, "an interrupt will end the process at once"))
-        .ok();
-    tui.setup().map_err(Failed::Starting)?;
-    let (picker, first) = Picker::open(start);
-    let ended = show(tui, &picker)
-        .map_err(Failed::Starting)
-        .and_then(|room| {
-            async_io::block_on(picking(
-                tui,
-                struck(),
-                interrupts,
-                (picker, room),
-                first,
-                read,
+    let window = frame.area();
+    let inside = if window.width < NARROWEST || window.height < LOWEST {
+        window
+    } else {
+        let pane = Block::bordered()
+            .padding(Padding::horizontal(1))
+            .title(format!(
+                " Choose books · {place} ",
+                place = folder_name(&picking.place)
             ))
-            .map_err(Failed::Showing)
-        });
-    match &ended {
-        Ok(Picked::Books(books)) => tracing::info!(books = books.len(), "chosen"),
-        Ok(Picked::Nothing) | Err(_) => {
-            tracing::info!("nothing was chosen");
-            drop(tui.teardown());
-        }
-    }
-    ended
-}
-
-async fn picking<D: Device, S: Sink>(
-    tui: &mut Tui<'_, D, S>,
-    struck: impl Stream<Item = Struck>,
-    interrupts: Option<async_signal::Signals>,
-    opened: (Picker, usize),
-    first: PickOutput,
-    read: Read,
-) -> io::Result<Picked> {
-    use futures_lite::{StreamExt, stream};
-
-    let (answers, answered) = async_channel::unbounded();
-    let heard = struck
-        .map(Heard::Struck)
-        .or(stream::iter(interrupts).flat_map(|signals| signals.map(|_| Heard::Interrupted)))
-        .or(answered.map(Heard::Read));
-    let carry_out = |output| match output {
-        PickOutput::Read(place) => {
-            read_beside(read, place, &answers);
-            None
-        }
-        PickOutput::Chosen(books) => Some(Picked::Books(books)),
-        PickOutput::Quit => Some(Picked::Nothing),
+            .title_bottom(keys(picking, window.width));
+        let inside = pane.inner(window);
+        frame.render_widget(pane, window);
+        inside
     };
-    if let Some(picked) = carry_out(first) {
-        return Ok(picked);
+    let said = picking.said();
+    let [rows_area, said_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(u16::from(said.is_some())),
+    ])
+    .areas(inside);
+    rows(frame, rows_area, window.width, picking);
+    if let Some(said) = said {
+        frame.render_widget(
+            Line::styled(said, palette.style(Color::Yellow)),
+            Rect {
+                y: rows_area.y.saturating_add(
+                    u16::try_from(picking.rows.len())
+                        .unwrap_or(u16::MAX)
+                        .min(rows_area.height),
+                ),
+                ..said_area
+            },
+        );
     }
-    core::pin::pin!(heard)
-        .map(Ok)
-        .try_fold(opened, |(picker, room), heard| {
-            let (picker, output) = match heard {
-                Heard::Read(input) => {
-                    if is_late(&picker, &input) {
-                        tracing::debug!("a late answer is dropped");
-                    }
-                    picker.step(input)
-                }
-                Heard::Interrupted => picker.step(PickInput::Action(PickAction::Quit)),
-                Heard::Struck(Struck::Key(code, modifiers)) => {
-                    match action(code, modifiers, room) {
-                        Some(action) => {
-                            tracing::debug!(?action, "a key in the picker");
-                            picker.step(PickInput::Action(action))
-                        }
-                        None => (picker, None),
-                    }
-                }
-                Heard::Struck(Struck::Resized) => (picker, None),
-                Heard::Struck(Struck::Gone) => {
-                    return Err(Err(io::Error::other("the keys can't be read any more")));
-                }
-            };
-            if let Some(picked) = output.and_then(carry_out) {
-                return Err(Ok(picked));
-            }
-            show(tui, &picker).map(|room| (picker, room)).map_err(Err)
-        })
-        .await
-        .map_or_else(core::convert::identity, |_| Ok(Picked::Nothing))
+    usize::from(rows_area.height)
 }
 
-fn show<D: Device, S: Sink>(tui: &mut Tui<'_, D, S>, picker: &Picker) -> io::Result<usize> {
-    tui.show(|frame, palette| screen::draw(frame, picker.view(), palette))
-        .inspect_err(|error| tracing::error!(%error, "the picker can't be shown"))
-}
+fn keys(picking: &Picking, width: u16) -> String {
+    use calibre_files_frontend::Enter;
 
-fn is_late(picker: &Picker, input: &PickInput) -> bool {
-    matches!(input, PickInput::Read { place, .. } if !picker.view().is_reading(place))
-}
+    use crate::tui::wrap::columns;
 
-/// On a thread of its own, which is left behind if the folder never answers: such a read can't be
-/// interrupted, and the keys mustn't wait for it.
-fn read_beside(read: Read, place: Place, answers: &Sender<PickInput>) {
-    use std::thread;
-
-    use calibre_files_core::IoKind;
-
-    let answer = |place, result: io::Result<Listing>| PickInput::Read {
-        place,
-        result: result.map_err(|error| {
-            tracing::warn!(%error, "a folder can't be read");
-            IoKind::from(error.kind())
-        }),
+    let enter = match picking.enter() {
+        Some(Enter::Open) => "Enter open · ".to_owned(),
+        Some(Enter::Send(books)) => format!("Enter send ({books}) · ", books = books.len()),
+        None => String::new(),
     };
-    let answered = answers.clone();
-    let reading = place.clone();
-    if let Err(error) = thread::Builder::new()
-        .name("read-folder".to_owned())
-        .spawn(move || {
-            let result = read(&reading);
-            drop(answered.try_send(answer(reading, result)));
-        })
+    let every = format!(" Space tick · {enter}→ open · ← up · q quit ");
+    if columns(&every).saturating_add(2) <= usize::from(width) {
+        every
+    } else {
+        format!(" {enter}q quit ")
+    }
+}
+
+fn rows(frame: &mut Frame<'_>, area: Rect, window_width: u16, picking: &Picking) {
+    use calibre_files_frontend::{Entry, day, file_name, size};
+    use ratatui::style::Style;
+
+    use crate::tui::books::centred;
+
+    for (row, (index, entry)) in area
+        .rows()
+        .zip(picking.rows.iter().enumerate().skip(centred(
+            picking.highlighted,
+            picking.rows.len(),
+            usize::from(area.height),
+        )))
     {
-        drop(answers.try_send(answer(place, Err(error))));
-    }
-}
-
-fn action(code: KeyCode, modifiers: KeyModifiers, room: usize) -> Option<PickAction> {
-    let plain = modifiers.difference(KeyModifiers::SHIFT).is_empty();
-    match code {
-        KeyCode::Char('c' | 'C') if modifiers.contains(KeyModifiers::CONTROL) => {
-            Some(PickAction::Quit)
+        match entry {
+            Entry::Folder(path) => frame.render_widget(folder(path), row),
+            Entry::Book {
+                file,
+                bytes,
+                modified,
+            } => {
+                let shown = |room, width| if window_width < room { 0 } else { width };
+                let [name_area, size_area, date_area] = Layout::horizontal([
+                    Constraint::Fill(1),
+                    Constraint::Length(shown(ROOM_FOR_A_SIZE, SIZE)),
+                    Constraint::Length(shown(ROOM_FOR_A_DATE, DATE)),
+                ])
+                .areas(row);
+                let tick = if picking.ticked.contains(file) {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
+                frame.render_widget(format!("{tick} {name}", name = file_name(file)), name_area);
+                frame.render_widget(Line::from(size(*bytes)).right_aligned(), size_area);
+                frame.render_widget(
+                    modified
+                        .and_then(|modified| modified.date)
+                        .zip(picking.days)
+                        .map(|(date, days)| format!("  {day}", day = day(date, days))),
+                    date_area,
+                );
+            }
         }
-        KeyCode::Char('q' | 'Q') if plain => Some(PickAction::Quit),
-        KeyCode::Char(' ') if plain => Some(PickAction::Tick),
-        KeyCode::Enter if plain => Some(PickAction::Enter),
-        KeyCode::Right if plain => Some(PickAction::Open),
-        KeyCode::Left if plain => Some(PickAction::Up),
-        KeyCode::Up if plain => Some(PickAction::Back(1)),
-        KeyCode::Down if plain => Some(PickAction::Forward(1)),
-        KeyCode::PageUp if plain => Some(PickAction::Back(room)),
-        KeyCode::PageDown if plain => Some(PickAction::Forward(room)),
-        KeyCode::Home if plain => Some(PickAction::Back(usize::MAX)),
-        KeyCode::End if plain => Some(PickAction::Forward(usize::MAX)),
-        _ => None,
+        if index == picking.highlighted {
+            frame.buffer_mut().set_style(row, Style::new().reversed());
+        }
     }
 }
 
+/// `C:\` ends in a separator of its own.
+fn folder(path: &str) -> String {
+    let name = folder_name(&Place::Folder(path.into()));
+    if name.ends_with(['/', '\\']) {
+        name
+    } else {
+        format!("{name}/")
+    }
+}
+
+#[cfg(test)]
+mod drawn;
 #[cfg(test)]
 mod tests;
