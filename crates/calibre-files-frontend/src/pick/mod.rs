@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 pub use date::{Date, Days, Month, day};
 pub use formats::{KOREADER_EXTENSIONS, koreader_takes};
+pub use order::in_name_order;
 pub use said::folder_name;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
