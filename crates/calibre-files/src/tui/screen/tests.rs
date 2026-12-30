@@ -120,6 +120,7 @@ fn connected() -> Reader {
 
 fn view(reader: Reader, confirmation: Confirming, books: &[(&str, BookState)]) -> View {
     View {
+        choosing: None,
         run: Run::Underway,
         listening: Some(listening()),
         reader,
@@ -138,7 +139,7 @@ fn view(reader: Reader, confirmation: Confirming, books: &[(&str, BookState)]) -
 
 fn question(books: usize) -> Question {
     Question::Send {
-        books,
+        books: Some(books),
         device: device("KOReader (KindlePaperWhite6)"),
         from: READER,
     }

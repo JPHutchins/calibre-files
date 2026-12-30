@@ -19,8 +19,6 @@ pub(super) enum Phase {
     },
     Asking {
         about: About,
-        /// None while the books are chosen.
-        until: Option<Millis>,
         keepalive: Keepalive,
     },
     /// The session goes on after a question once the keepalive's reply that is still owed arrives.
@@ -97,10 +95,39 @@ pub(super) enum Keepalive {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum About {
-    Reader,
+    Reader {
+        /// None while the books are chosen.
+        until: Option<Millis>,
+    },
     /// Which ones to send: the session goes on once it has them.
     Books,
-    List(ReplacementQuestion),
+    List {
+        question: ReplacementQuestion,
+        until: Millis,
+    },
+}
+
+impl About {
+    pub(super) fn until(self) -> Option<Millis> {
+        match self {
+            Self::Reader { until } => until,
+            Self::Books => None,
+            Self::List { until, .. } => Some(until),
+        }
+    }
+
+    pub(super) fn extended(self, by: Millis) -> Self {
+        match self {
+            Self::Reader { until } => Self::Reader {
+                until: until.map(|until| until.after(by)),
+            },
+            Self::Books => Self::Books,
+            Self::List { question, until } => Self::List {
+                question,
+                until: until.after(by),
+            },
+        }
+    }
 }
 
 /// For the list's next message, and for all that is left of it.
@@ -201,7 +228,7 @@ impl Phase {
                 | Self::AwaitingBookCount { .. }
                 | Self::ReadingList { .. }
                 | Self::Asking {
-                    about: About::Books | About::List(_),
+                    about: About::Books | About::List { .. },
                     ..
                 }
                 | Self::DrainingList { .. }
@@ -251,7 +278,7 @@ impl Phase {
             Self::AwaitingInitializationInfo { .. } => PhaseName::AwaitingInitializationInfo,
             Self::AwaitingDeviceInformation { .. } => PhaseName::AwaitingDeviceInformation,
             Self::Asking {
-                about: About::Reader,
+                about: About::Reader { .. },
                 ..
             } => PhaseName::Confirming,
             Self::Asking {
@@ -262,7 +289,7 @@ impl Phase {
             Self::AwaitingBookCount { .. } => PhaseName::AwaitingBookCount,
             Self::ReadingList { .. } => PhaseName::ReadingList,
             Self::Asking {
-                about: About::List(_),
+                about: About::List { .. },
                 ..
             } => PhaseName::Asking,
             Self::DrainingList { .. } => PhaseName::DrainingList,

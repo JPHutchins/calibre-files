@@ -7,6 +7,7 @@ use crate::api::{AnswerError, Deadline, ExtendError};
 use crate::connection;
 use crate::control::{Control, respond};
 use crate::hooks::Hooks;
+use crate::reading::Extension;
 use crate::trace::CoreTrace;
 
 use super::{Fixed, Loop, Next};
@@ -25,14 +26,14 @@ pub(super) async fn on_control<H: Hooks>(
         .connection
         .as_ref()
         .and_then(|connection| connection.confirming.as_ref());
-    let identified = state
-        .connection
-        .as_ref()
-        .is_some_and(|connection| connection.identified);
     match control {
         Control::Cancel { reply } if state.connection.is_none() => {
             fixed.core.trace_core(CoreTrace::CancelReceived);
-            Next::Done(state.with_cancel(reply).end(ReportReason::Cancelled))
+            Next::Done(
+                state
+                    .with_cancel(fixed.core, reply)
+                    .end(ReportReason::Cancelled),
+            )
         }
         Control::Cancel { reply } => {
             let input = if state.cancels.is_empty() {
@@ -42,7 +43,7 @@ pub(super) async fn on_control<H: Hooks>(
                 fixed.core.trace_core(CoreTrace::AbortReceived);
                 Input::Abort
             };
-            connection::feed(fixed, state.with_cancel(reply), input).await
+            connection::feed(fixed, state.with_cancel(fixed.core, reply), input).await
         }
         Control::Confirm { accept, reply } if confirming.is_some() => {
             let next = connection::feed(
@@ -88,20 +89,46 @@ pub(super) async fn on_control<H: Hooks>(
         }
         Control::SendChosen { books, reply } => super::chosen::chosen(fixed, state, books, &reply),
         Control::MarkBooks { books, reply } => super::marks::mark(fixed, state, books, reply),
-        Control::Extend { by, reply } => {
-            let next = extended(fixed, state, by, identified).await;
-            match &next {
-                (_, Ok(deadline)) => respond(&reply, Ok(*deadline)),
-                (_, Err(error)) => {
-                    fixed.core.trace_core(CoreTrace::RequestRefused {
-                        request: RefusedRequest::Extend,
-                    });
-                    respond(&reply, Err(*error));
-                }
-            }
-            next.0
+        Control::Extend { by, reply }
+            if state.cancels.is_empty()
+                && state
+                    .picked
+                    .as_ref()
+                    .is_some_and(|picked| !picked.all_read()) =>
+        {
+            Next::Continue(Loop {
+                extensions: state.extensions.into_iter().chain([(by, reply)]).collect(),
+                ..state
+            })
         }
+        Control::Extend { by, reply } => extend(fixed, state, Vec::from([(by, reply)])).await,
     }
+}
+
+/// By all of them at once, which each is then told.
+pub(super) async fn extend<H: Hooks>(
+    fixed: &Fixed<'_, H>,
+    state: Loop,
+    extensions: Vec<Extension>,
+) -> Next {
+    use crate::trace::RefusedRequest;
+
+    if extensions.is_empty() {
+        return Next::Continue(state);
+    }
+    let by = extensions
+        .iter()
+        .fold(0_u64, |by, (more, _)| by.saturating_add(more.0));
+    let (next, extended) = extended(fixed, state, Millis(by)).await;
+    for (_, reply) in extensions {
+        if extended.is_err() {
+            fixed.core.trace_core(CoreTrace::RequestRefused {
+                request: RefusedRequest::Extend,
+            });
+        }
+        respond(&reply, extended);
+    }
+    next
 }
 
 async fn answered<H: Hooks>(
@@ -135,11 +162,14 @@ async fn extended<H: Hooks>(
     fixed: &Fixed<'_, H>,
     state: Loop,
     by: Millis,
-    identified: bool,
 ) -> (Next, Result<Deadline, ExtendError>) {
     use crate::api::DeadlineKind;
     use crate::connection::Connection;
 
+    let identified = state
+        .connection
+        .as_ref()
+        .is_some_and(|connection| connection.identified);
     let asked_until = |state: &Loop| state.connection.as_ref().and_then(Connection::asked_until);
     if let Some(connect) = state.connect_deadline.filter(|_| !identified) {
         let deadline = Millis(connect.0.saturating_add(by.0));

@@ -416,6 +416,33 @@ fn nothing_that_can_be_sent_ends_a_session_in_a_handshake() {
     assert_eq!(report.reason, ReportReason::NothingToSend);
 }
 
+#[rstest]
+#[case::which_hangs_up(b"", false)]
+#[case::which_answers_nonsense(b"2[]", true)]
+fn a_handshake_that_fails_once_nothing_can_be_sent_ends_the_session(
+    #[case] answer: &'static [u8],
+    #[case] is_told: bool,
+) {
+    use futures_lite::AsyncWriteExt;
+
+    let (report, told) = choosing(options(Admission::Open), async move |choosing| {
+        let mut link = connect(choosing.port).await;
+        link.readable().await.unwrap();
+        assert_eq!(choosing.send(&nameless()).await, Ok(Chosen));
+        async_io::Timer::after(core::time::Duration::from_millis(200)).await;
+        link.write_all(answer).await.unwrap();
+        drop(link);
+        until(&choosing.observer, |kind| match kind {
+            EventKind::AttemptEnded { .. } => Some(true),
+            EventKind::SessionEnded { .. } => Some(false),
+            _ => None,
+        })
+        .await
+    });
+    assert_eq!(report.reason, ReportReason::NothingToSend);
+    assert_eq!(told, is_told);
+}
+
 #[test]
 fn ten_failed_attempts_while_the_books_are_chosen_end_the_session() {
     let (report, sent) = choosing(options(Admission::Open), async |choosing| {
@@ -749,6 +776,7 @@ fn only_a_book_with_a_name_on_the_list_is_read_to_its_end_and_a_later_request_st
 
 #[cfg(target_os = "linux")]
 mod while_a_marked_book_is_stuck {
+    use calibre_files_core::{ValidateInputs, Validated};
     use calibre_files_test_support::Fifo;
 
     use super::*;
@@ -801,6 +829,58 @@ mod while_a_marked_book_is_stuck {
         assert_eq!(marks.concat().len(), 1);
     }
 
+    fn check<'a>(choosing: &Choosing<'a>) -> Pending<'a, ValidateInputs> {
+        choosing.core.request(ValidateInputs {
+            books: choosing.books.clone(),
+        })
+    }
+
+    #[test]
+    fn other_files_are_checked_while_the_mark_is_still_wanted() {
+        let (_, (checked, waits)) = choosing(options(Admission::Open), async |choosing| {
+            future::zip(choosing.reader(), async {
+                let dir = once_the_list_is_read(&choosing).await;
+                let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                let mut marking = choosing.mark(&[stuck.book()]);
+                once_stuck().await;
+                let checked = check(&choosing).await;
+                let waits = future::poll_once(&mut marking).await.is_none();
+                choosing.cancel().await;
+                (checked, waits)
+            })
+            .await
+            .1
+        });
+        assert_eq!(checked, Ok(Validated));
+        assert!(waits, "the mark is not given up for it");
+    }
+
+    #[rstest]
+    #[case::and_were_asked_for_before(true)]
+    #[case::and_are_asked_for_after(false)]
+    fn other_files_are_checked_once_the_reader_left(#[case] before: bool) {
+        let (_, checked) = choosing(options(Admission::Open), async move |choosing| {
+            let (_stuck, checking) = choosing
+                .reader_that_leaves(async {
+                    let dir = once_the_list_is_read(&choosing).await;
+                    let stuck = Fifo::never_opens(&dir.path().join("Stuck - Cid.txt")).unwrap();
+                    drop(choosing.mark(&[stuck.book()]));
+                    once_stuck().await;
+                    let mut checking = before.then(|| check(&choosing));
+                    if let Some(checking) = &mut checking {
+                        assert!(future::poll_once(checking).await.is_none());
+                    }
+                    ((dir, stuck), checking)
+                })
+                .await;
+            until(&choosing.observer, gone).await;
+            let checked = checking.unwrap_or_else(|| check(&choosing)).await;
+            choosing.cancel().await;
+            checked
+        });
+        assert_eq!(checked, Ok(Validated));
+    }
+
     #[test]
     fn a_reader_that_leaves_gives_it_up() {
         let (_, marked) = choosing(options(Admission::Open), async |choosing| {
@@ -825,6 +905,7 @@ mod while_a_marked_book_is_stuck {
 mod while_a_chosen_book_is_read {
     use core::time::Duration;
 
+    use calibre_files_core::{Deadline, DeadlineKind, ExtendError, ExtendTimeout};
     use calibre_files_test_support::{Fifo, Heard};
 
     use super::*;
@@ -867,6 +948,58 @@ mod while_a_chosen_book_is_read {
         assert_eq!(report.books[0].outcome, BookOutcome::Sent(Fate::Delivered));
     }
 
+    #[rstest]
+    #[case::without_a_reader(Admission::Open, DeadlineKind::Connect)]
+    #[case::with_the_question_open(CONFIRM, DeadlineKind::Confirmation)]
+    fn time_that_is_asked_for_is_given_once_it_is(
+        #[case] admission: Admission,
+        #[case] which: DeadlineKind,
+    ) {
+        let own = SendOptions {
+            connect_timeout: Milliseconds(30_000),
+            ..options(admission)
+        };
+        let (_, extended) = choosing(own, async move |choosing| {
+            let dir = tempfile::tempdir().unwrap();
+            let stuck = stuck(&dir);
+            let extends = async {
+                if which == DeadlineKind::Confirmation {
+                    until(&choosing.observer, asked).await;
+                }
+                let books = [choosing.books.first().unwrap().clone(), stuck.book()];
+                assert_eq!(choosing.send(&books).await, Ok(Chosen));
+                let more = |by| {
+                    choosing.core.request(ExtendTimeout {
+                        session: SESSION,
+                        by: Milliseconds(by),
+                    })
+                };
+                let mut both = Box::pin(future::zip(more(60_000), more(240_000)));
+                assert!(future::poll_once(&mut both).await.is_none());
+                while !stuck.lets_go() {
+                    async_io::Timer::after(Duration::from_millis(10)).await;
+                }
+                let both = both.await;
+                choosing.cancel().await;
+                both
+            };
+            if which == DeadlineKind::Confirmation {
+                future::zip(choosing.reader(), extends).await.1
+            } else {
+                extends.await
+            }
+        });
+        assert_eq!(extended.0, extended.1);
+        assert!(
+            matches!(
+                extended.0,
+                Ok(Deadline { which: given, remaining: Milliseconds(310_000..=330_000) })
+                    if given == which
+            ),
+            "{extended:?}"
+        );
+    }
+
     #[test]
     fn the_reader_is_kept_and_a_stop_does_not_wait_for_the_book() {
         let (report, received) = choosing(options(Admission::Open), async |choosing| {
@@ -875,7 +1008,16 @@ mod while_a_chosen_book_is_read {
             future::zip(choosing.reader(), async {
                 chosen_once_connected(&choosing, &stuck).await;
                 async_io::Timer::after(Duration::from_millis(5_500)).await;
-                choosing.cancel().await;
+                let mut more = choosing.core.request(ExtendTimeout {
+                    session: SESSION,
+                    by: Milliseconds(1),
+                });
+                assert!(future::poll_once(&mut more).await.is_none());
+                let mut cancelling = Box::pin(choosing.cancel());
+                assert!(future::poll_once(&mut cancelling).await.is_none());
+                assert_eq!(more.await, Err(ExtendError::NothingToExtend));
+                assert!(future::poll_once(&mut cancelling).await.is_none());
+                cancelling.await;
             })
             .await
             .0

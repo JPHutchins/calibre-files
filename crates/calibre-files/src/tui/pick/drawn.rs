@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use calibre_files_core::{BookFile, IoKind};
-use calibre_files_frontend::{Date, Days, Entry, Modified, Month, PickStatus, Picking, Place};
+use calibre_files_core::{BookFile, DeviceText, IoKind, Mark, Version};
+use calibre_files_frontend::{
+    Choosing, Confirming, Date, Days, Entry, Halted, Modified, Month, PickStatus, Picking, Place,
+    Question, Reader, ReadersList, Run, View,
+};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::{Buffer, Cell};
@@ -76,17 +79,53 @@ fn many() -> Picking {
     }
 }
 
-fn drawn(picking: &Picking, size: (u16, u16)) -> (Buffer, usize) {
+fn choosing(picking: &Picking) -> Choosing {
+    Choosing {
+        picking: picking.clone(),
+        marks: Box::new([]),
+        list: ReadersList::NotRead,
+        halted: None,
+    }
+}
+
+fn with(choosing: Choosing) -> View {
+    View {
+        run: Run::Underway,
+        choosing: Some(choosing),
+        listening: None,
+        reader: Reader::Unheard,
+        books: Box::new([]),
+        confirmation: Confirming::NotAsked,
+        replacement: Confirming::NotAsked,
+    }
+}
+
+fn painted(view: &View, size: (u16, u16)) -> (Buffer, usize) {
     let mut room = 0;
     let mut terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
     terminal
-        .draw(|frame| room = draw(frame, picking, Palette::Colour))
+        .draw(|frame| {
+            room = draw(
+                frame,
+                view,
+                view.choosing.as_ref().unwrap(),
+                Palette::Colour,
+            );
+        })
         .unwrap();
     (terminal.backend().buffer().clone(), room)
 }
 
+fn drawn(picking: &Picking, size: (u16, u16)) -> (Buffer, usize) {
+    painted(&with(choosing(picking)), size)
+}
+
 fn text(picking: &Picking, size: (u16, u16)) -> Vec<String> {
-    let rows: Vec<String> = drawn(picking, size)
+    shown(&with(choosing(picking)), size)
+}
+
+fn shown(view: &View, size: (u16, u16)) -> Vec<String> {
+    let rows: Vec<String> = painted(view, size)
         .0
         .content
         .chunks(usize::from(size.0))
@@ -121,7 +160,7 @@ fn a_folder_looks_like_the_drawing() {
             "│ [ ] Middlemarch.epub                     1.1 MB  yesterday │",
             "│ [x] Walden.pdf                           2.3 MB  12 Dec    │",
             "│ [ ] Undated.txt                         9 bytes            │",
-            "│                                                            │",
+            "│ No reader yet.                                             │",
             "└ Space tick · Enter send (2) · → open · ← up · q quit ──────┘",
         ]
     );
@@ -211,18 +250,18 @@ fn the_highlighted_row_is_always_on_the_screen(
 #[test]
 fn a_list_that_just_fits_is_shown_to_its_last_row() {
     let full = Picking {
-        rows: many().rows.iter().take(22).cloned().collect(),
+        rows: many().rows.iter().take(21).cloned().collect(),
         ..many()
     };
-    assert!(text(&full, (80, 24))[22].contains(" 21/"));
+    assert!(text(&full, (80, 24))[21].contains(" 20/"));
 }
 
 #[test]
-fn the_room_is_what_is_inside_the_border() {
-    assert_eq!(drawn(&many(), (80, 24)).1, 22);
+fn the_room_is_what_is_inside_the_border_above_the_line_about_the_reader() {
+    assert_eq!(drawn(&many(), (80, 24)).1, 21);
     let status = PickStatus::Reading(Place::Drives);
-    assert_eq!(drawn(&Picking { status, ..many() }, (80, 24)).1, 21);
-    assert_eq!(drawn(&many(), (80, 2)).1, 2);
+    assert_eq!(drawn(&Picking { status, ..many() }, (80, 24)).1, 20);
+    assert_eq!(drawn(&many(), (80, 2)).1, 1);
 }
 
 #[test]
@@ -293,4 +332,112 @@ fn no_size_of_window_panics(
 ) {
     drawn(&many(), (width, height));
     drawn(&downloads(), (width, height));
+}
+
+fn marked() -> Choosing {
+    let mark = |name: &str, version| Mark {
+        file: BookFile(format!("/home/ann/Downloads/{name}").into()),
+        version,
+    };
+    Choosing {
+        marks: Box::new([
+            mark("The Time Machine.epub", Version::Different),
+            mark("Middlemarch.epub", Version::Same),
+        ]),
+        list: ReadersList::Read,
+        ..choosing(&downloads())
+    }
+}
+
+#[test]
+fn marks_stand_beside_the_size() {
+    assert_eq!(
+        shown(&with(marked()), (80, 8)).get(2..5),
+        Some(
+            [
+                "│ [x] The Time Machine.epub          other version there     412 KB  today     │",
+                "│ [ ] Middlemarch.epub               already there           1.1 MB  yesterday │",
+                "│ [x] Walden.pdf                                             2.3 MB  12 Dec    │",
+            ]
+            .map(str::to_owned)
+            .as_slice()
+        )
+    );
+}
+
+#[rstest]
+#[case::wide_enough(80, true)]
+#[case::too_narrow(79, false)]
+fn marks_are_shown_from_80_columns_on(#[case] width: u16, #[case] are_shown: bool) {
+    assert_eq!(
+        shown(&with(marked()), (width, 8))
+            .join("")
+            .contains("already there"),
+        are_shown
+    );
+}
+
+#[test]
+fn without_marks_the_names_have_their_room() {
+    let long = "A Name That Is Only Just As Long As The Room.epub";
+    let picking = Picking {
+        rows: Box::new([book(&format!("/books/{long}"), 1, None)]),
+        ..downloads()
+    };
+    let of = |marks: Box<[Mark]>| {
+        shown(
+            &with(Choosing {
+                marks,
+                ..choosing(&picking)
+            }),
+            (80, 5),
+        )[1]
+        .contains(long)
+    };
+    assert!(of(Box::new([])));
+    assert!(!of(marked().marks));
+}
+
+#[rstest]
+#[case::at_80((80, 9), &["No marks: 10 attempts failed. Enter tries again."])]
+#[case::at_40((40, 9), &["No marks: 10 attempts failed. Enter", "tries again."])]
+#[case::low((40, 4), &["The Time Machine.epub", "tries again."])]
+fn the_line_about_the_reader_shows_its_end(#[case] size: (u16, u16), #[case] says: &[&str]) {
+    let view = with(Choosing {
+        halted: Some(Halted::GaveUp { attempts: 10 }),
+        ..choosing(&downloads())
+    });
+    for (row, says) in shown(&view, size)
+        .iter()
+        .rev()
+        .skip(1)
+        .zip(says.iter().rev())
+    {
+        assert!(row.contains(says));
+    }
+}
+
+#[rstest]
+fn a_question_is_drawn_over_the_list(#[values(80, 40)] width: u16) {
+    let view = View {
+        confirmation: Confirming::Asking(Question::Send {
+            books: None,
+            device: DeviceText::default(),
+            from: core::net::Ipv4Addr::new(192, 0, 2, 42),
+        }),
+        ..with(marked())
+    };
+    let rows = shown(&view, (width, 12));
+    assert!(rows.join("").contains("[y/N]"));
+    assert!(rows[11].contains(" y/n answer · q quit "));
+    assert!(rows[1].contains("Novels/"));
+}
+
+#[test]
+fn a_reader_that_is_let_go_can_be_left_at_once() {
+    let view = View {
+        run: Run::Stopped,
+        ..with(marked())
+    };
+    assert!(shown(&view, (80, 8))[7].contains(" q quit at once "));
 }

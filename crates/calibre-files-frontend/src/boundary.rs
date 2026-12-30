@@ -6,16 +6,18 @@ use core::net::Ipv4Addr;
 
 use calibre_files_core::{
     AnswerReplacement, BookFile, Cancel, ConfirmDevice, DeviceText, Event, InvalidInputs,
-    ListFault, Milliseconds, SessionReport, StartSendError,
+    ListFault, MarkBooks, Milliseconds, SendChosen, SendChosenError, SessionReport, StartSendError,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::notice::Notice;
+use crate::pick::{PickInput, Place};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Input {
-    /// Every book passed `ValidateInputs`; until then no session starts.
+    /// Every book passed `ValidateInputs`; until then none is sent.
     Checked,
+    Pick(PickInput),
     Event(Event),
     Action(Action),
     Due(Timer),
@@ -59,25 +61,42 @@ impl Timer {
 pub enum Unstarted {
     Refused(StartSendError),
     Invalid(InvalidInputs),
+    NotTaken(SendChosenError),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Output {
     /// Every core event, ahead of what it causes; only stops asked for before the session was
-    /// known come first.
+    /// known, and books checked by then, come first.
     Observed(Event),
     Notice(Notice),
     Ask(Question),
     Request(CoreRequest),
     Start(Timer),
+    /// A folder, answered with [`PickInput::Read`].
+    Read(Place),
+    /// With `ValidateInputs`.
+    Check(Box<[BookFile]>),
+    Begin(Begin),
     /// Nothing follows the batch that holds it.
     Ended(Ending),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Begin {
+    /// With `Listen`. Its error isn't an input: `SessionEnded` says it too, except `SessionBusy`.
+    Listening,
+    /// With `StartSend`.
+    Sending(Box<[BookFile]>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CoreRequest {
     Confirm(ConfirmDevice),
     Replace(AnswerReplacement),
+    /// Its error is an input, [`Unstarted::NotTaken`].
+    Send(SendChosen),
+    Mark(MarkBooks),
     Cancel(Cancel),
     /// The core takes a second `Cancel` as stop at once.
     Abort(Cancel),
@@ -88,7 +107,7 @@ pub enum Ending {
     Report(SessionReport),
     Refused(StartSendError),
     Invalid(InvalidInputs),
-    /// Before there was a session.
+    /// Before a session had the books, or before any were chosen.
     Stopped {
         books: usize,
     },
@@ -98,12 +117,12 @@ pub enum Ending {
 /// # use calibre_files_core::{BookFile, DeviceText, ListFault};
 /// # use calibre_files_frontend::Question;
 /// # use calibre_files_protocol::PeerText;
-/// let send = Question::Send {
-///     books: 2,
-///     device: DeviceText::from(&PeerText::from("Kobo Libra")),
-///     from: "192.0.2.42".parse().unwrap(),
+/// let send = |books| {
+///     let device = DeviceText::from(&PeerText::from("Kobo Libra"));
+///     Question::Send { books, device, from: "192.0.2.42".parse().unwrap() }.to_string()
 /// };
-/// assert_eq!(send.to_string(), "Send 2 book(s) to \"Kobo Libra\" at 192.0.2.42?");
+/// assert_eq!(send(Some(2)), "Send 2 book(s) to \"Kobo Libra\" at 192.0.2.42?");
+/// assert_eq!(send(None), "Send to \"Kobo Libra\" at 192.0.2.42?");
 /// let replace = |names: &[&str]| {
 ///     let books = names.iter().map(|name| BookFile(format!("/b/{name}").into())).collect();
 ///     Question::Replace { books }.to_string()
@@ -135,7 +154,8 @@ pub enum Ending {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Question {
     Send {
-        books: usize,
+        /// `None` while they are being chosen.
+        books: Option<usize>,
         device: DeviceText,
         from: Ipv4Addr,
     },
@@ -163,7 +183,8 @@ impl fmt::Display for Question {
                 from,
             } => write!(
                 formatter,
-                "Send {books} book(s) to \"{device}\" at {from}?",
+                "Send {books}to \"{device}\" at {from}?",
+                books = books.map_or_else(String::new, |books| format!("{books} book(s) ")),
                 device = device.as_str()
             ),
             Self::Replace { books } => write!(

@@ -5,7 +5,7 @@ use core::future::Future;
 use std::io::{self, BufRead};
 use std::thread;
 
-use calibre_files_frontend::{Action, Answer};
+use calibre_files_frontend::{Action, Answer, PickAction};
 use futures_lite::{Stream, stream};
 
 /// ```
@@ -27,8 +27,14 @@ pub fn answer_from(line: Option<&str>) -> Answer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Action(Action),
+    /// To the list of books, and as [`Press::Dismiss`] everywhere else.
+    Enter,
     /// No to a question; it closes an end that stays open.
     Dismiss,
+    /// Only to the list of books.
+    Pick(PickAction),
+    /// No press can come any more.
+    Gone,
     /// What is on the screen no longer fits it; nothing happened to the session.
     Redraw,
 }

@@ -160,7 +160,14 @@ impl Renderer {
                 (self, vec![printed(summary)])
             }
             (Output::Observed(_) | Output::Ended(_), Format::Human)
-            | (Output::Request(_) | Output::Start(_), _) => (self, Vec::new()),
+            | (
+                Output::Request(_)
+                | Output::Start(_)
+                | Output::Read(_)
+                | Output::Check(_)
+                | Output::Begin(_),
+                _,
+            ) => (self, Vec::new()),
         }
     }
 

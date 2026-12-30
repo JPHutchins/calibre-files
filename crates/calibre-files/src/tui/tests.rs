@@ -231,13 +231,26 @@ fn a_terminal_that_cant_be_put_back_says_so_after_the_summary() {
 }
 
 #[test]
-fn a_terminal_is_opened_only_when_it_isnt_open() {
+fn a_failed_attempt_is_not_printed_when_no_book_was_chosen() {
+    use calibre_files_core::{AttemptFailure, HandshakeFailure};
+    use calibre_files_frontend::Place;
+
     let printed = Recording::default();
     let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);
-    tui.setup().unwrap();
-    tui.show(|frame, _| frame.render_widget("a screen before the send", frame.area()))
+    let failed = Output::Notice(Notice::AttemptEnded {
+        from: core::net::Ipv4Addr::LOCALHOST,
+        reason: AttemptFailure::Handshake(HandshakeFailure::PasswordMismatch),
+    });
+    tui.present(&[failed], Model::choosing(Place::Drives).0.view())
         .unwrap();
-    assert!(tui.device.text().contains("a screen before the send"));
+    tui.teardown().unwrap();
+    assert!(printed.0.borrow().is_empty());
+}
+
+#[test]
+fn a_terminal_can_be_opened_again() {
+    let printed = Recording::default();
+    let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);
     tui.setup().unwrap();
     assert_eq!(tui.device.entered, Step::ALL);
     tui.teardown().unwrap();

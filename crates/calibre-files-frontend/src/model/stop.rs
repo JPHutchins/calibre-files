@@ -3,18 +3,26 @@
 
 use calibre_files_core::{Cancel, SessionId};
 
-use super::{Model, Stage, end};
+use super::{Model, Session, Stage, end};
 use crate::boundary::{CoreRequest, Output};
 use crate::notice::Notice;
 
 impl Model {
     pub(super) fn stopped(self) -> (Self, Vec<Output>) {
-        if self.stage == Stage::Checking && self.session.is_none() {
+        if matches!(self.stage, Stage::Choosing { .. }) {
+            return self.quit();
+        }
+        if self.stage == Stage::Checking && self.session == Session::None {
             let books = self.view.books.len();
             return self.counted().over(end::stopped(books));
         }
         let first = (self.stops == 0).then_some(Output::Notice(Notice::Stopping));
-        let request = self.session.map(|session| request(session, self.stops));
+        let let_go_already = self.stops == 0 && matches!(self.stage, Stage::Leaving(_));
+        let request = self
+            .session
+            .known()
+            .filter(|_| !let_go_already)
+            .map(|session| request(session, self.stops));
         (
             self.counted().unasked(),
             first.into_iter().chain(request).collect(),
@@ -36,7 +44,7 @@ impl Model {
         })
     }
 
-    fn counted(self) -> Self {
+    pub(super) fn counted(self) -> Self {
         Self {
             stops: self.stops.saturating_add(1),
             ..self

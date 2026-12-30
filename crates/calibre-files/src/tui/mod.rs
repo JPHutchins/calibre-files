@@ -6,27 +6,27 @@ mod dialog;
 mod hangup;
 pub mod keys;
 mod notices;
-pub mod pick;
+mod pick;
 pub mod screen;
 pub mod terminal;
 mod wrap;
 
+use core::cell::Cell;
 use core::time::Duration;
 use std::io;
+use std::rc::Rc;
 use std::time::Instant;
 
 use calibre_files_core::{Core, Event, EventKind};
 use calibre_files_frontend::{Frontend, Notice, Output, Place, Timer, View};
-use ratatui::Frame;
 
 use crate::cli::Format;
 use crate::console::sink::Sink;
 use crate::console::{Line, Moment, Renderer, Settings, Verbosity};
 use crate::exit::Exit;
 use crate::send::Plan;
-use crate::send::run::{Failed, after, run_with};
+use crate::send::run::{Failed, after};
 use keys::Keys;
-use pick::{Picked, pick};
 use screen::{Palette, Scene};
 use terminal::{Device, Held, Tty};
 
@@ -36,30 +36,42 @@ const SPACING: Duration = Duration::from_millis(50);
 
 pub fn run(plan: Plan, start: Option<Place>, palette: Palette, sink: &impl Sink) -> Exit {
     use crate::folders;
+    use crate::send::run::{choose_with, run_with};
 
     let Plan { books, options, .. } = plan;
-    let keys = Keys::default();
     let mut tui = Tui::new(Tty::default(), palette, sink);
-    let failed = |failed, so| {
-        let (why, exit) = failure(&failed, so);
-        sink.err(&why);
-        exit
-    };
-    match start.map_or(Ok(Picked::Books(books)), |start| {
-        pick(&mut tui, || keys.struck(), start, folders::read)
-    }) {
-        Ok(Picked::Books(books)) => run_with(
-            &Core::new(),
-            books,
+    let keys = Keys::new(Rc::clone(&tui.room));
+    let (core, hint_after) = (Core::new(), after(Timer::FirewallHint));
+    let ended = match start {
+        None => run_with(&core, books, options, &keys, &mut tui, hint_after).map(Some),
+        Some(start) => choose_with(
+            &core,
+            (start, folders::read),
             options,
             &keys,
             &mut tui,
-            after(Timer::FirewallHint),
-        )
-        .unwrap_or_else(|error| failed(error, "the send was stopped")),
-        Ok(Picked::Nothing) => Exit::Stopped,
-        Err(error) => failed(error, "nothing was sent"),
-    }
+            hint_after,
+        ),
+    };
+    exit(ended, tui.choosing, sink)
+}
+
+fn exit(ended: Result<Option<Exit>, Failed<io::Error>>, choosing: bool, sink: &impl Sink) -> Exit {
+    let failed = match ended {
+        Ok(Some(exit)) => return exit,
+        Ok(None) => Failed::Showing(io::Error::other("the keys can't be read any more")),
+        Err(failed) => failed,
+    };
+    let (why, exit) = failure(
+        &failed,
+        if choosing {
+            "nothing was sent"
+        } else {
+            "the send was stopped"
+        },
+    );
+    sink.err(&why);
+    exit
 }
 
 fn failure(failed: &Failed<io::Error>, so: &str) -> (String, Exit) {
@@ -79,7 +91,8 @@ pub struct Tui<'sink, D, S> {
     drawn: Option<Instant>,
     closing: Closing,
     held: Held,
-    open: bool,
+    choosing: bool,
+    room: Rc<Cell<usize>>,
     sink: &'sink S,
 }
 
@@ -93,23 +106,10 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
             drawn: None,
             closing: Closing::default(),
             held: Held::new(),
-            open: false,
+            choosing: false,
+            room: Rc::default(),
             sink,
         }
-    }
-
-    /// # Errors
-    ///
-    /// When the terminal can't be written to.
-    pub fn show<T: Default>(
-        &mut self,
-        paint: impl FnOnce(&mut Frame<'_>, Palette) -> T,
-    ) -> io::Result<T> {
-        let palette = self.palette;
-        let mut painted = T::default();
-        self.device
-            .draw(|frame| painted = paint(frame, palette))
-            .map(|()| painted)
     }
 
     fn print_held(&self) {
@@ -124,19 +124,15 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
 
     const STAYS_OPEN: bool = true;
 
-    /// A screen shown before the send may have done it already.
     fn setup(&mut self) -> io::Result<()> {
-        if !self.open {
-            self.held = Held::new();
-            terminal::hold_panics(&self.held);
-            terminal::open(&mut self.device).inspect_err(|_| self.print_held())?;
-            self.open = true;
-        }
-        Ok(())
+        self.held = Held::new();
+        terminal::hold_panics(&self.held);
+        terminal::open(&mut self.device).inspect_err(|_| self.print_held())
     }
 
     fn present(&mut self, outputs: &[Output], view: &View) -> io::Result<()> {
         let told: Vec<Notice> = outputs.iter().filter_map(told).collect();
+        self.choosing = view.choosing.is_some();
         self.closing.hear(&told);
         self.notices.extend(told);
         if due(outputs, self.drawn, Instant::now()) {
@@ -145,18 +141,25 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
                 notices: &self.notices,
                 palette: self.palette,
             };
-            self.device.draw(|frame| screen::draw(frame, &scene))?;
+            self.device.draw(|frame| match &view.choosing {
+                Some(choosing) => self
+                    .room
+                    .set(pick::draw(frame, view, choosing, self.palette)),
+                None => screen::draw(frame, &scene),
+            })?;
             self.drawn = Some(Instant::now());
         }
         Ok(())
     }
 
-    /// What must outlast the screen is printed once it is closed.
+    /// What must outlast the screen is printed once it is closed. Without a send, that is nothing.
     fn teardown(&mut self) -> io::Result<()> {
         let closed = terminal::close(&mut self.device);
-        self.open = false;
-        for line in core::mem::take(&mut self.closing).lines {
-            line.write(self.sink);
+        let Closing { lines, .. } = core::mem::take(&mut self.closing);
+        if !self.choosing {
+            for line in lines {
+                line.write(self.sink);
+            }
         }
         self.print_held();
         closed.inspect_err(|error| self.sink.err(&terminal::stuck(error)))
@@ -213,6 +216,9 @@ fn told(output: &Output) -> Option<Notice> {
         | Output::Ask(_)
         | Output::Request(_)
         | Output::Start(_)
+        | Output::Read(_)
+        | Output::Check(_)
+        | Output::Begin(_)
         | Output::Ended(_) => None,
         Output::Notice(notice) => Some(notice.clone()),
     }

@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
-use core::cell::RefCell;
-use core::task::Poll;
+use core::cell::{Cell, RefCell};
+use core::time::Duration;
 use std::io;
 use std::rc::Rc;
+use std::sync::mpsc;
 
-use calibre_files_core::BookFile;
-use calibre_files_frontend::{Entry, Listing, PickAction, Place};
+use calibre_files_core::{
+    Admission, BookFile, Core, Discovery, Milliseconds, Replace, SendOptions, SourcePolicy,
+};
+use calibre_files_frontend::{Answer, Entry, Listing, Place};
 use futures_lite::{Stream, StreamExt, stream};
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{Frame, Terminal};
 use rstest::rstest;
 
-use super::{Picked, action, is_late, pick};
-use crate::send::run::Failed;
+use crate::exit::Exit;
+use crate::send::confirm::{Asker, Press};
+use crate::send::run::{Failed, choose_with};
 use crate::tui::Tui;
-use crate::tui::keys::Struck;
+use crate::tui::keys::{Struck, pressed};
 use crate::tui::screen::Palette;
 use crate::tui::terminal::{Device, Step};
 use crate::tui::tests::Recording;
@@ -75,23 +79,32 @@ impl Device for Watched {
     }
 }
 
-fn typed(seen: Seen, script: &'static [(&'static str, Struck)]) -> impl Stream<Item = Struck> {
-    let mut left = script.iter();
-    stream::poll_fn(move |_| match left.as_slice() {
-        [(text, struck), ..] if seen.0.borrow().contains(text) => {
-            left.next();
-            Poll::Ready(Some(*struck))
-        }
-        _ => Poll::Pending,
-    })
-    .or(
-        stream::once_future(async_io::Timer::after(core::time::Duration::from_secs(20)))
-            .map(move |_| panic!("the keys were never all struck, or did nothing")),
-    )
+struct Typing {
+    seen: Seen,
+    script: &'static [(&'static str, Struck)],
+    room: Rc<Cell<usize>>,
+}
+
+impl Asker for Typing {
+    fn answer(&self) -> impl Future<Output = Answer> {
+        core::future::pending()
+    }
+
+    fn presses(&self) -> impl Stream<Item = Press> {
+        stream::iter(self.script)
+            .then(async |(text, struck)| {
+                while !self.seen.0.borrow().contains(text) {
+                    async_io::Timer::after(Duration::from_millis(5)).await;
+                }
+                *struck
+            })
+            .filter_map(|struck| pressed(struck, self.room.get()))
+            .chain(stream::pending())
+    }
 }
 
 struct Ran {
-    picked: Result<Picked, Failed<io::Error>>,
+    ended: Result<Option<Exit>, Failed<io::Error>>,
     left: Vec<Step>,
     printed: Vec<String>,
 }
@@ -100,6 +113,20 @@ fn run_on(
     draws_left: usize,
     refuses: Option<Step>,
     start: &str,
+    script: &'static [(&'static str, Struck)],
+) -> Ran {
+    let start = Place::Folder(start.into());
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || drop(sender.send(run_here(draws_left, refuses, start, script))));
+    receiver
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the keys were never all struck, or did nothing")
+}
+
+fn run_here(
+    draws_left: usize,
+    refuses: Option<Step>,
+    start: Place,
     script: &'static [(&'static str, Struck)],
 ) -> Ran {
     let printed = Recording::default();
@@ -116,15 +143,28 @@ fn run_on(
         Palette::Colour,
         &printed,
     );
-    let picked = pick(
+    let ended = choose_with(
+        &Core::new(),
+        (start, read),
+        SendOptions {
+            port: 0,
+            connect_timeout: Milliseconds(10_000),
+            admission: Admission::Open,
+            sources: SourcePolicy::default(),
+            discovery: Discovery::Off,
+            replace: Replace::Always,
+        },
+        &Typing {
+            seen,
+            script,
+            room: Rc::clone(&tui.room),
+        },
         &mut tui,
-        || typed(seen, script),
-        Place::Folder(start.into()),
-        read,
+        Duration::from_secs(30),
     );
     drop(tui);
     Ran {
-        picked,
+        ended,
         left: left.take(),
         printed: printed.0.into_inner(),
     }
@@ -166,12 +206,20 @@ fn read(place: &Place) -> io::Result<Listing> {
     })
 }
 
-fn books(paths: &[&str]) -> Picked {
-    Picked::Books(paths.iter().map(|&path| BookFile(path.into())).collect())
+/// None of the books in these folders exists, so the check of the chosen ones names each.
+fn chosen(ran: &Ran, paths: &[&str]) {
+    assert_eq!(ran.ended.as_ref().unwrap(), &Some(Exit::Usage));
+    assert_eq!(
+        ran.printed
+            .iter()
+            .filter_map(|line| line.strip_prefix("stderr: ")?.strip_suffix(": not found"))
+            .collect::<Vec<_>>(),
+        paths
+    );
 }
 
 #[test]
-fn the_chosen_books_leave_the_terminal_open_for_the_send() {
+fn the_books_are_checked_in_the_order_they_were_ticked() {
     let ran = run(
         "/books",
         &[
@@ -183,13 +231,10 @@ fn the_chosen_books_leave_the_terminal_open_for_the_send() {
             ("[x] Emma", Struck::Key(KeyCode::Up, KeyModifiers::NONE)),
             ("[x] Emma", TICK),
             ("send (2)", ENTER),
+            ("not found", Q),
         ],
     );
-    assert_eq!(
-        ran.picked.unwrap(),
-        books(&["/books/Emma.epub", "/books/Dune.epub"])
-    );
-    assert_eq!(ran.left, []);
+    chosen(&ran, &["/books/Emma.epub", "/books/Dune.epub"]);
 }
 
 #[rstest]
@@ -200,7 +245,7 @@ fn quitting_closes_the_terminal_and_prints_nothing(
     #[case] script: &'static [(&'static str, Struck)],
 ) {
     let ran = run("/books", script);
-    assert_eq!(ran.picked.unwrap(), Picked::Nothing);
+    assert_eq!(ran.ended.unwrap(), Some(Exit::Stopped));
     assert_eq!(ran.left, [Step::Keys, Step::AlternateScreen, Step::RawMode]);
     assert_eq!(ran.printed, Vec::<String>::new());
 }
@@ -208,16 +253,14 @@ fn quitting_closes_the_terminal_and_prints_nothing(
 #[test]
 fn keys_that_cant_be_read_any_more_are_a_failure() {
     let ran = run("/books", &[("Dune.epub", Struck::Gone)]);
-    assert!(
-        matches!(&ran.picked, Err(Failed::Showing(error)) if error.to_string().contains("keys"))
-    );
+    assert_eq!(ran.ended.unwrap(), None);
     assert_eq!(ran.left.len(), Step::ALL.len());
 }
 
 #[test]
 fn a_first_folder_that_never_answers_can_be_quit() {
     let ran = run("/books/Stuck", &[("Reading Stuck…", Q)]);
-    assert_eq!(ran.picked.unwrap(), Picked::Nothing);
+    assert_eq!(ran.ended.unwrap(), Some(Exit::Stopped));
 }
 
 #[test]
@@ -228,9 +271,10 @@ fn a_first_folder_that_never_answers_can_be_left_upwards() {
             ("Reading Stuck…", LEFT),
             ("Dune.epub", DOWN),
             ("send (1)", ENTER),
+            ("not found", Q),
         ],
     );
-    assert_eq!(ran.picked.unwrap(), books(&["/books/Dune.epub"]));
+    chosen(&ran, &["/books/Dune.epub"]);
 }
 
 #[test]
@@ -242,30 +286,10 @@ fn a_folder_that_never_answers_can_be_left_upwards_when_up_led_there() {
             ("Reading Stuck…", LEFT),
             ("Dune.epub", DOWN),
             ("send (1)", ENTER),
+            ("not found", Q),
         ],
     );
-    assert_eq!(ran.picked.unwrap(), books(&["/books/Dune.epub"]));
-}
-
-#[test]
-fn an_answer_is_late_unless_its_folder_is_being_read() {
-    use calibre_files_core::IoKind;
-    use calibre_files_frontend::{PickInput, Picker};
-
-    let place = |path: &str| Place::Folder(path.into());
-    let picker = Picker::open(place("/books")).0;
-    let late = |path| {
-        is_late(
-            &picker,
-            &PickInput::Read {
-                place: place(path),
-                result: Err(IoKind::TimedOut),
-            },
-        )
-    };
-    assert!(!late("/books"));
-    assert!(late("/books/Stuck"));
-    assert!(!is_late(&picker, &PickInput::Action(PickAction::Up)));
+    chosen(&ran, &["/books/Dune.epub"]);
 }
 
 #[test]
@@ -280,9 +304,10 @@ fn books_ticked_before_a_folder_that_never_answers_still_send() {
             ("Enter open", RIGHT),
             ("Reading Stuck…", DOWN),
             ("send (1)", ENTER),
+            ("not found", Q),
         ],
     );
-    assert_eq!(ran.picked.unwrap(), books(&["/books/Emma.epub"]));
+    chosen(&ran, &["/books/Emma.epub"]);
 }
 
 #[test]
@@ -294,51 +319,38 @@ fn a_folder_that_cant_be_read_says_why_and_stays_put() {
             ("Can't be read (PermissionDenied): Locked", DOWN),
             ("Enter open", DOWN),
             ("send (1)", ENTER),
+            ("not found", Q),
         ],
     );
-    assert_eq!(ran.picked.unwrap(), books(&["/books/Dune.epub"]));
+    chosen(&ran, &["/books/Dune.epub"]);
 }
 
 #[test]
 fn a_page_is_as_many_rows_as_are_shown() {
-    let ran = run("/many", &[("100.epub", PAGE_DOWN), ("122.epub", ENTER)]);
-    assert_eq!(ran.picked.unwrap(), books(&["/many/122.epub"]));
+    let ran = run(
+        "/many",
+        &[
+            ("100.epub", PAGE_DOWN),
+            ("121.epub", ENTER),
+            ("not found", Q),
+        ],
+    );
+    chosen(&ran, &["/many/121.epub"]);
 }
 
 #[test]
 fn a_screen_that_never_opened_failed_at_the_start() {
     let ran = run_on(usize::MAX, Some(Step::Keys), "/books", &[]);
-    assert!(matches!(ran.picked, Err(Failed::Starting(_))));
+    assert!(matches!(ran.ended, Err(Failed::Starting(_))));
     assert_eq!(ran.left, [Step::AlternateScreen, Step::RawMode]);
 }
 
 #[test]
 fn a_screen_that_fails_later_is_closed() {
     let starting = run_on(0, None, "/books", &[]);
-    assert!(matches!(starting.picked, Err(Failed::Starting(_))));
+    assert!(matches!(starting.ended, Err(Failed::Starting(_))));
     assert_eq!(starting.left.len(), Step::ALL.len());
     let showing = run_on(1, None, "/books", &[("Reading", DOWN)]);
-    assert!(matches!(showing.picked, Err(Failed::Showing(_))));
+    assert!(matches!(showing.ended, Err(Failed::Showing(_))));
     assert_eq!(showing.left.len(), Step::ALL.len());
-}
-
-#[rstest]
-#[case::up(KeyCode::Up, KeyModifiers::NONE, Some(PickAction::Back(1)))]
-#[case::page_up(KeyCode::PageUp, KeyModifiers::NONE, Some(PickAction::Back(9)))]
-#[case::home(KeyCode::Home, KeyModifiers::NONE, Some(PickAction::Back(usize::MAX)))]
-#[case::end(
-    KeyCode::End,
-    KeyModifiers::NONE,
-    Some(PickAction::Forward(usize::MAX))
-)]
-#[case::capital_q(KeyCode::Char('Q'), KeyModifiers::SHIFT, Some(PickAction::Quit))]
-#[case::ctrl_q(KeyCode::Char('q'), KeyModifiers::CONTROL, None)]
-#[case::c(KeyCode::Char('c'), KeyModifiers::NONE, None)]
-#[case::esc(KeyCode::Esc, KeyModifiers::NONE, None)]
-fn each_key_does_one_thing(
-    #[case] code: KeyCode,
-    #[case] modifiers: KeyModifiers,
-    #[case] does: Option<PickAction>,
-) {
-    assert_eq!(action(code, modifiers, 9), does);
 }

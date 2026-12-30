@@ -11,10 +11,11 @@ use core::net::Ipv4Addr;
 use calibre_files_book::Text;
 use calibre_files_core::{
     Address, AnswerReplacement, AttemptFailure, BookFile, BookIndex, BookLength, BookOutcome,
-    BookReport, Cancel, ConfirmDevice, ConnectedDevice, DeviceIdentity, DeviceText,
+    BookReport, Cancel, ConfirmDevice, ConnectedDevice, Departure, DeviceIdentity, DeviceText,
     DiscoveryStatus, Event, EventKind, Fate, HandshakeFailure, InputProblem, InvalidInputs, IoKind,
-    LeftOut, ListFault, Milliseconds, ProblemKind, ReplacementAnswer, ReplacementQuestion,
-    ReportReason, SessionError, SessionId, SessionReport, StartFailure, StartSendError,
+    LeftOut, ListFault, Mark, Milliseconds, ProblemKind, ReplacementAnswer, ReplacementQuestion,
+    ReportReason, SendChosenError, SessionError, SessionId, SessionReport, StartFailure,
+    StartSendError, Version,
 };
 use calibre_files_frontend::{
     Action, Answer, Book, BookState, Confirming, CoreRequest, EndReason, Ending, Input, Listening,
@@ -132,6 +133,25 @@ fn kinds() -> Vec<EventKind> {
         EventKind::ConfirmationRequested {
             remaining: Some(Milliseconds(120_000)),
         },
+        EventKind::ConfirmationRequested { remaining: None },
+        EventKind::ReaderGone {
+            from: READER,
+            why: Departure::Left(SessionError::PeerClosed { awaiting: None }),
+        },
+        EventKind::ReaderGone {
+            from: READER,
+            why: Departure::TurnedAway,
+        },
+        EventKind::ListRead,
+        EventKind::ListUnread {
+            fault: ListFault::Broken,
+        },
+        EventKind::BooksMarked {
+            marks: Box::new([Version::Same, Version::Different].map(|version| Mark {
+                file: file(),
+                version,
+            })),
+        },
         EventKind::BooksCompared {
             same: Box::new([BookIndex(0)]),
             different: Box::new([BookIndex(1), BookIndex(2)]),
@@ -179,7 +199,7 @@ fn events() -> Vec<Event> {
 
 fn question() -> Question {
     Question::Send {
-        books: 1,
+        books: Some(1),
         device: text("Kobo Libra"),
         from: READER,
     }
@@ -271,6 +291,8 @@ fn notices() -> Vec<Notice> {
 
 #[test]
 fn every_input_reads_back() {
+    use calibre_files_frontend::{PickAction, PickInput};
+
     round_trips(
         &events()
             .into_iter()
@@ -284,6 +306,10 @@ fn every_input_reads_back() {
                     most: 10_000,
                 })),
                 Input::Unstarted(Unstarted::Invalid(invalid())),
+                Input::Unstarted(Unstarted::NotTaken(SendChosenError::TooManyBooks {
+                    most: 10_000,
+                })),
+                Input::Pick(PickInput::Action(PickAction::Enter)),
             ])
             .collect::<Vec<_>>(),
     );
@@ -291,6 +317,9 @@ fn every_input_reads_back() {
 
 #[test]
 fn every_output_reads_back() {
+    use calibre_files_core::{MarkBooks, SendChosen};
+    use calibre_files_frontend::{Begin, Place};
+
     let cancel = Cancel {
         session: SessionId(7),
     };
@@ -318,7 +347,19 @@ fn every_output_reads_back() {
                 })),
                 Output::Request(CoreRequest::Cancel(cancel)),
                 Output::Request(CoreRequest::Abort(cancel)),
+                Output::Request(CoreRequest::Send(SendChosen {
+                    session: SessionId(7),
+                    books: Box::new([file()]),
+                })),
+                Output::Request(CoreRequest::Mark(MarkBooks {
+                    session: SessionId(7),
+                    books: Box::new([]),
+                })),
                 Output::Start(Timer::FirewallHint),
+                Output::Read(Place::Drives),
+                Output::Check(Box::new([file()])),
+                Output::Begin(Begin::Listening),
+                Output::Begin(Begin::Sending(Box::new([file()]))),
                 Output::Ended(Ending::Report(report())),
                 Output::Ended(Ending::Refused(StartSendError::SessionBusy)),
                 Output::Ended(Ending::Invalid(invalid())),
@@ -352,6 +393,7 @@ fn session_errors() -> Vec<SessionError> {
             InputKind::ExtendConfirmation,
             InputKind::BookStreamed,
             InputKind::StreamFailed,
+            InputKind::Books,
         ]
         .map(|input| SessionError::OutOfOrderInput { input }),
     )
@@ -501,10 +543,11 @@ fn every_nested_notice_case_reads_back() {
 
 #[test]
 fn the_view_reads_back() {
-    use calibre_files_frontend::Run;
+    use calibre_files_frontend::{Choosing, Halted, Picker, Place, ReadersList, Run};
 
     let view = |reader, books: Box<[Book]>, confirmation| View {
         run: Run::Underway,
+        choosing: None,
         listening: Some(Listening {
             port: 9090,
             addresses: addresses(),
@@ -562,6 +605,30 @@ fn the_view_reads_back() {
             ..view(Reader::Unheard, Box::new([]), Confirming::NotAsked)
         },
     ]);
+    round_trips(&[
+        Halted::NotStarted(StartFailure::Entropy),
+        Halted::GaveUp { attempts: 10 },
+        Halted::ListenerFailed(IoKind::Other),
+    ]);
+    round_trips(&[ReadersList::NotRead, ReadersList::Read]);
+    let gone = Reader::Gone {
+        from: READER,
+        identity: identity(),
+        why: Departure::TurnedAway,
+    };
+    let failed = Reader::Failed {
+        from: READER,
+        reason: AttemptFailure::ReaderLeft,
+    };
+    round_trips(&[gone, failed].map(|reader| View {
+        choosing: Some(Choosing {
+            picking: Picker::open(Place::Drives).0.view().clone(),
+            marks: Box::new([]),
+            list: ReadersList::Unread(ListFault::Late),
+            halted: None,
+        }),
+        ..view(reader, Box::new([]), Confirming::NotAsked)
+    }));
 }
 
 #[test]

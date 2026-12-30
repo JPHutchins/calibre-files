@@ -140,7 +140,9 @@ fn reader(view: &View) -> String {
             Run::Ended | Run::Stopped => "Reader: none",
         }
         .to_owned(),
-        Reader::Heard { from } => format!("Reader: heard from {from}, not connected"),
+        Reader::Heard { from } | Reader::Gone { from, .. } | Reader::Failed { from, .. } => {
+            format!("Reader: heard from {from}, not connected")
+        }
         Reader::Connected { from, identity } => {
             format!("Reader: {name} at {from}", name = identity.name.as_str())
         }

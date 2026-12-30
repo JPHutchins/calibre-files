@@ -77,7 +77,7 @@ impl Session {
             (_, Input::Abort) => self.end(EndReason::Aborted),
             (
                 Phase::Asking {
-                    about: About::Reader,
+                    about: About::Reader { .. },
                     keepalive,
                     ..
                 },
@@ -85,27 +85,25 @@ impl Session {
             ) => self.go_on(now, keepalive),
             (
                 Phase::Asking {
-                    about: About::Reader,
+                    about: About::Reader { .. },
                     ..
                 },
                 Input::Confirm(Decision::Decline),
             ) => self.close(now, Ending::Declined(DeclineReason::User)),
-            (
-                Phase::Asking {
-                    about,
-                    until: Some(until),
-                    keepalive,
-                },
-                Input::ExtendConfirmation { by },
-            ) => self.ask(about, Some(until.after(by)), keepalive),
-            (Phase::Asking { until: None, .. }, Input::ExtendConfirmation { .. }) => {
-                Transition::idle(self)
+            (Phase::Asking { about, keepalive }, Input::ExtendConfirmation { by }) => {
+                if about.until().is_some() {
+                    self.ask(about.extended(by), keepalive)
+                } else {
+                    Transition::idle(self)
+                }
             }
             (
                 Phase::Asking {
-                    about: About::List(asked),
+                    about:
+                        About::List {
+                            question: asked, ..
+                        },
                     keepalive,
-                    ..
                 },
                 Input::AnswerReplacement { question, decision },
             ) if asked == question => self.settle(now, asked, keepalive, decision.into()),
@@ -177,13 +175,11 @@ impl Session {
                 false,
                 Phase::Asking {
                     about,
-                    until,
                     keepalive: Keepalive::Owed(_),
                 },
             ) => self.keepalive_reply(frame, |session| {
                 Transition::idle(session).enter(Phase::Asking {
                     about,
-                    until,
                     keepalive: Keepalive::next(now),
                 })
             }),
@@ -248,27 +244,23 @@ impl Session {
     fn tick(self, now: Millis) -> Transition {
         match self.phase {
             Phase::Asking {
-                about: About::Reader,
-                until: Some(until),
+                about: About::Reader { until: Some(until) },
                 ..
             } if now >= until => self.close(now, Ending::Declined(DeclineReason::Timeout)),
             Phase::Asking {
-                about: About::List(asked),
-                until: Some(until),
+                about: About::List { question, until },
                 keepalive,
             } if now >= until => self
-                .settle(now, asked, keepalive, ReplacementAnswer::Unanswered)
+                .settle(now, question, keepalive, ReplacementAnswer::Unanswered)
                 .and(|session| session.tick(now)),
             Phase::Asking {
                 about,
-                until,
                 keepalive: Keepalive::Due(at),
             } if now >= at => {
                 Transition::idle(self)
                     .send(&Request::Keepalive)
                     .enter(Phase::Asking {
                         about,
-                        until,
                         keepalive: Keepalive::Owed(now.after(REPLY_DEADLINE)),
                     })
             }
@@ -344,10 +336,9 @@ impl Session {
     pub(super) fn wake(&self) -> Option<Millis> {
         match self.phase {
             Phase::Asking {
-                until,
+                about,
                 keepalive: Keepalive::Due(at) | Keepalive::Owed(at) | Keepalive::BehindTheList(at),
-                ..
-            } => Some(until.map_or(at, |until| until.min(at))),
+            } => Some(about.until().map_or(at, |until| until.min(at))),
             phase => phase.deadline(),
         }
     }

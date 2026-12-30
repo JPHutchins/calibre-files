@@ -5,6 +5,7 @@
 
 pub mod confirm;
 mod early;
+mod perform;
 pub mod run;
 
 use core::fmt;

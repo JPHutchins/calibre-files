@@ -26,6 +26,7 @@ use crate::hooks::Hooks;
 use crate::marking::{Looked, Marking};
 use crate::picked::Picked;
 use crate::prepare::Prepared;
+use crate::reading::Extension;
 use crate::ready::Ready;
 use crate::trace::CoreTrace;
 use crate::{Core, SourcePolicy};
@@ -82,6 +83,8 @@ pub(crate) struct Loop {
     /// `None` until the books are read.
     pub(crate) connect_deadline: Option<Millis>,
     pub(crate) discovered: Box<[Ipv4Addr]>,
+    /// Asked for while the chosen books are read, and settled once they are.
+    pub(crate) extensions: Vec<Extension>,
     pub(crate) cancels: Box<[Sender<Stopped>]>,
     pub(crate) device: Option<(Ipv4Addr, DeviceIdentity)>,
     pub(crate) accept_failures: u8,
@@ -117,6 +120,7 @@ pub(crate) async fn drive<H: Hooks>(
         connection: None,
         attempts: 0,
         discovered: Box::new([]),
+        extensions: Vec::new(),
         cancels: Box::new([]),
         device: None,
         accept_failures: 0,
@@ -237,7 +241,7 @@ async fn wake<H: Hooks>(fixed: &Fixed<'_, H>, state: &mut Loop) -> Wake {
     };
     let books = async {
         match &state.picked {
-            Some(picked) => Wake::Read(picked.next().await),
+            Some(picked) => Wake::Read(picked.next(fixed.core).await),
             None => future::pending().await,
         }
     };
@@ -299,8 +303,8 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 
     /// `false` when no thread could be started: the helper is then the one from before.
     fn renew_helper(&self) -> bool {
-        self.helper()
-            .renewed()
+        self.core
+            .helper()
             .inspect_err(|error| {
                 self.core.trace_core(CoreTrace::HelperFailed {
                     kind: error.kind().into(),
@@ -341,12 +345,14 @@ impl<'a, H: Hooks> Fixed<'a, H> {
 }
 
 impl Loop {
-    fn with_cancel(self, reply: Sender<Stopped>) -> Self {
+    fn with_cancel<H: Hooks>(self, core: &Core<H>, reply: Sender<Stopped>) -> Self {
+        crate::reading::refuse_extensions(core, self.extensions);
         Self {
             cancels: self.cancels.iter().cloned().chain([reply]).collect(),
             connection: self.connection.map(Connection::settled),
             picked: self.picked.map(Picked::given_up),
             marking: None,
+            extensions: Vec::new(),
             ..self
         }
     }

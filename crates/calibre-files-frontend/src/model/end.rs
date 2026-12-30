@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
 use calibre_files_core::{
-    BookOutcome, DeclineReason, Fate, InvalidInputs, ReportReason, SessionReport, StartSendError,
+    BookOutcome, DeclineReason, Fate, InvalidInputs, ReportReason, SendChosenError, SessionReport,
+    StartSendError,
 };
 
 use super::{Model, Stage};
@@ -12,6 +13,9 @@ use crate::view::{Confirming, Delivered, delivered};
 
 impl Model {
     pub(super) fn ended(self, report: SessionReport) -> (Self, Vec<Output>) {
+        if self.listens_early && report.books.is_empty() {
+            return self.ended_without_books(&report);
+        }
         match (&report.reason, &self.stage) {
             (ReportReason::NotStarted(_), Stage::UnstartedRefused(error)) => {
                 let outputs = refused(error.clone());
@@ -19,7 +23,13 @@ impl Model {
             }
             (
                 ReportReason::NotStarted(_),
-                Stage::Checking | Stage::Running | Stage::UnstartedEnded | Stage::Over,
+                Stage::Choosing { .. }
+                | Stage::Checking
+                | Stage::Ready
+                | Stage::Leaving(_)
+                | Stage::Running
+                | Stage::UnstartedEnded
+                | Stage::Over,
             ) => (
                 Self {
                     stage: Stage::UnstartedEnded,
@@ -38,13 +48,31 @@ impl Model {
                 | ReportReason::WriteTimedOut
                 | ReportReason::Listener(_)
                 | ReportReason::NothingToSend,
-                Stage::Checking
+                Stage::Choosing { .. }
+                | Stage::Checking
+                | Stage::Ready
+                | Stage::Leaving(_)
                 | Stage::Running
                 | Stage::UnstartedEnded
                 | Stage::UnstartedRefused(_)
                 | Stage::Over,
             ) => self.over(summary(report)),
         }
+    }
+
+    /// A session that is gone tells it with `SessionEnded`.
+    pub(super) fn not_taken(self, error: SendChosenError) -> (Self, Vec<Output>) {
+        let refused = match error {
+            SendChosenError::UnknownSession | SendChosenError::AlreadyChosen => {
+                return (self, Vec::new());
+            }
+            SendChosenError::NoBooks => StartSendError::NoBooks,
+            SendChosenError::TooManyBooks { most } => StartSendError::TooManyBooks { most },
+        };
+        self.leaving(
+            vec![Output::Notice(Notice::NotStarted(refused.clone()))],
+            Ending::Refused(refused),
+        )
     }
 
     pub(super) fn over(self, outputs: Vec<Output>) -> (Self, Vec<Output>) {
@@ -165,12 +193,10 @@ pub(super) fn stopped(books: usize) -> Vec<Output> {
     ]
 }
 
-pub(super) fn invalid(inputs: InvalidInputs) -> Vec<Output> {
+pub(super) fn problems(inputs: &InvalidInputs) -> Vec<Output> {
     inputs
         .problems
-        .clone()
-        .into_iter()
-        .map(|problem| Output::Notice(Notice::Problem(problem)))
-        .chain([Output::Ended(Ending::Invalid(inputs))])
+        .iter()
+        .map(|problem| Output::Notice(Notice::Problem(problem.clone())))
         .collect()
 }

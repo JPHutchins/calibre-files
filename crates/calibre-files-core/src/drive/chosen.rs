@@ -54,7 +54,17 @@ pub(super) async fn read<H: Hooks>(fixed: &Fixed<'_, H>, state: Loop, book: Prep
     let all_read = picked.as_ref().is_some_and(Picked::all_read);
     let state = Loop { picked, ..state };
     if all_read {
-        ready(fixed, state).await
+        let (extensions, state) = (
+            state.extensions,
+            Loop {
+                extensions: Vec::new(),
+                ..state
+            },
+        );
+        match ready(fixed, state).await {
+            Next::Continue(state) => super::control::extend(fixed, state, extensions).await,
+            Next::Done(ended) => Next::Done(ended),
+        }
     } else {
         Next::Continue(state)
     }

@@ -93,13 +93,11 @@ impl Session {
             Phase::ReadingList { limits, left } => self.entry(now, limits, left, frame),
             Phase::Asking {
                 about,
-                until,
                 keepalive: Keepalive::BehindTheList(_),
             } if is_empty_ok(frame) => Transition::idle(self)
                 .push(Output::Trace(ProtocolTrace::ListDrained))
                 .enter(Phase::Asking {
                     about,
-                    until,
                     keepalive: Keepalive::next(now),
                 }),
             Phase::DrainingList { .. } if is_empty_ok(frame) => Transition::idle(self)
@@ -112,11 +110,9 @@ impl Session {
                 }),
             Phase::Asking {
                 about,
-                until,
                 keepalive: Keepalive::BehindTheList(_),
             } => Transition::idle(self).enter(Phase::Asking {
                 about,
-                until,
                 keepalive: Keepalive::behind_the_list(now),
             }),
             Phase::DrainingList { limits } => Transition::idle(self).enter(Phase::DrainingList {
@@ -241,8 +237,10 @@ impl Session {
         }
         .and(|session| match session.plan.replacement {
             Replacement::Ask { timeout } if !nothing_differs => session.ask(
-                About::List(ReplacementQuestion::Replace),
-                Some(now.after(timeout)),
+                About::List {
+                    question: ReplacementQuestion::Replace,
+                    until: now.after(timeout),
+                },
                 keepalive,
             ),
             Replacement::Ask { .. } | Replacement::Always | Replacement::Never => {
@@ -277,8 +275,10 @@ impl Session {
     pub(super) fn unread(self, now: Millis, fault: ListFault, keepalive: Keepalive) -> Transition {
         match self.plan.replacement {
             Replacement::Ask { timeout } if self.accepted_books().next().is_some() => self.ask(
-                About::List(ReplacementQuestion::SendAnyway { fault }),
-                Some(now.after(timeout)),
+                About::List {
+                    question: ReplacementQuestion::SendAnyway { fault },
+                    until: now.after(timeout),
+                },
                 keepalive,
             ),
             Replacement::Never => self.leave_every_book_out(now),

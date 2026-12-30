@@ -50,7 +50,7 @@ pub(crate) async fn read<H: Hooks>(
     let reader = Reader::default();
     let read = stream::iter(books.iter().cloned())
         .then(|book| async {
-            let prepared = prepare(helper, book, &reader).done().await;
+            let prepared = prepare(helper, book, &reader).done(core).await;
             core.hooks().prepared();
             Heard::Read(prepared)
         })

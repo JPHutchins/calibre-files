@@ -9,29 +9,30 @@ use calibre_files_frontend::{Action, Output, Question};
 use super::confirm::Press;
 
 /// A press meant for a question that the end took away mustn't close the end unread, and one from
-/// before a question about the reader's books mustn't answer it. An answer as soon after an ignored
-/// one may be the same key, still held down.
+/// before a question about the reader's books mustn't answer it. Between the list of books, a
+/// question over it and what follows it, none may take a press meant for another. An answer as soon
+/// after an ignored one may be the same key, still held down.
 pub const UNREAD: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AnswersAboutBooks {
+pub struct EarlyPresses {
     ignored_until: Option<Instant>,
 }
 
-impl AnswersAboutBooks {
+impl EarlyPresses {
     #[must_use]
     pub fn ignore(self, press: Press, now: Instant) -> bool {
         match press {
-            Press::Action(Action::Answer(_)) | Press::Dismiss => {
+            Press::Action(Action::Answer(_)) | Press::Enter | Press::Dismiss => {
                 self.ignored_until.is_some_and(|until| now < until)
             }
-            Press::Action(Action::Stop) | Press::Redraw => false,
+            Press::Action(Action::Stop) | Press::Pick(_) | Press::Redraw | Press::Gone => false,
         }
     }
 
     #[must_use]
-    pub fn after(self, outputs: &[Output], ignored_one: bool, now: Instant) -> Self {
-        if ignored_one || ask_about_books(outputs) {
+    pub fn after(self, outputs: &[Output], starts_over: bool, now: Instant) -> Self {
+        if starts_over || ask_about_books(outputs) {
             Self {
                 ignored_until: now.checked_add(UNREAD),
             }
@@ -59,7 +60,7 @@ mod tests {
     use calibre_files_frontend::{Action, Answer, Notice, Output, Question};
     use rstest::rstest;
 
-    use super::AnswersAboutBooks;
+    use super::EarlyPresses;
     use crate::send::confirm::Press;
 
     const YES: Press = Press::Action(Action::Answer(Answer::Yes));
@@ -70,8 +71,8 @@ mod tests {
         from.checked_add(by).unwrap()
     }
 
-    fn asked(question: Question, now: Instant) -> AnswersAboutBooks {
-        AnswersAboutBooks::default().after(&[Output::Ask(question)], false, now)
+    fn asked(question: Question, now: Instant) -> EarlyPresses {
+        EarlyPresses::default().after(&[Output::Ask(question)], false, now)
     }
 
     fn unread_list() -> Question {
@@ -126,7 +127,7 @@ mod tests {
     fn the_confirmation_takes_an_answer_at_once() {
         let shown = Instant::now();
         let confirmation = Question::Send {
-            books: 1,
+            books: Some(1),
             device: DeviceText::default(),
             from: core::net::Ipv4Addr::new(192, 0, 2, 42),
         };
