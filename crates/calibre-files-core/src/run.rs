@@ -15,13 +15,13 @@ use calibre_files_protocol::{Confirmation, Millis, Password};
 use crate::Core;
 use crate::abort::Abort;
 use crate::api::{
-    Admission, BookFile, IoKind, ReportReason, SendOptions, SessionId, SessionReport, StartFailure,
-    StartSendError,
+    BookFile, IoKind, ReportReason, SessionId, SessionReport, StartFailure, StartSendError,
 };
 use crate::control::Control;
 use crate::drive::{self, Ended};
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::options::{Admission, SendOptions};
 use crate::picked::Picked;
 use crate::reading::{Extension, Reading, extended, read, refuse_extensions};
 use crate::ready::Ready;
@@ -176,8 +176,8 @@ fn listen<H: Hooks>(
     options: &SendOptions,
 ) -> Result<Listening, StartFailure> {
     use crate::addresses;
-    use crate::api::Discovery;
     use crate::event::{DiscoveryStatus, EventKind};
+    use crate::options::Discovery;
 
     let listener = bind(options.port)?;
     let port = listener
