@@ -9,10 +9,12 @@ mod start;
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
 
-use calibre_files_frontend::{Entry, Listing, Place};
+use calibre_files_frontend::{Entry, Listing, PickInput, Place};
 use jiff::tz::TimeZone;
 
 pub use start::{given, start};
+
+pub type Read = fn(&Place) -> io::Result<Listing>;
 
 /// # Errors
 ///
@@ -28,6 +30,37 @@ pub fn read(place: &Place) -> io::Result<Listing> {
         left_out,
         days: dates::days(&zone),
     })
+}
+
+/// On a thread of its own, which is left behind if the folder never answers: such a read can't be
+/// interrupted, and the keys mustn't wait for it.
+pub fn read_beside(
+    read: Read,
+    place: Place,
+    answer: impl FnOnce(PickInput) + Clone + Send + 'static,
+) {
+    use std::thread;
+
+    use calibre_files_core::IoKind;
+
+    let input = |place, result: io::Result<Listing>| PickInput::Read {
+        place,
+        result: result.map_err(|error| {
+            tracing::warn!(%error, "a folder can't be read");
+            IoKind::from(error.kind())
+        }),
+    };
+    let answered = answer.clone();
+    let reading = place.clone();
+    if let Err(error) = thread::Builder::new()
+        .name("read-folder".to_owned())
+        .spawn(move || {
+            let result = read(&reading);
+            answered(input(reading, result));
+        })
+    {
+        answer(input(place, Err(error)));
+    }
 }
 
 fn drives() -> Box<[Entry]> {

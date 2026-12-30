@@ -4,17 +4,20 @@
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
-    Address, BookFile, BookLength, BookOutcome, BookReport, DeviceIdentity, DiscoveryStatus, Fate,
-    SessionReport,
+    Address, AttemptFailure, BookFile, BookLength, BookOutcome, BookReport, Departure,
+    DeviceIdentity, DiscoveryStatus, Fate, IoKind, ListFault, Mark, SessionReport, StartFailure,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::boundary::{Answer, Question};
+use crate::pick::Picking;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
     pub run: Run,
-    /// `None` before it listens, and again once the run has ended.
+    /// `None` once the books are chosen.
+    pub choosing: Option<Choosing>,
+    /// `None` before it listens, and again once it no longer does.
     pub listening: Option<Listening>,
     pub reader: Reader,
     pub books: Box<[Book]>,
@@ -50,8 +53,33 @@ impl View {
 pub enum Run {
     Underway,
     Ended,
-    /// The user had asked for a stop, even if that isn't what ended it.
+    /// The user had asked for a stop, even if that isn't what ended it. While the books are being
+    /// chosen, also when the reader is still being let go.
     Stopped,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choosing {
+    pub picking: Picking,
+    /// Of the books in the list. One without a mark isn't on the reader, or not yet compared.
+    pub marks: Box<[Mark]>,
+    pub list: ReadersList,
+    /// Why no reader can connect before the books are chosen.
+    pub halted: Option<Halted>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReadersList {
+    NotRead,
+    Read,
+    Unread(ListFault),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Halted {
+    NotStarted(StartFailure),
+    GaveUp { attempts: u8 },
+    ListenerFailed(IoKind),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +100,17 @@ pub enum Reader {
         from: Ipv4Addr,
         identity: DeviceIdentity,
     },
+    /// Before it was offered the books; another can connect.
+    Gone {
+        from: Ipv4Addr,
+        identity: DeviceIdentity,
+        why: Departure,
+    },
+    /// Before it identified itself.
+    Failed {
+        from: Ipv4Addr,
+        reason: AttemptFailure,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +119,16 @@ pub struct Book {
     pub state: BookState,
     /// By the reader's own list; `None` when the book isn't on it, or wasn't compared.
     pub on_reader: Option<OnReader>,
+}
+
+impl Book {
+    pub(crate) fn waiting(file: BookFile) -> Self {
+        Self {
+            file,
+            state: BookState::Waiting,
+            on_reader: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,14 +169,15 @@ impl BookState {
     }
 }
 
-/// Each question is put once per run, however often a reader asks to be confirmed.
+/// Each question is put once per reader, however often it asks to be confirmed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Confirming {
     NotAsked,
     Asking(Question),
     Answered(Answer),
     /// The time to answer ran out, or the run ended first. A stop closes only the question about
-    /// the reader's books.
+    /// the reader's books. While a reader is let go from the list of books, the one about it is so
+    /// too.
     Unanswered,
 }
 

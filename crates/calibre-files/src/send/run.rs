@@ -13,16 +13,17 @@ use async_channel::Receiver;
 use async_executor::LocalExecutor;
 use async_signal::{Signal, Signals};
 use calibre_files_core::{BookFile, Core, Event, Hooks, Observer, SendOptions};
-use calibre_files_frontend::{Action, Ending, Frontend, Input, Model, Output, Timer, View};
-use futures_lite::{StreamExt, future};
+use calibre_files_frontend::{Action, Ending, Frontend, Input, Model, Output, Place, Timer, View};
+use futures_lite::{StreamExt, future, stream};
 
 use super::Plan;
 use super::confirm::{Asker, Press};
-use super::early::{AnswersAboutBooks, UNREAD};
+use super::early::{EarlyPresses, UNREAD};
 use super::perform::Session;
 use crate::console::Console;
 use crate::console::sink::Sink;
 use crate::exit::Exit;
+use crate::folders::Read;
 
 pub(super) enum Heard {
     Input(Input),
@@ -31,13 +32,18 @@ pub(super) enum Heard {
 
 struct Underway {
     model: Model,
-    answers_about_books: AnswersAboutBooks,
+    early: EarlyPresses,
 }
 
 impl Underway {
     fn ignores(&self, heard: &Heard) -> bool {
         match heard {
-            Heard::Press(press) => self.answers_about_books.ignore(*press, Instant::now()),
+            Heard::Press(press) => {
+                self.early.ignore(*press, Instant::now()) && {
+                    tracing::debug!(?press, "too soon after what was on the screen before");
+                    true
+                }
+            }
             Heard::Input(_) => false,
         }
     }
@@ -80,6 +86,54 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
     frontend: &mut F,
     hint_after: Duration,
 ) -> Result<Exit, Failed<F::Error>> {
+    use crate::folders;
+
+    let check = Output::Check(books.clone());
+    begun(
+        core,
+        (Model::new(books), vec![check]),
+        options,
+        folders::read,
+        asker,
+        frontend,
+        hint_after,
+    )
+    .map(|exit| exit.unwrap_or(Exit::Aborted))
+}
+
+/// `None` when no press can come any more and no book was chosen.
+///
+/// # Errors
+///
+/// As for [`run_with`].
+pub fn choose_with<H: Hooks, F: Frontend<Error: Display>>(
+    core: &Core<H>,
+    (start, read): (Place, Read),
+    options: SendOptions,
+    asker: &impl Asker,
+    frontend: &mut F,
+    hint_after: Duration,
+) -> Result<Option<Exit>, Failed<F::Error>> {
+    begun(
+        core,
+        Model::choosing(start),
+        options,
+        read,
+        asker,
+        frontend,
+        hint_after,
+    )
+}
+
+fn begun<H: Hooks, F: Frontend<Error: Display>>(
+    core: &Core<H>,
+    (model, first): (Model, Vec<Output>),
+    options: SendOptions,
+    read: Read,
+    asker: &impl Asker,
+    frontend: &mut F,
+    hint_after: Duration,
+) -> Result<Option<Exit>, Failed<F::Error>> {
     let interrupts = Signals::new([Signal::Int])
         .inspect_err(|error| tracing::warn!(%error, "Ctrl+C can't be caught; it will end the process at once"))
         .ok();
@@ -91,30 +145,25 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
         .map_err(Failed::Starting)?;
     let observer = core.observe();
     let executor = LocalExecutor::new();
-    let unchecked = Model::new(books.clone());
     let ended = frontend
-        .present(&[], unchecked.view())
+        .present(&[], model.view())
         .inspect_err(|error| tracing::error!(%error, "the frontend failed; nothing listens"))
         .map_err(Failed::Starting)
         .and_then(|()| {
-            async_io::block_on(executor.run(async {
-                let session = Session {
-                    executor: &executor,
-                    core,
-                    asker,
-                    hint_after,
-                };
-                session
-                    .send(
-                        unchecked,
-                        books,
-                        options,
-                        &observer,
-                        interrupts.as_ref(),
-                        frontend,
-                    )
-                    .await
-            }))
+            let session = Session {
+                executor: &executor,
+                core,
+                asker,
+                options,
+                read,
+                hint_after,
+            };
+            async_io::block_on(executor.run(session.run(
+                (model, first),
+                &observer,
+                interrupts.as_ref(),
+                frontend,
+            )))
             .map_err(Failed::Showing)
         });
     drop(
@@ -122,7 +171,7 @@ pub fn run_with<H: Hooks, F: Frontend<Error: Display>>(
             .teardown()
             .inspect_err(|error| tracing::error!(%error, "the frontend couldn't tear down")),
     );
-    ended.map(|ending| Exit::of_ending(&ending))
+    ended.map(|ending| ending.as_ref().map(Exit::of_ending))
 }
 
 pub(crate) fn after(timer: Timer) -> Duration {
@@ -132,6 +181,7 @@ pub(crate) fn after(timer: Timer) -> Duration {
 enum Halt<E> {
     Ended(Box<Ended>),
     Failed(E),
+    Unheard,
 }
 
 struct Ended {
@@ -148,16 +198,14 @@ enum Closed {
 }
 
 impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
-    async fn send<F: Frontend<Error: Display>>(
+    async fn run<F: Frontend<Error: Display>>(
         &self,
-        unchecked: Model,
-        books: Box<[BookFile]>,
-        options: SendOptions,
+        (model, first): (Model, Vec<Output>),
         observer: &'executor Observer<Event>,
         interrupts: Option<&'executor Signals>,
         frontend: &mut F,
-    ) -> Result<Ending, F::Error> {
-        use calibre_files_frontend::{Answer, Run};
+    ) -> Result<Option<Ending>, F::Error> {
+        use calibre_files_frontend::Run;
 
         let (inputs, received) = async_channel::unbounded::<Heard>();
         if let Some(signals) = interrupts {
@@ -167,66 +215,62 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             );
         }
         self.forward(self.asker.presses().map(Heard::Press), &inputs);
-        self.check(books.clone(), &inputs);
+        self.forward(
+            stream::unfold(observer, |observer| async move {
+                observer
+                    .next()
+                    .await
+                    .map(|event| (Heard::Input(Input::Event(event)), observer))
+            }),
+            &inputs,
+        );
+        for output in &first {
+            self.perform(output, &inputs);
+        }
         let mut received = core::pin::pin!(received);
         let halted = received
             .as_mut()
             .map(Ok)
             .try_fold(
                 Underway {
-                    model: unchecked,
-                    answers_about_books: AnswersAboutBooks::default(),
+                    model,
+                    early: EarlyPresses::default(),
                 },
                 |underway, heard| {
-                    let checked = matches!(heard, Heard::Input(Input::Checked));
                     let too_soon = underway.ignores(&heard);
-                    let Underway {
-                        model,
-                        answers_about_books,
-                    } = underway;
-                    let (model, outputs) = match heard {
-                        Heard::Press(press) if too_soon => {
-                            tracing::debug!(?press, "too soon to be an answer to this question");
-                            (model, Vec::new())
-                        }
-                        Heard::Input(input) => model.step(input),
-                        Heard::Press(Press::Action(action)) => model.step(Input::Action(action)),
-                        Heard::Press(Press::Dismiss) => {
-                            model.step(Input::Action(Action::Answer(Answer::No)))
-                        }
-                        Heard::Press(Press::Redraw) => (model, Vec::new()),
+                    let Underway { model, early } = underway;
+                    if matches!(heard, Heard::Press(Press::Gone)) && model.view().choosing.is_some()
+                    {
+                        return Err(Halt::Unheard);
+                    }
+                    let was_over_the_list = over_the_list(model.view());
+                    let (model, outputs) = if too_soon {
+                        (model, Vec::new())
+                    } else {
+                        stepped(model, heard)
                     };
                     let presented = frontend
                         .present(&outputs, model.view())
                         .inspect_err(|error| tracing::error!(%error, "the frontend failed"));
-                    let answers_about_books =
-                        answers_about_books.after(&outputs, too_soon, Instant::now());
-                    for output in &outputs {
-                        self.perform(output, &inputs);
-                    }
-                    let ending = outputs.into_iter().find_map(|output| match output {
-                        Output::Ended(ending) => Some(ending),
-                        Output::Observed(_)
-                        | Output::Notice(_)
-                        | Output::Ask(_)
-                        | Output::Request(_)
-                        | Output::Start(_) => None,
-                    });
-                    match (ending, presented) {
-                        (Some(ending), presented) => Err(Halt::Ended(Box::new(Ended {
-                            ending,
-                            model,
-                            shown: presented.is_ok(),
-                        }))),
+                    let early = early.after(
+                        &outputs,
+                        too_soon || was_over_the_list != over_the_list(model.view()),
+                        Instant::now(),
+                    );
+                    match (ending_of(&outputs), presented) {
                         (None, Err(error)) => Err(Halt::Failed(error)),
-                        (None, Ok(())) => {
-                            if checked {
-                                self.start(books.clone(), options.clone(), observer, &inputs);
+                        (ending, presented) => {
+                            for output in &outputs {
+                                self.perform(output, &inputs);
                             }
-                            Ok(Underway {
-                                model,
-                                answers_about_books,
-                            })
+                            match ending {
+                                Some(ending) => Err(Halt::Ended(Box::new(Ended {
+                                    ending,
+                                    model,
+                                    shown: presented.is_ok(),
+                                }))),
+                                None => Ok(Underway { model, early }),
+                            }
                         }
                     }
                 },
@@ -240,19 +284,68 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     shown,
                 } = *ended;
                 if let Ending::Stopped { books } = ending {
-                    tracing::info!(books, "stopped while the files were still checked");
+                    tracing::info!(books, "stopped before a session had the books");
                 }
                 if F::STAYS_OPEN && shown && model.view().run == Run::Ended {
                     tracing::debug!("the end stays open");
                     let closed = closed(received, model.view(), frontend).await;
                     tracing::debug!(?closed, "the end is closed");
                 }
-                Ok(ending)
+                Ok(Some(ending))
             }
             Err(Halt::Failed(error)) => Err(error),
+            Err(Halt::Unheard) => Ok(None),
             Ok(_) => future::pending().await,
         }
     }
+}
+
+fn stepped(model: Model, heard: Heard) -> (Model, Vec<Output>) {
+    let input = match heard {
+        Heard::Press(press) => meant(press, model.view()),
+        Heard::Input(input) => Some(input),
+    };
+    match input {
+        Some(input) => model.step(input),
+        None => (model, Vec::new()),
+    }
+}
+
+/// By what is on the screen.
+fn meant(press: Press, view: &View) -> Option<Input> {
+    use calibre_files_frontend::{Answer, PickAction, PickInput};
+
+    match press {
+        Press::Action(action) => Some(Input::Action(action)),
+        Press::Enter if view.choosing.is_some() && view.asking().is_none() => {
+            Some(Input::Pick(PickInput::Action(PickAction::Enter)))
+        }
+        Press::Enter | Press::Dismiss => Some(Input::Action(Action::Answer(Answer::No))),
+        Press::Pick(action) => {
+            tracing::debug!(?action, "a key for the list of books");
+            Some(Input::Pick(PickInput::Action(action)))
+        }
+        Press::Gone => Some(Input::Action(Action::Stop)),
+        Press::Redraw => None,
+    }
+}
+
+fn over_the_list(view: &View) -> Option<bool> {
+    view.choosing.as_ref().map(|_| view.asking().is_some())
+}
+
+fn ending_of(outputs: &[Output]) -> Option<Ending> {
+    outputs.iter().find_map(|output| match output {
+        Output::Ended(ending) => Some(ending.clone()),
+        Output::Observed(_)
+        | Output::Notice(_)
+        | Output::Ask(_)
+        | Output::Request(_)
+        | Output::Start(_)
+        | Output::Read(_)
+        | Output::Check(_)
+        | Output::Begin(_) => None,
+    })
 }
 
 /// `None` can't happen while anything can still be heard.
@@ -264,8 +357,8 @@ async fn closed<F: Frontend<Error: Display>>(
     let shown = Instant::now();
     received
         .find_map(|heard| match heard {
-            Heard::Press(Press::Action(Action::Stop)) => Some(Closed::Stopped),
-            Heard::Press(Press::Dismiss) => {
+            Heard::Press(Press::Action(Action::Stop) | Press::Gone) => Some(Closed::Stopped),
+            Heard::Press(Press::Enter | Press::Dismiss) => {
                 (shown.elapsed() >= UNREAD).then_some(Closed::Dismissed)
             }
             Heard::Press(Press::Redraw) => frontend
@@ -273,7 +366,9 @@ async fn closed<F: Frontend<Error: Display>>(
                 .inspect_err(|error| tracing::error!(%error, "the end can't be shown any more"))
                 .err()
                 .map(|_| Closed::Undrawn),
-            Heard::Input(_) | Heard::Press(Press::Action(Action::Answer(_))) => None,
+            Heard::Input(_) | Heard::Press(Press::Action(Action::Answer(_)) | Press::Pick(_)) => {
+                None
+            }
         })
         .await
 }

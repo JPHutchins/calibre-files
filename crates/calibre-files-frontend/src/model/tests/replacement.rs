@@ -242,7 +242,7 @@ fn a_book_left_out_before_the_reader_came_is_not_counted_in_the_confirmation() {
     );
     assert!(matches!(
         asked.as_slice(),
-        [Output::Ask(Question::Send { books: 2, .. })]
+        [Output::Ask(Question::Send { books: Some(2), .. })]
     ));
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 JP Hutchins
 
+mod choosing;
 mod replacement;
 
 use core::net::Ipv4Addr;
@@ -21,7 +22,7 @@ use crate::notice::{EndReason, Notice, Numbered};
 use crate::view::{BookState, Confirming, Reader};
 
 const SESSION: SessionId = SessionId(7);
-const READER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 42);
+const READER: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 42);
 
 fn books() -> Box<[BookFile]> {
     Box::new([
@@ -45,7 +46,7 @@ fn listening(discovery: DiscoveryStatus) -> EventKind {
     EventKind::Listening {
         port: 9090,
         addresses: Box::new([Address {
-            address: Ipv4Addr::new(192, 168, 1, 20),
+            address: Ipv4Addr::new(192, 0, 2, 10),
             interface: Text::from("wlan0".to_owned()),
             primary: true,
         }]),
@@ -93,7 +94,7 @@ fn ended(report: &SessionReport) -> Input {
 
 fn run(inputs: impl IntoIterator<Item = Input>) -> (Model, Vec<Output>) {
     inputs.into_iter().fold(
-        Model::new(books()).step(Input::Checked),
+        (Model::new(books()).step(Input::Checked).0, Vec::new()),
         |(model, outputs), input| {
             let (model, more) = model.step(input);
             (model, outputs.into_iter().chain(more).collect())
@@ -269,7 +270,7 @@ fn the_question_is_put_once_and_the_answer_confirms() {
         })
     };
     let question = Question::Send {
-        books: 2,
+        books: Some(2),
         device: text("Kobo Libra"),
         from: READER,
     };
@@ -337,7 +338,7 @@ fn a_question_before_the_reader_is_known_names_nobody() {
     assert_eq!(
         model.view().confirmation,
         Confirming::Asking(Question::Send {
-            books: 2,
+            books: Some(2),
             device: DeviceText::default(),
             from: Ipv4Addr::UNSPECIFIED,
         })
@@ -602,8 +603,9 @@ fn the_reader_is_heard_then_connected_and_stays_connected() {
     assert_eq!(reader(vec![]), Reader::Unheard);
     assert_eq!(
         reader(vec![left.clone()]),
-        Reader::Heard {
-            from: Ipv4Addr::new(10, 0, 0, 9)
+        Reader::Failed {
+            from: Ipv4Addr::new(10, 0, 0, 9),
+            reason: AttemptFailure::ReaderLeft,
         }
     );
     assert_eq!(

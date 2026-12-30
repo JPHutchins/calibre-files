@@ -25,7 +25,7 @@ impl Model {
         use crate::boundary::CoreRequest;
 
         let accept = answer == Answer::Yes;
-        let request = self.session.map(|session| {
+        let request = self.session.known().map(|session| {
             Output::Request(match question {
                 Question::Send { .. } => CoreRequest::Confirm(ConfirmDevice { session, accept }),
                 Question::Replace { .. } => CoreRequest::Replace(AnswerReplacement {
@@ -102,17 +102,19 @@ impl Model {
 
         let (from, device) = match &self.view.reader {
             Reader::Connected { from, identity } => (*from, identity.name.clone()),
-            Reader::Unheard | Reader::Heard { .. } => {
-                (Ipv4Addr::UNSPECIFIED, DeviceText::default())
-            }
+            Reader::Unheard
+            | Reader::Heard { .. }
+            | Reader::Gone { .. }
+            | Reader::Failed { .. } => (Ipv4Addr::UNSPECIFIED, DeviceText::default()),
         };
         Question::Send {
-            books: self
-                .view
-                .books
-                .iter()
-                .filter(|book| !matches!(book.state, BookState::Finished { .. }))
-                .count(),
+            books: self.view.choosing.is_none().then(|| {
+                self.view
+                    .books
+                    .iter()
+                    .filter(|book| !matches!(book.state, BookState::Finished { .. }))
+                    .count()
+            }),
             device,
             from,
         }

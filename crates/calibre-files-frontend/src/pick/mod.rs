@@ -159,9 +159,9 @@ impl Picking {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picker {
-    view: Picking,
+    pub(crate) view: Picking,
     /// Whether going up asked for the last read.
-    rising: bool,
+    pub(crate) rising: bool,
 }
 
 type Step = (Picker, Option<PickOutput>);

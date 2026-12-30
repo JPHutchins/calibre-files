@@ -213,6 +213,9 @@ fn told(output: &Output) -> Option<Notice> {
         | Output::Ask(_)
         | Output::Request(_)
         | Output::Start(_)
+        | Output::Read(_)
+        | Output::Check(_)
+        | Output::Begin(_)
         | Output::Ended(_) => None,
         Output::Notice(notice) => Some(notice.clone()),
     }
