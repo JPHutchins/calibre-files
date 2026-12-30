@@ -13,12 +13,12 @@ use crate::common::{self, unused_port};
 use crate::pty::{ENTER, Ended, Terminal, hung_up_after};
 use crate::sends::{CTRL_C, exited, reader};
 
-const DOWN: &str = "\u{1b}[B";
+pub const DOWN: &str = "\u{1b}[B";
 const RIGHT: &str = "\u{1b}[C";
 const LEFT: &str = "\u{1b}[D";
 const HOME: &str = "\u{1b}[H";
 
-fn home() -> TempDir {
+pub fn home() -> TempDir {
     let home = tempfile::tempdir().unwrap();
     let downloads = home.path().join("Downloads");
     fs::create_dir_all(downloads.join("Novels")).unwrap();
@@ -38,7 +38,7 @@ fn home() -> TempDir {
     home
 }
 
-fn program(home: &TempDir, arguments: &[&str]) -> Command {
+pub fn program(home: &TempDir, arguments: &[&str]) -> Command {
     let mut command = common::command(home.path(), None);
     command
         .env("HOME", home.path())
@@ -83,7 +83,7 @@ fn a_key_struck_right_after_enter_reaches_the_send() {
     exited(&terminal.end(), 4, "Delivered 0 of 1 book(s).");
 }
 
-fn quit(ended: &Ended) {
+pub fn quit(ended: &Ended) {
     assert_eq!(ended.status.code(), Some(4), "{ended:?}");
     assert_eq!(ended.after_the_screen(), "", "{ended:?}");
 }
