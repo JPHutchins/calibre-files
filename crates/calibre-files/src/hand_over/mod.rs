@@ -5,6 +5,7 @@
 //! all, and offers them to the window that is open, or to a new one.
 
 mod collect;
+mod console;
 mod door;
 
 use core::time::Duration;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 use calibre_files_frontend::Written;
 
 pub use collect::hand_over;
+pub use console::open_a_window;
 pub use door::{Door, Opened, opened};
 
 const COLLECTING: &str = "collecting.lock";

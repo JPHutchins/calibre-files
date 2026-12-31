@@ -63,8 +63,9 @@ jobs:
         with:
           name: windows
           path: |
-            target/windows/bin/calibre-files.exe
+            target/windows/bin/*.exe
             target/expected.txt
+            target/expected-send-to.txt
             target/loopback-windows/bin/*.exe
           if-no-files-found: error
       - if: matrix.task == 'oracle'
@@ -89,6 +90,11 @@ jobs:
             binary: windows/windows/bin/calibre-files.exe
             args: --version
             expected: windows/expected.txt
+          - package: windows-send-to
+            runner: windows-latest
+            binary: windows/windows/bin/calibre-files-send-to.exe
+            args: --version
+            expected: windows/expected-send-to.txt
           - package: loopback
             runner: windows-latest
             binary: windows/loopback-windows/bin/loopback-gate.exe

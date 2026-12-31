@@ -55,13 +55,17 @@ impl Child {
 /// for right-clicked books, so none comes from another test or the user, and the session
 /// bus address names a socket that doesn't exist, so no stored password does either.
 pub fn command(folder: &Path, config: Option<&str>) -> Command {
+    command_of(env!("CARGO_BIN_EXE_calibre-files"), folder, config)
+}
+
+pub fn command_of(program: &str, folder: &Path, config: Option<&str>) -> Command {
     let settings = folder.join("settings");
     let ours = settings.join("calibre-files");
     std::fs::create_dir_all(&ours).unwrap();
     if let Some(text) = config {
         std::fs::write(ours.join("config.toml"), text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_calibre-files"));
+    let mut command = Command::new(program);
     command
         .current_dir(folder)
         .env("XDG_CONFIG_HOME", &settings)
