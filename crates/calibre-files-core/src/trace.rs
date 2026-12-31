@@ -39,6 +39,7 @@ pub enum CoreTrace {
     ConnectDeadlinePassed,
     BooksToMark { books: usize },
     BooksChosen { books: usize },
+    BooksAdded { books: usize },
     CancelReceived,
     AbortReceived,
     RequestRefused { request: RefusedRequest },
@@ -61,6 +62,7 @@ pub enum RefusedRequest {
     AnswerReplacement,
     Extend,
     SendChosen,
+    AddBooks,
     MarkBooks,
 }
 
@@ -129,6 +131,7 @@ pub fn verbosity(trace: &Trace) -> Verbosity {
             | CoreTrace::Accepted { .. }
             | CoreTrace::ConnectDeadlinePassed
             | CoreTrace::BooksChosen { .. }
+            | CoreTrace::BooksAdded { .. }
             | CoreTrace::CancelReceived
             | CoreTrace::AbortReceived
             | CoreTrace::AttemptsExhausted { .. }

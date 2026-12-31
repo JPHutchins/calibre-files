@@ -21,6 +21,80 @@ enum Rank {
     },
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    /// However long it is.
+    Number {
+        digits: usize,
+        value: String,
+    },
+    Text(String),
+}
+
+/// Each book once, by its file name, in which a number counts as one.
+///
+/// ```
+/// # use calibre_files_core::BookFile;
+/// # use calibre_files_frontend::in_name_order;
+/// let ordered = |paths: &[&str]| -> Vec<String> {
+///     in_name_order(paths.iter().map(|path| BookFile((*path).into())))
+///         .iter()
+///         .map(|book| book.0.to_string())
+///         .collect()
+/// };
+/// assert_eq!(
+///     ordered(&["/b/Saga 10.epub", "/a/saga 9.epub", "/b/Saga 010 b.epub", "/b/Emma.epub"]),
+///     ["/b/Emma.epub", "/a/saga 9.epub", "/b/Saga 10.epub", "/b/Saga 010 b.epub"]
+/// );
+/// assert_eq!(
+///     ordered(&["/b/Dune 2.epub", "/b/Dune.kepub.epub", "/b/Dune.epub"]),
+///     ["/b/Dune.epub", "/b/Dune.kepub.epub", "/b/Dune 2.epub"]
+/// );
+/// assert_eq!(ordered(&["/b/2.epub", "/a/2.epub", "/b/2.epub"]), ["/a/2.epub", "/b/2.epub"]);
+/// let longer_than_any_integer = ["/b/1", &"0".repeat(40), ".epub"].concat();
+/// assert_eq!(
+///     ordered(&[&longer_than_any_integer, "/b/9.epub"]),
+///     ["/b/9.epub", &longer_than_any_integer]
+/// );
+/// ```
+#[must_use]
+pub fn in_name_order(books: impl IntoIterator<Item = BookFile>) -> Box<[BookFile]> {
+    use std::collections::BTreeMap;
+
+    books
+        .into_iter()
+        .map(|book| ((parts(&book), book.0.clone()), book))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect()
+}
+
+fn parts(book: &BookFile) -> Vec<Part> {
+    use std::path::Path;
+
+    const BEFORE_ALL_OTHERS: &str = "\0";
+
+    Path::new(&*book.0)
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().to_lowercase())
+        .replace('.', BEFORE_ALL_OTHERS)
+        .chars()
+        .collect::<Vec<_>>()
+        .chunk_by(|one, next| one.is_ascii_digit() == next.is_ascii_digit())
+        .map(|part| {
+            if part.first().is_some_and(char::is_ascii_digit) {
+                let value: String = part.iter().skip_while(|digit| **digit == '0').collect();
+                Part::Number {
+                    digits: value.len(),
+                    value,
+                }
+            } else {
+                Part::Text(part.iter().collect())
+            }
+        })
+        .collect()
+}
+
 pub(super) fn rows(entries: Box<[Entry]>) -> Box<[Entry]> {
     use std::collections::BTreeMap;
 

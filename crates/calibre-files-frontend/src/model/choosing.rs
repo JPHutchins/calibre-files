@@ -86,7 +86,7 @@ impl Model {
         }
     }
 
-    fn chose(self, books: Box<[BookFile]>) -> Step {
+    pub(super) fn chose(self, books: Box<[BookFile]>) -> Step {
         use super::result::Aside;
         use crate::view::Book;
 

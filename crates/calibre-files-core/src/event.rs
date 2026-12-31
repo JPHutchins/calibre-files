@@ -27,6 +27,9 @@ pub enum EventKind {
     SessionCreated {
         books: usize,
     },
+    BooksAdded {
+        books: Box<[BookFile]>,
+    },
     Listening {
         port: u16,
         addresses: Box<[Address]>,

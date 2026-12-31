@@ -9,6 +9,7 @@ use crate::api::{BookFile, Deadline, ExtendError, SessionId, Stopped};
 use crate::control::{Control, respond};
 use crate::helper::Lease;
 use crate::hooks::Hooks;
+use crate::picked::Picked;
 use crate::prepare::Prepared;
 use crate::trace::CoreTrace;
 
@@ -20,10 +21,8 @@ pub(crate) enum Reading {
     },
 }
 
-#[derive(Default)]
 pub(crate) struct SoFar {
-    /// The first books, in order.
-    pub(crate) prepared: Vec<Prepared>,
+    pub(crate) picked: Picked,
     pub(crate) extensions: Vec<Extension>,
 }
 
@@ -40,87 +39,114 @@ pub(crate) async fn read<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
     helper: &Lease<'_, H>,
-    books: &[BookFile],
+    books: Box<[BookFile]>,
     control: &Receiver<Control>,
-) -> Reading {
+) -> Option<Reading> {
+    use core::convert::identity;
+
     use futures_lite::{StreamExt, stream};
 
-    use crate::prepare::{Reader, prepare};
-
-    let reader = Reader::default();
-    let read = stream::iter(books.iter().cloned())
-        .then(|book| async {
-            let prepared = prepare(helper, book, &reader).done(core).await;
-            core.hooks().prepared();
-            Heard::Read(prepared)
+    let first = SoFar {
+        picked: Picked::being_read(books, helper),
+        extensions: Vec::new(),
+    };
+    stream::unfold(Some(first), |so_far| async move {
+        let so_far = so_far?;
+        let heard = so_far.next(core, control).await;
+        Some(match so_far.hear(core, id, helper, heard) {
+            Ok(so_far) => (None, Some(so_far)),
+            Err(reading) => (Some(*reading), None),
         })
-        .chain(stream::once(Heard::AllRead));
-    core::pin::pin!(control.clone().map(Heard::Asked).or(read).map(Ok))
-        .try_fold(SoFar::default(), |so_far, heard| {
-            so_far.hear(core, id, heard)
-        })
-        .await
-        .map_or_else(core::convert::identity, Reading::Finished)
+    })
+    .boxed_local()
+    .find_map(identity)
+    .await
 }
 
 impl SoFar {
+    async fn next<H: Hooks>(&self, core: &Core<H>, control: &Receiver<Control>) -> Heard {
+        use futures_lite::{FutureExt, future};
+
+        async {
+            match control.recv().await {
+                Ok(control) => Heard::Asked(control),
+                Err(_) => future::pending().await,
+            }
+        }
+        .or(async {
+            if self.picked.all_read() {
+                Heard::AllRead
+            } else {
+                Heard::Read(self.picked.next(core).await)
+            }
+        })
+        .await
+    }
+
     /// An answer is refused, since nothing can have been asked yet.
     fn hear<H: Hooks>(
         mut self,
         core: &Core<H>,
         id: SessionId,
+        helper: &Lease<'_, H>,
         heard: Heard,
-    ) -> Result<Self, Reading> {
-        use crate::api::{AnswerError, ConfirmError, MarkError, SendChosenError};
-        use crate::picked::accounted;
+    ) -> Result<Self, Box<Reading>> {
+        use crate::api::{Added, AnswerError, ConfirmError, MarkError, SendChosenError};
         use crate::trace::RefusedRequest;
 
+        let refused = |request| core.trace_core(CoreTrace::RequestRefused { request });
         match heard {
             Heard::Asked(Control::Cancel { reply }) => {
                 core.trace_core(CoreTrace::CancelReceived);
-                Err(Reading::Stopped {
-                    so_far: self,
+                Err(Box::new(Reading::Stopped {
+                    so_far: Self {
+                        picked: self.picked.given_up(),
+                        ..self
+                    },
                     cancel: reply,
-                })
+                }))
             }
             Heard::Asked(Control::Extend { by, reply }) => {
                 self.extensions.push((by, reply));
                 Ok(self)
             }
             Heard::Asked(Control::Confirm { reply, .. }) => {
-                core.trace_core(CoreTrace::RequestRefused {
-                    request: RefusedRequest::Confirm,
-                });
+                refused(RefusedRequest::Confirm);
                 respond(&reply, Err(ConfirmError::NotAwaitingConfirmation));
                 Ok(self)
             }
             Heard::Asked(Control::AnswerReplacement { reply, .. }) => {
-                core.trace_core(CoreTrace::RequestRefused {
-                    request: RefusedRequest::AnswerReplacement,
-                });
+                refused(RefusedRequest::AnswerReplacement);
                 respond(&reply, Err(AnswerError::NotAsked));
                 Ok(self)
             }
             Heard::Asked(Control::SendChosen { reply, .. }) => {
-                core.trace_core(CoreTrace::RequestRefused {
-                    request: RefusedRequest::SendChosen,
-                });
+                refused(RefusedRequest::SendChosen);
                 respond(&reply, Err(SendChosenError::AlreadyChosen));
                 Ok(self)
             }
+            Heard::Asked(Control::AddBooks { books, reply }) => {
+                if let Some(error) = self.picked.cannot_add(&books) {
+                    refused(RefusedRequest::AddBooks);
+                    respond(&reply, Err(error));
+                    return Ok(self);
+                }
+                respond(&reply, Ok(Added));
+                Ok(Self {
+                    picked: self.picked.adding(core, id, helper, books),
+                    ..self
+                })
+            }
             Heard::Asked(Control::MarkBooks { reply, .. }) => {
-                core.trace_core(CoreTrace::RequestRefused {
-                    request: RefusedRequest::MarkBooks,
-                });
+                refused(RefusedRequest::MarkBooks);
                 respond(&reply, Err(MarkError::ListNotRead));
                 Ok(self)
             }
-            Heard::Read(book) => {
-                self.prepared
-                    .push(accounted(core, id, &self.prepared, book));
-                Ok(self)
-            }
-            Heard::AllRead => Err(Reading::Finished(self)),
+            Heard::Read(book) => Ok(Self {
+                picked: self.picked.with(core, id, helper, book),
+                ..self
+            }),
+            Heard::AllRead => Err(Box::new(Reading::Finished(self))),
         }
     }
 }

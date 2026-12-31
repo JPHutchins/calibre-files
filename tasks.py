@@ -44,6 +44,10 @@ build_windows = (
 		"nix run .#default -- --version",
 		Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected.txt'))}", mutates=True),
 	)
+	+ Pipe(
+		"nix shell .#default -c calibre-files-send-to --version",
+		Task(f"tee {shlex.quote(str(TARGET_DIR / 'expected-send-to.txt'))}", mutates=True),
+	)
 	+ Task(
 		f"nix build .#test-support-windows --out-link {shlex.quote(str(TARGET_DIR / 'loopback-windows'))}",
 		mutates=True,
@@ -55,7 +59,7 @@ windows_dev = (
 	+ Task(
 		"uv run python -m tools.windows_dev",
 		mutates=True,
-		help="copy calibre-files.exe to the Windows folder in CALIBRE_FILES_WINDOWS_DIR (run inside WSL)",
+		help="copy both programs to the Windows folder in CALIBRE_FILES_WINDOWS_DIR (run inside WSL)",
 	)
 )
 flake = Task("nix flake check")

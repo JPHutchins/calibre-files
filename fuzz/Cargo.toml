@@ -14,6 +14,7 @@ cargo-fuzz = true
 [dependencies]
 calibre-files-book = { path = "../crates/calibre-files-book" }
 calibre-files-core = { path = "../crates/calibre-files-core" }
+calibre-files-frontend = { path = "../crates/calibre-files-frontend" }
 calibre-files-naming = { path = "../crates/calibre-files-naming" }
 calibre-files-protocol = { path = "../crates/calibre-files-protocol" }
 libfuzzer-sys = "0.4.13"
@@ -89,6 +90,13 @@ bench = false
 [[bin]]
 name = "requests"
 path = "fuzz_targets/requests.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "handed"
+path = "fuzz_targets/handed.rs"
 test = false
 doc = false
 bench = false

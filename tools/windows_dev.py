@@ -12,11 +12,14 @@ from typing import Final, NamedTuple
 lazy from collections.abc import Mapping
 
 DESTINATION: Final = "CALIBRE_FILES_WINDOWS_DIR"
-BUILT: Final = Path(__file__).resolve().parent.parent / "target" / "windows" / "bin" / "calibre-files.exe"
+BUILT: Final = Path(__file__).resolve().parent.parent / "target" / "windows" / "bin"
+PROGRAMS: Final = ("calibre-files.exe", "calibre-files-send-to.exe")
 WSL_INTEROP: Final = Path("/proc/sys/fs/binfmt_misc/WSLInterop")
 
 
 class Copy(NamedTuple):
+	"""Of both programs: one starts the other from its own folder."""
+
 	source: Path
 	destination: Path
 
@@ -41,15 +44,15 @@ def plan(environment: Mapping[str, str], in_wsl: bool, built: Path) -> Plan:
 				f"{DESTINATION}={folder!r} isn't an absolute WSL path, e.g. /mnt/c/Users/<you>/calibre-files"
 			)
 		case (True, folder):
-			return Copy(built, Path(folder) / built.name)
+			return Copy(built, Path(folder))
 
 
 def carry_out(chosen: Plan) -> int:
 	match chosen:
 		case Copy(source, destination):
-			destination.parent.mkdir(parents=True, exist_ok=True)
-			shutil.copyfile(source, destination)
-			print(destination)
+			destination.mkdir(parents=True, exist_ok=True)
+			for program in PROGRAMS:
+				print(shutil.copyfile(source / program, destination / program))
 			return 0
 		case Refusal(reason):
 			print(f"windows_dev: {reason}", file=sys.stderr)

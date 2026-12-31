@@ -198,6 +198,12 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         }
         self.forward(self.asker.presses().map(Heard::Press), &inputs);
         self.forward(
+            self.asker
+                .handed()
+                .map(|books| Heard::Input(Input::Handed(books))),
+            &inputs,
+        );
+        self.forward(
             stream::unfold(observer, |observer| async move {
                 observer
                     .next()
@@ -299,7 +305,8 @@ fn worse(worst: Option<Exit>, output: &Output) -> Option<Exit> {
         | Output::Start(_)
         | Output::Read(_)
         | Output::Check(_)
-        | Output::Begin(_) => worst,
+        | Output::Begin(_)
+        | Output::HandedOver(_) => worst,
     }
 }
 

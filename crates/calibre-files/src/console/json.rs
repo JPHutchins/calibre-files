@@ -111,6 +111,7 @@ pub fn weight(kind: &EventKind) -> Weight {
         | EventKind::DeviceConnected { .. }
         | EventKind::ConfirmationRequested { .. }
         | EventKind::ReaderGone { .. }
+        | EventKind::BooksAdded { .. }
         | EventKind::ListRead
         | EventKind::ListUnread { .. }
         | EventKind::BooksMarked { .. }

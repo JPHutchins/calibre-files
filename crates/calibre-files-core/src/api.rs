@@ -94,6 +94,33 @@ pub enum SendChosenError {
     },
 }
 
+/// Resolves at once. The books come after those that the send has, and `BooksAdded` tells of them.
+/// The connect timeout runs anew from when they are read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddBooks {
+    pub session: SessionId,
+    pub books: Box<[BookFile]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Added;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddBooksError {
+    /// Or it is being stopped.
+    UnknownSession,
+    /// The session has no books to add them to.
+    NoneChosen,
+    /// If it leaves and the send goes on, books can be added again.
+    ReaderConnected,
+    NoBooks,
+    /// Together with those that the send has.
+    TooManyBooks {
+        most: usize,
+    },
+}
+
 /// Compares books with the reader's list, as a send would, and tells `BooksMarked`. Resolves once
 /// every book was looked at. A later one takes the place of the earlier; an empty one just ends it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

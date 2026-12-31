@@ -75,7 +75,9 @@
         doCheck = false;
       };
       default = crate native (shipped // linuxCredentialStore);
-      windows = crate mingw (shipped // onWindows);
+      windows = (crate mingw (shipped // onWindows)).overrideAttrs {
+        postInstall = "$OBJDUMP -p $out/bin/calibre-files-send-to.exe | grep 'Windows GUI'";
+      };
       test-support = crate native testSupport;
       test-support-windows = crate mingw (testSupport // onWindows);
       python = pkgs.python315;

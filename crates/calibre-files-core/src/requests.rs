@@ -18,10 +18,11 @@ use serde::Serialize;
 
 use crate::abort::Abort;
 use crate::api::{
-    AnswerError, AnswerReplacement, BookFile, Cancel, Chosen, ConfirmDevice, ConfirmError,
-    Confirmation, Deadline, ExtendError, ExtendTimeout, InputProblem, InvalidInputs, IoKind,
-    Listen, MarkBooks, MarkError, Marked, ProblemKind, SendChosen, SendChosenError, SessionId,
-    SessionReport, StartSend, StartSendError, Stopped, UnknownSession, ValidateInputs, Validated,
+    AddBooks, AddBooksError, Added, AnswerError, AnswerReplacement, BookFile, Cancel, Chosen,
+    ConfirmDevice, ConfirmError, Confirmation, Deadline, ExtendError, ExtendTimeout, InputProblem,
+    InvalidInputs, IoKind, Listen, MarkBooks, MarkError, Marked, ProblemKind, SendChosen,
+    SendChosenError, SessionId, SessionReport, StartSend, StartSendError, Stopped, UnknownSession,
+    ValidateInputs, Validated,
 };
 use crate::control::Control;
 use crate::hooks::Hooks;
@@ -155,6 +156,30 @@ impl Request for SendChosen {
                         .unwrap_or(Err(SendChosenError::UnknownSession))
                 }),
             },
+        }
+    }
+}
+
+impl sealed::Sealed for AddBooks {}
+impl Request for AddBooks {
+    type Response = Added;
+    type Error = AddBooksError;
+
+    fn submit<H: Hooks>(self, core: &Core<H>) -> Pending<'_, Self> {
+        let (reply, response) = async_channel::bounded(1);
+        match running(core, self.session).map(|control| {
+            control.try_send(Control::AddBooks {
+                books: self.books,
+                reply,
+            })
+        }) {
+            Some(Ok(())) => Box::pin(async move {
+                response
+                    .recv()
+                    .await
+                    .unwrap_or(Err(AddBooksError::UnknownSession))
+            }),
+            None | Some(Err(_)) => refused::<Self>(AddBooksError::UnknownSession),
         }
     }
 }

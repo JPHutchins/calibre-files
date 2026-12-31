@@ -166,7 +166,8 @@ impl Renderer {
                 | Output::Read(_)
                 | Output::Check(_)
                 | Output::Begin(_)
-                | Output::SendOver(_),
+                | Output::SendOver(_)
+                | Output::HandedOver(_),
                 _,
             ) => (self, Vec::new()),
         }
@@ -231,6 +232,7 @@ fn channel(notice: &Notice) -> Channel {
         | Notice::ReaderFound { .. }
         | Notice::ReaderIgnored { .. }
         | Notice::Connected { .. }
+        | Notice::Joined { .. }
         | Notice::AttemptEnded {
             reason: AttemptFailure::ReaderLeft,
             ..

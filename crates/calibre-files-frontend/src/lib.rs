@@ -4,6 +4,7 @@
 //! No IO happens here.
 
 mod boundary;
+mod handing;
 mod line;
 mod model;
 mod notice;
@@ -11,13 +12,17 @@ mod pick;
 mod view;
 
 pub use boundary::{
-    Action, Answer, Begin, CoreRequest, Ending, Input, Output, Question, Timer, Unstarted,
+    Action, Answer, Begin, CoreRequest, Ending, HandOver, Input, Output, Question, Timer, Unstarted,
+};
+pub use handing::{
+    Answered, Click, MOST_HANDED, MOST_OFFER_BYTES, Offer, Untaken, Why, Written, can_be_handed,
 };
 pub use model::Model;
 pub use notice::{EndReason, Notice, Numbered, file_name, percent, shown_path, size, tenths};
 pub use pick::{
     Date, Days, Enter, Entry, KOREADER_EXTENSIONS, Listing, Modified, Month, Named, PickAction,
-    PickInput, PickOutput, PickStatus, Picker, Picking, Place, day, folder_name, koreader_takes,
+    PickInput, PickOutput, PickStatus, Picker, Picking, Place, day, folder_name, in_name_order,
+    koreader_takes,
 };
 pub use view::{
     Book, BookState, Choosing, Confirming, Delivered, Halted, Listening, OnReader, Reader,

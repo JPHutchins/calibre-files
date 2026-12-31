@@ -35,9 +35,12 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
             Output::Request(CoreRequest::Send(chosen)) => {
                 self.refusable(
                     self.core.request(chosen.clone()),
-                    Unstarted::NotTaken,
+                    |error| Input::Unstarted(Unstarted::NotTaken(error)),
                     inputs,
                 );
+            }
+            Output::Request(CoreRequest::Add(books)) => {
+                self.refusable(self.core.request(books.clone()), Input::NotAdded, inputs);
             }
             Output::Request(CoreRequest::Mark(books)) => drop(self.core.request(books.clone())),
             Output::Check(books) => self.check(books.clone(), inputs),
@@ -72,6 +75,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     })
                     .detach();
             }
+            Output::HandedOver(answer) => self.asker.handed_over(*answer),
             Output::Observed(_) | Output::Notice(_) | Output::SendOver(_) | Output::Ended(_) => {}
         }
     }
@@ -110,7 +114,7 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                 .detach(),
             Begin::Sending(books) => self.refusable(
                 core.request(calibre_files_core::StartSend { books, options }),
-                Unstarted::Refused,
+                |error| Input::Unstarted(Unstarted::Refused(error)),
                 inputs,
             ),
         }
@@ -119,18 +123,14 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
     fn refusable<T, E: 'executor>(
         &self,
         pending: impl Future<Output = Result<T, E>> + 'executor,
-        refused: fn(E) -> Unstarted,
+        refused: fn(E) -> Input,
         inputs: &Sender<Heard>,
     ) {
         let refusals = inputs.clone();
         self.executor
             .spawn(async move {
                 if let Err(error) = pending.await {
-                    drop(
-                        refusals
-                            .send(Heard::Input(Input::Unstarted(refused(error))))
-                            .await,
-                    );
+                    drop(refusals.send(Heard::Input(refused(error))).await);
                 }
             })
             .detach();

@@ -5,8 +5,9 @@ use core::fmt;
 use core::net::Ipv4Addr;
 
 use calibre_files_core::{
-    AnswerReplacement, BookFile, Cancel, ConfirmDevice, DeviceText, Event, InvalidInputs,
-    ListFault, MarkBooks, Milliseconds, SendChosen, SendChosenError, SessionReport, StartSendError,
+    AddBooks, AddBooksError, AnswerReplacement, BookFile, Cancel, ConfirmDevice, DeviceText, Event,
+    InvalidInputs, ListFault, MarkBooks, Milliseconds, SendChosen, SendChosenError, SessionReport,
+    StartSendError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,11 @@ pub enum Input {
     Action(Action),
     Due(Timer),
     Unstarted(Unstarted),
+    /// Books from outside, in the order to send them and as the list would show them. Answered with
+    /// [`Output::HandedOver`], and until then no others are taken.
+    Handed(Box<[BookFile]>),
+    /// The error of [`CoreRequest::Add`].
+    NotAdded(AddBooksError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,8 +88,18 @@ pub enum Output {
     Begin(Begin),
     /// As [`Output::Ended`], but its result leads back to the list of books.
     SendOver(Ending),
+    HandedOver(HandOver),
     /// Nothing follows the batch that holds it.
     Ended(Ending),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HandOver {
+    /// They are sent next, or joined a send that no reader has connected to.
+    Taken,
+    /// A reader has connected to the send that is on, they are too many for it, they couldn't be
+    /// looked up, or the run is ending.
+    Refused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +116,8 @@ pub enum CoreRequest {
     Replace(AnswerReplacement),
     /// Its error is an input, [`Unstarted::NotTaken`].
     Send(SendChosen),
+    /// The core tells of its success with `BooksAdded`; its error is an input, [`Input::NotAdded`].
+    Add(AddBooks),
     Mark(MarkBooks),
     Cancel(Cancel),
     /// The core takes a second `Cancel` as stop at once.

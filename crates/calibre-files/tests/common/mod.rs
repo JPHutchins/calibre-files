@@ -51,20 +51,27 @@ impl Child {
     }
 }
 
-/// The config folder is inside `folder`, so the user's own settings never apply, and the session
+/// The config folder is inside `folder`, so the user's own settings never apply, and so is the one
+/// for right-clicked books, so none comes from another test or the user, and the session
 /// bus address names a socket that doesn't exist, so no stored password does either.
 pub fn command(folder: &Path, config: Option<&str>) -> Command {
+    command_of(env!("CARGO_BIN_EXE_calibre-files"), folder, config)
+}
+
+pub fn command_of(program: &str, folder: &Path, config: Option<&str>) -> Command {
     let settings = folder.join("settings");
     let ours = settings.join("calibre-files");
     std::fs::create_dir_all(&ours).unwrap();
     if let Some(text) = config {
         std::fs::write(ours.join("config.toml"), text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_calibre-files"));
+    let mut command = Command::new(program);
     command
         .current_dir(folder)
         .env("XDG_CONFIG_HOME", &settings)
         .env("APPDATA", &settings)
+        .env("XDG_RUNTIME_DIR", folder.join("runtime"))
+        .env("LOCALAPPDATA", folder.join("runtime"))
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={bus}", bus = folder.join("no-bus").display()),

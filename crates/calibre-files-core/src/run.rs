@@ -24,7 +24,7 @@ use crate::helper::Lease;
 use crate::hooks::Hooks;
 use crate::options::{Admission, SendOptions};
 use crate::picked::Picked;
-use crate::reading::{Extension, Reading, extended, read, refuse_extensions};
+use crate::reading::{Extension, Reading, SoFar, extended, read, refuse_extensions};
 use crate::ready::Ready;
 use crate::trace::CoreTrace;
 
@@ -53,7 +53,6 @@ pub(crate) async fn session<H: Hooks>(
             books: books.as_ref().map_or(0, |books| books.len()),
         },
     );
-    let picked = books.map(|books| Picked::read_so_far(books, Vec::new()));
     let started = admission(&options.admission).and_then(|admission| {
         Ok((
             admission,
@@ -64,10 +63,13 @@ pub(crate) async fn session<H: Hooks>(
     });
     let ((password, confirmation), helper) = match started {
         Ok(started) => started,
-        Err(failure) => return Err(not_started(core, id, picked, &control, Vec::new(), failure)),
+        Err(failure) => {
+            let picked = books.map(Picked::unread);
+            return Err(not_started(core, id, picked, &control, Vec::new(), failure));
+        }
     };
     let ready = RefCell::new(None);
-    let (ended, helper) = match read_first(core, id, picked, &ready, &helper, &control).await {
+    let (ended, helper) = match read_first(core, id, books, &ready, &helper, &control).await {
         Err(ended) => (*ended, helper),
         Ok((picked, extensions)) => {
             let Listening {
@@ -128,39 +130,36 @@ pub(crate) async fn session<H: Hooks>(
 async fn read_first<H: Hooks>(
     core: &Core<H>,
     id: SessionId,
-    picked: Option<Picked>,
+    books: Option<Box<[BookFile]>>,
     ready: &RefCell<Option<Rc<Ready>>>,
     helper: &Lease<'_, H>,
     control: &Receiver<Control>,
 ) -> Result<(Option<Picked>, Vec<Extension>), Box<Ended>> {
-    let Some(Picked { files, .. }) = picked else {
+    let Some(books) = books else {
         return Ok((None, Vec::new()));
     };
-    match read(core, id, helper, &files, control).await {
-        Reading::Stopped { so_far, cancel } => {
+    let nothing_to_send = |picked| {
+        Box::new(Ended::stopped_before_listening(
+            picked,
+            ReportReason::NothingToSend,
+        ))
+    };
+    match read(core, id, helper, books, control).await {
+        None => Err(nothing_to_send(None)),
+        Some(Reading::Stopped { so_far, cancel }) => {
             refuse_extensions(core, so_far.extensions);
             Err(Box::new(Ended {
                 cancels: Box::new([cancel]),
-                ..Ended::stopped_before_listening(
-                    Some(Picked::read_so_far(files, so_far.prepared)),
-                    ReportReason::Cancelled,
-                )
+                ..Ended::stopped_before_listening(Some(so_far.picked), ReportReason::Cancelled)
             }))
         }
-        Reading::Finished(all) => {
-            let picked = Some(Picked::read_so_far(files, all.prepared));
-            if let Some(found) = picked
-                .as_ref()
-                .and_then(|picked| Ready::of(&picked.prepared))
-            {
+        Some(Reading::Finished(SoFar { picked, extensions })) => {
+            if let Some(found) = Ready::of(&picked.prepared) {
                 ready.replace(Some(Rc::new(found)));
-                Ok((picked, all.extensions))
+                Ok((Some(picked), extensions))
             } else {
-                refuse_extensions(core, all.extensions);
-                Err(Box::new(Ended::stopped_before_listening(
-                    picked,
-                    ReportReason::NothingToSend,
-                )))
+                refuse_extensions(core, extensions);
+                Err(nothing_to_send(Some(picked)))
             }
         }
     }
