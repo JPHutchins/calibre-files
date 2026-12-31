@@ -85,6 +85,10 @@ impl Device for Memory {
         }
     }
 
+    fn ring(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
     fn draw(&mut self, paint: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
         self.draws = self.draws.saturating_add(1);
         self.screen.draw(paint).unwrap();
@@ -311,20 +315,20 @@ fn a_panic_elsewhere_is_printed_once_the_terminal_is_back() {
 }
 
 #[test]
-fn a_tui_that_never_started_is_a_usage_error_and_one_that_failed_later_an_abort() {
+fn a_tui_that_never_started_has_no_exit_and_one_that_failed_later_an_abort() {
     let gone = || io::Error::other("gone");
     assert_eq!(
         failure(&Failed::Starting(gone()), "the send was stopped"),
         (
             "the TUI couldn't start (gone); --ui console needs no screen".to_owned(),
-            Exit::Usage
+            None
         )
     );
     assert_eq!(
         failure(&Failed::Showing(gone()), "the send was stopped"),
         (
             "the TUI failed (gone), so the send was stopped".to_owned(),
-            Exit::Aborted
+            Some(Exit::Aborted)
         )
     );
     assert_eq!(
@@ -410,4 +414,41 @@ fn a_cancelled_session_says_so_after_the_screen() {
     let (_, outputs) = model.step(Input::Event(ended));
     let (_, printed) = shown(&outputs, false);
     assert_eq!(printed, ["Cancelled.", "Delivered 0 of 0 book(s)."]);
+}
+
+#[rstest::rstest]
+#[case::beside_its_result(false)]
+#[case::waiting_until_it_ended(true)]
+fn a_send_that_follows_another_without_the_list_shows_none_of_its_notices(#[case] waiting: bool) {
+    use calibre_files_core::StartSendError;
+    use calibre_files_frontend::{Input, Named, Place, Unstarted};
+
+    let dune = BookFile("/books/Dune.epub".into());
+    let named = Named {
+        folder: Place::Folder("/books".into()),
+        files: Box::new([dune.clone()]),
+    };
+    let refused = Input::Unstarted(Unstarted::Refused(StartSendError::NoBooks));
+    let handed = Input::Handed(Box::new([BookFile("/books/Emma.epub".into())]));
+    let printed = Recording::default();
+    let mut tui = Tui::new(Memory::new(false), Palette::Colour, &printed);
+    let (model, outputs) = Model::going_on(Box::new([dune]), named);
+    tui.present(&outputs, model.view()).unwrap();
+    let steps = if waiting {
+        [Input::Checked, handed, refused]
+    } else {
+        [Input::Checked, refused, handed]
+    };
+    steps.into_iter().fold(model, |model, input| {
+        let (model, outputs) = model.step(input);
+        tui.present(&outputs, model.view()).unwrap();
+        model
+    });
+    let screen = tui.device.text();
+    assert!(
+        screen.contains("Emma") && !screen.contains("no books to send"),
+        "{screen}"
+    );
+    tui.teardown().unwrap();
+    assert_eq!(printed.0.into_inner(), ["stderr: no books to send"]);
 }

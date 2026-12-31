@@ -198,6 +198,12 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
         }
         self.forward(self.asker.presses().map(Heard::Press), &inputs);
         self.forward(
+            self.asker
+                .handed()
+                .map(|books| Heard::Input(Input::Handed(books))),
+            &inputs,
+        );
+        self.forward(
             stream::unfold(observer, |observer| async move {
                 observer
                     .next()

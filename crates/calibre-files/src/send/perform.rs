@@ -75,11 +75,8 @@ impl<'executor, H: Hooks, A: Asker> Session<'_, 'executor, H, A> {
                     })
                     .detach();
             }
-            Output::Observed(_)
-            | Output::Notice(_)
-            | Output::SendOver(_)
-            | Output::HandedOver(_)
-            | Output::Ended(_) => {}
+            Output::HandedOver(answer) => self.asker.handed_over(*answer),
+            Output::Observed(_) | Output::Notice(_) | Output::SendOver(_) | Output::Ended(_) => {}
         }
     }
 

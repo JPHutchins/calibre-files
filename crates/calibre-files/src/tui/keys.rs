@@ -8,11 +8,13 @@ use std::rc::Rc;
 use std::thread;
 
 use async_channel::{Receiver, Sender};
-use calibre_files_frontend::{Action, Answer, PickAction};
+use calibre_files_core::BookFile;
+use calibre_files_frontend::{Action, Answer, HandOver, PickAction};
 use futures_lite::{Stream, StreamExt, stream};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal;
 
+use crate::hand_over::Door;
 use crate::send::confirm::{Asker, Press};
 
 /// Within the 15 bytes Linux keeps of a thread's name.
@@ -33,12 +35,13 @@ pub enum Struck {
 pub struct Keys {
     /// How many rows the list shows, for a page.
     room: Rc<Cell<usize>>,
+    door: Option<Door>,
 }
 
 impl Keys {
     #[must_use]
-    pub fn new(room: Rc<Cell<usize>>) -> Self {
-        Self { room }
+    pub fn new(room: Rc<Cell<usize>>, door: Option<Door>) -> Self {
+        Self { room, door }
     }
 }
 
@@ -56,6 +59,16 @@ impl Asker for Keys {
             .or(stream::once_future(hung_up()).map(|()| Struck::Gone))
             .filter_map(|struck| pressed(struck, self.room.get()))
             .inspect(|press| tracing::debug!(?press, "a key or a resize"))
+    }
+
+    fn handed(&self) -> impl Stream<Item = Box<[BookFile]>> {
+        stream::iter(self.door.as_ref()).flat_map(Door::offers)
+    }
+
+    fn handed_over(&self, answer: HandOver) {
+        if let Some(door) = &self.door {
+            door.answer(answer);
+        }
     }
 }
 

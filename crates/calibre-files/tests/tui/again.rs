@@ -13,7 +13,7 @@ use crate::pty::{RESULT, Terminal};
 use crate::sends::{ASKED, exited, reader};
 
 /// Longer than a key meant for what was on the screen before is ignored.
-const READ: Duration = Duration::from_millis(1_500);
+pub const READ: Duration = Duration::from_millis(1_500);
 
 fn once_read(terminal: &Terminal, keys: &str) {
     thread::sleep(READ);

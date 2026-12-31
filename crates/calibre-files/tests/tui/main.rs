@@ -8,6 +8,7 @@ mod again;
 mod asks;
 #[path = "../common/mod.rs"]
 mod common;
+mod handed;
 mod lost;
 mod marks;
 mod panics;

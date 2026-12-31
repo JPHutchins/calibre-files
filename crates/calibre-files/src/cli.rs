@@ -105,7 +105,12 @@ pub enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// As the window that a right-click opens.
+    #[command(name = "--right-clicked", long_flag = "right-clicked", hide = true)]
+    RightClicked,
 }
+
+pub const RIGHT_CLICKED: &str = "--right-clicked";
 
 #[derive(Debug, Args)]
 #[expect(
@@ -282,6 +287,20 @@ mod tests {
 
         let error = Cli::try_parse_from(args).unwrap_err();
         assert_eq!(shown_error(&error), shown);
+    }
+
+    #[test]
+    fn a_right_clicks_window_is_asked_for_by_a_flag_that_help_leaves_out() {
+        use super::RIGHT_CLICKED;
+
+        let chosen = Cli::try_parse_from(["calibre-files", RIGHT_CLICKED]).unwrap();
+        assert!(matches!(chosen.chosen(), Ok(Command::RightClicked)));
+        let help = Cli::command().render_long_help().to_string();
+        assert!(!help.contains("right"), "{help}");
+        assert_eq!(
+            files(&["right-clicked"]),
+            Ok(vec!["right-clicked".to_owned()])
+        );
     }
 
     #[test]

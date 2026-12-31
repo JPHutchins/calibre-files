@@ -5,7 +5,8 @@ use core::future::Future;
 use std::io::{self, BufRead};
 use std::thread;
 
-use calibre_files_frontend::{Action, Answer, PickAction};
+use calibre_files_core::BookFile;
+use calibre_files_frontend::{Action, Answer, HandOver, PickAction};
 use futures_lite::{Stream, stream};
 
 /// ```
@@ -45,6 +46,13 @@ pub trait Asker {
     fn presses(&self) -> impl Stream<Item = Press> {
         stream::empty()
     }
+
+    /// Books from outside.
+    fn handed(&self) -> impl Stream<Item = Box<[BookFile]>> {
+        stream::empty()
+    }
+
+    fn handed_over(&self, _: HandOver) {}
 }
 
 /// One line from stdin, read on a thread of its own that exists only while the question is open.

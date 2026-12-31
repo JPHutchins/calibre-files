@@ -8,12 +8,14 @@ use calibre_files::cli::{Cli, Command, ConfigAction, Format, PasswordAction, Sen
 use calibre_files::config::{self, ConfigV1};
 use calibre_files::console::sink::Std;
 use calibre_files::exit::Exit;
+use calibre_files::hand_over::{Door, Meeting, Waits};
 use calibre_files::logging::{self, Destination, FilterSource};
 use calibre_files::password::OsStore;
 use calibre_files::password::command::{self, CommandError, Done, Terminal};
 use calibre_files::send::{self, Asking};
 use calibre_files::tui::{self, screen::Palette};
 use calibre_files::ui::{self, Surroundings, Terminals, Ui, Unusable};
+use calibre_files_core::BookFile;
 use calibre_files_frontend::shown_path;
 use clap::Parser;
 
@@ -22,6 +24,7 @@ fn main() -> ExitCode {
         Ok(Command::Send(args)) => send(&args),
         Ok(Command::Password { action }) => password(&action),
         Ok(Command::Config { action }) => settings(&action),
+        Ok(Command::RightClicked) => right_clicked(),
         Err(refused) if refused.use_stderr() => choose_or_refuse(&refused),
         Err(asked_for) => asked_for.exit(),
     }
@@ -42,14 +45,54 @@ fn choose_or_refuse(refused: &clap::Error) -> Exit {
         )
 }
 
+/// Its window closes with it, so whoever should read why nothing was sent is waited for.
+fn right_clicked() -> Exit {
+    use calibre_files::hand_over::{Opened, opened};
+
+    match Meeting::of_this_user().map(|meeting| opened(meeting, Waits::default())) {
+        Ok(Opened::ForNothing) => Some(Exit::Success),
+        Ok(Opened::ToSend(books, door)) => started_with(&books, door),
+        Ok(Opened::ToTell(untaken)) => {
+            say(&untaken.to_string());
+            None
+        }
+        Err(error) => {
+            complain(&format!("the right-clicked books can't be read: {error}"));
+            None
+        }
+    }
+    .unwrap_or_else(|| {
+        say("Press Enter to close this window.");
+        drop(io::stdin().read_line(&mut String::new()));
+        Exit::Usage
+    })
+}
+
+fn started_with(books: &[BookFile], door: Door) -> Option<Exit> {
+    use calibre_files::cli::without_books;
+
+    started(
+        &SendArgs {
+            files: books.iter().map(|book| (&*book.0).into()).collect(),
+            ..without_books(["calibre-files", "--ui", "tui"])?
+        },
+        Some(door),
+    )
+}
+
 fn send(args: &SendArgs) -> Exit {
+    started(args, None).unwrap_or(Exit::Usage)
+}
+
+/// `None` when nothing was started, after saying why.
+fn started(args: &SendArgs, door: Option<Door>) -> Option<Exit> {
     use std::io::IsTerminal;
 
     let ui = match choose_ui(args) {
         Ok(ui) => ui,
         Err(unusable) => {
             complain(&unusable.to_string());
-            return Exit::Usage;
+            return None;
         }
     };
     let filter = FilterSource::choose(
@@ -59,12 +102,10 @@ fn send(args: &SendArgs) -> Exit {
     if let Err(error) = logging::install(&filter, Destination::choose(ui, args.log_file.as_deref()))
     {
         complain(&error.to_string());
-        return Exit::Usage;
+        return None;
     }
     tracing::debug!(?ui, "chose the frontend");
-    let Some(config) = settings_for_send() else {
-        return Exit::Usage;
-    };
+    let config = settings_for_send()?;
     match send::plan(
         args,
         &config,
@@ -77,24 +118,32 @@ fn send(args: &SendArgs) -> Exit {
     ) {
         Err(refusal) => {
             complain(&refusal.to_string());
-            Exit::Usage
+            None
         }
         Ok(plan) => match ui {
-            Ui::Console => send::run::run(plan, &send::confirm::Stdin, &Std),
+            Ui::Console => Some(send::run::run(plan, &send::confirm::Stdin, &Std)),
             Ui::Tui => match send::start(&args.files) {
                 Err(refusal) => {
                     complain(&refusal.to_string());
-                    Exit::Usage
+                    None
                 }
                 Ok(start) => tui::run(
                     plan,
                     start,
+                    door.or_else(open_door),
                     Palette::choose(std::env::var_os("NO_COLOR").as_deref()),
                     &Std,
                 ),
             },
         },
     }
+}
+
+fn open_door() -> Option<Door> {
+    Meeting::of_this_user()
+        .inspect_err(|error| tracing::warn!(%error, "no right-clicked book can be taken"))
+        .ok()
+        .map(|meeting| Door::open(meeting, Waits::default()))
 }
 
 fn choose_ui(args: &SendArgs) -> Result<Ui, Unusable> {

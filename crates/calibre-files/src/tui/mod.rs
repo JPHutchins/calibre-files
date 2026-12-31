@@ -24,6 +24,7 @@ use crate::cli::Format;
 use crate::console::sink::Sink;
 use crate::console::{Line, Moment, Renderer, Settings, Verbosity};
 use crate::exit::Exit;
+use crate::hand_over::Door;
 use crate::send::run::{Failed, after};
 use crate::send::{Plan, Start};
 use keys::Keys;
@@ -34,7 +35,14 @@ use terminal::{Device, Held, Tty};
 /// sends the book, and progress comes with every chunk of it.
 const SPACING: Duration = Duration::from_millis(50);
 
-pub fn run(plan: Plan, start: Start, palette: Palette, sink: &impl Sink) -> Exit {
+/// `None` when it couldn't start, after saying why.
+pub fn run(
+    plan: Plan,
+    start: Start,
+    door: Option<Door>,
+    palette: Palette,
+    sink: &impl Sink,
+) -> Option<Exit> {
     use calibre_files_core::{AfterSend, SendOptions};
     use calibre_files_frontend::Model;
 
@@ -54,16 +62,20 @@ pub fn run(plan: Plan, start: Start, palette: Palette, sink: &impl Sink) -> Exit
             ..options
         },
         folders::read,
-        &Keys::new(Rc::clone(&tui.room)),
+        &Keys::new(Rc::clone(&tui.room), door),
         &mut tui,
         after(Timer::FirewallHint),
     );
     exit(ended, tui.choosing, sink)
 }
 
-fn exit(ended: Result<Option<Exit>, Failed<io::Error>>, choosing: bool, sink: &impl Sink) -> Exit {
+fn exit(
+    ended: Result<Option<Exit>, Failed<io::Error>>,
+    choosing: bool,
+    sink: &impl Sink,
+) -> Option<Exit> {
     let failed = match ended {
-        Ok(Some(exit)) => return exit,
+        Ok(Some(exit)) => return Some(exit),
         Ok(None) => Failed::Showing(io::Error::other("the keys can't be read any more")),
         Err(failed) => failed,
     };
@@ -79,13 +91,16 @@ fn exit(ended: Result<Option<Exit>, Failed<io::Error>>, choosing: bool, sink: &i
     exit
 }
 
-fn failure(failed: &Failed<io::Error>, so: &str) -> (String, Exit) {
+fn failure(failed: &Failed<io::Error>, so: &str) -> (String, Option<Exit>) {
     match failed {
         Failed::Starting(error) => (
             format!("the TUI couldn't start ({error}); --ui console needs no screen"),
-            Exit::Usage,
+            None,
         ),
-        Failed::Showing(error) => (format!("the TUI failed ({error}), so {so}"), Exit::Aborted),
+        Failed::Showing(error) => (
+            format!("the TUI failed ({error}), so {so}"),
+            Some(Exit::Aborted),
+        ),
     }
 }
 
@@ -117,6 +132,23 @@ impl<'sink, D: Device, S: Sink> Tui<'sink, D, S> {
         }
     }
 
+    /// How many of the outputs still belong to the send before, when the next one came without the
+    /// list between them.
+    fn of_the_send_before(&self, outputs: &[Output], view: &View) -> Option<usize> {
+        use calibre_files_frontend::Run;
+
+        matches!((&view.choosing, view.run), (None, Run::Underway))
+            .then(|| {
+                outputs
+                    .iter()
+                    .rposition(|output| matches!(output, Output::SendOver(_)))
+                    .or_else(|| {
+                        (!self.choosing && self.closing.of_the_ended.is_some()).then_some(0)
+                    })
+            })
+            .flatten()
+    }
+
     fn print_held(&self) {
         for said in self.held.release().into_iter().flatten() {
             self.sink.err(&said);
@@ -134,14 +166,22 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
     }
 
     fn present(&mut self, outputs: &[Output], view: &View) -> io::Result<()> {
+        use calibre_files_frontend::HandOver;
+
         let told: Vec<Notice> = outputs.iter().filter_map(told).collect();
         let choosing = view.choosing.is_some();
-        if choosing && !self.choosing {
+        let before = self.of_the_send_before(outputs, view);
+        if (choosing && !self.choosing) || before.is_some() {
             self.notices.clear();
         }
         self.choosing = choosing;
         self.closing.hear(&told, view);
-        self.notices.extend(told);
+        self.notices.extend(
+            outputs
+                .iter()
+                .skip(before.unwrap_or(0))
+                .filter_map(self::told),
+        );
         if due(outputs, self.drawn, Instant::now()) {
             let scene = Scene {
                 view,
@@ -155,6 +195,9 @@ impl<D: Device, S: Sink> Frontend for Tui<'_, D, S> {
                 None => screen::draw(frame, &scene),
             })?;
             self.drawn = Some(Instant::now());
+        }
+        if outputs.contains(&Output::HandedOver(HandOver::Taken)) {
+            self.device.ring()?;
         }
         Ok(())
     }

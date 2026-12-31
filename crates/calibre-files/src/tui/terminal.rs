@@ -39,6 +39,11 @@ pub trait Device {
     ///
     /// When the terminal can't be written to.
     fn draw(&mut self, paint: impl FnOnce(&mut Frame<'_>)) -> io::Result<()>;
+
+    /// # Errors
+    ///
+    /// When the terminal can't be written to.
+    fn ring(&mut self) -> io::Result<()>;
 }
 
 pub(super) fn open(device: &mut impl Device) -> io::Result<()> {
@@ -117,6 +122,12 @@ impl Device for Tty {
         self.screen
             .as_mut()
             .map_or(Ok(()), |screen| screen.draw(paint).map(drop))
+    }
+
+    fn ring(&mut self) -> io::Result<()> {
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(b"\x07")?;
+        stdout.flush()
     }
 }
 
@@ -244,6 +255,10 @@ mod tests {
         }
 
         fn draw(&mut self, _: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn ring(&mut self) -> io::Result<()> {
             Ok(())
         }
     }
